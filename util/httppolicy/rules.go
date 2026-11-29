@@ -23,6 +23,11 @@ type (
 		// https://mirror.example.com/*".
 		URL string
 
+		// NoRedirect is a source rule allowing the url, and no redirect
+		// it answers with: "allow url https://mirror.example.com/*
+		// noredirect".
+		NoRedirect bool
+
 		// Prefix is the address range of an endpoint rule, as "allow
 		// address 10.0.5.0/24".
 		Prefix netip.Prefix
@@ -59,7 +64,8 @@ const (
 	nounURL     = "url"
 	nounAddress = "address"
 
-	qualifierFor = "for"
+	qualifierFor        = "for"
+	qualifierNoRedirect = "noredirect"
 )
 
 // The uses an endpoint rule is for, what a connection of the node is made
@@ -91,7 +97,8 @@ const (
 
 // ParseSources returns the source rules of the value of a keyword: a rule
 // per line, "allow url <pattern>", "deny url <pattern>", "allow any" or
-// "deny any".
+// "deny any", an allow optionally followed by "noredirect", for the url to
+// be fetched without following a redirect.
 //
 // A value written on one line, as a command sets it, holds several rules: a
 // verb starts a rule, so "allow url https://a/* deny any" is two. An error
@@ -154,7 +161,7 @@ func parseRule(kind listKind, words []string) (Rule, []string, error) {
 	}
 	noun, rest := words[1], words[2:]
 	arg := func(example string) (string, error) {
-		if len(rest) == 0 || isVerb(rest[0]) || rest[0] == qualifierFor {
+		if len(rest) == 0 || isVerb(rest[0]) || rest[0] == qualifierFor || rest[0] == qualifierNoRedirect {
 			return "", fmt.Errorf("%q: expected %s", text, example)
 		}
 		s := rest[0]
@@ -184,6 +191,13 @@ func parseRule(kind listKind, words []string) (Rule, []string, error) {
 		return refuse("a source rule names url <pattern> or any")
 	default:
 		return refuse("an endpoint rule names address <address or range> or any")
+	}
+	if kind == listSources && len(rest) > 0 && rest[0] == qualifierNoRedirect {
+		if !rule.Allow {
+			return refuse("noredirect qualifies an allow: a url denied is not fetched")
+		}
+		rule.NoRedirect = true
+		rest = rest[1:]
 	}
 	if kind == listEndpoints && len(rest) > 0 && rest[0] == qualifierFor {
 		rest = rest[1:]

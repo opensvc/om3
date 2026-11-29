@@ -166,12 +166,13 @@ const maxRedirects = 5
 // checked as it comes. A host resolved again at dial time could answer with
 // another address than the one checked.
 //
-// A redirect is followed by a GET or a HEAD only, at most maxRedirects
-// times, never from https to http, its target held to the endpoint rules
-// and not to the source rules: the source rules judge the url a
-// configuration names, and where that source keeps its content, as the
-// storage a release download redirects to, is the source's to say.
-func pinnedClient(policy *httppolicy.T, rawURL string, ip net.IP, port string) (*http.Client, error) {
+// A redirect is followed when the source rule allowing the url is not
+// qualified noredirect, by a GET or a HEAD only, at most maxRedirects times,
+// never from https to http, its target held to the endpoint rules and not to
+// the source rules: the source rules judge the url a configuration names,
+// and where that source keeps its content, as the storage a release
+// download redirects to, is the source's to say.
+func pinnedClient(policy *httppolicy.T, rawURL string, ip net.IP, port string, follow bool) (*http.Client, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, err
@@ -196,17 +197,11 @@ func pinnedClient(policy *httppolicy.T, rawURL string, ip net.IP, port string) (
 	client := &http.Client{
 		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			// A download follows a redirect. A request carrying data, as
-			// the calls of an array api, does not: a 307 or 308 would send
-			// its body again, to whatever host the redirect names.
-			if m := via[0].Method; m != http.MethodGet && m != http.MethodHead {
-				return fmt.Errorf("redirect of a %s request refused: only a download follows a redirect", m)
+			if !follow {
+				return fmt.Errorf("redirect to %s refused: the source rule allowing %s is noredirect", req.URL.Redacted(), via[0].URL.Redacted())
 			}
-			if len(via) >= maxRedirects {
-				return fmt.Errorf("stopped after %d redirects", maxRedirects)
-			}
-			if via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme != "https" {
-				return fmt.Errorf("redirect from https to %s refused", req.URL.Scheme)
+			if err := checkRedirect(req, via); err != nil {
+				return err
 			}
 			ip, port, err := policy.CheckRedirect(req.URL.String())
 			if err != nil {
@@ -219,6 +214,23 @@ func pinnedClient(policy *httppolicy.T, rawURL string, ip net.IP, port string) (
 		},
 	}
 	return client, nil
+}
+
+// checkRedirect refuses the redirects no client follows: one of a request
+// carrying data, as the calls of an array api, which a 307 or 308 would send
+// again to whatever host the redirect names, one after maxRedirects, and
+// one from https to http.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if m := via[0].Method; m != http.MethodGet && m != http.MethodHead {
+		return fmt.Errorf("redirect of a %s request refused: only a download follows a redirect", m)
+	}
+	if len(via) >= maxRedirects {
+		return fmt.Errorf("stopped after %d redirects", maxRedirects)
+	}
+	if via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme != "https" {
+		return fmt.Errorf("redirect from https to %s refused", req.URL.Scheme)
+	}
+	return nil
 }
 
 // PolicyRules returns the values of node.source_rules and
@@ -260,11 +272,11 @@ func safeHttpClient(s string) (*http.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	ip, port, err := policy.Check(s)
+	ip, port, follow, err := policy.CheckSource(s)
 	if err != nil {
 		return nil, err
 	}
-	return pinnedClient(policy, s, ip, port)
+	return pinnedClient(policy, s, ip, port, follow)
 }
 
 func readAllFromStdin() (map[string][]byte, error) {

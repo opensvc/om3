@@ -39,6 +39,14 @@ func New(sources, endpoints Rules) *T {
 // host resolves to. It returns the address to connect to, and the port, for
 // the connection to go nowhere else than where it was checked to.
 func (t *T) Check(rawURL string) (ip net.IP, port string, err error) {
+	ip, port, _, err = t.CheckSource(rawURL)
+	return
+}
+
+// CheckSource is Check, also saying whether the redirects the url answers
+// with may be followed: the source rule allowing it is not qualified
+// noredirect.
+func (t *T) CheckSource(rawURL string) (ip net.IP, port string, follow bool, err error) {
 	return t.check(rawURL, true)
 }
 
@@ -50,7 +58,8 @@ func (t *T) Check(rawURL string) (ip net.IP, port string, err error) {
 // download redirects to, is the source's to say. An address refused is
 // refused whatever redirects to it.
 func (t *T) CheckRedirect(rawURL string) (ip net.IP, port string, err error) {
-	return t.check(rawURL, false)
+	ip, port, _, err = t.check(rawURL, false)
+	return
 }
 
 // CheckAddresses validates the addresses of a connection made for use, and
@@ -81,34 +90,35 @@ func (t *T) CheckAddresses(use string, ips []net.IP) (net.IP, error) {
 	return ips[0], nil
 }
 
-func (t *T) check(rawURL string, checkURL bool) (ip net.IP, port string, err error) {
+func (t *T) check(rawURL string, checkURL bool) (ip net.IP, port string, follow bool, err error) {
 	if t == nil {
-		return nil, "", fmt.Errorf("unexpected validator")
+		return nil, "", false, fmt.Errorf("unexpected validator")
 	}
 
 	parsedURL, err := parseRequestURL(rawURL)
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
 
 	host := parsedURL.Hostname()
 	if host == "" {
-		return nil, "", fmt.Errorf("empty host")
+		return nil, "", false, fmt.Errorf("empty host")
 	}
 	var ips []net.IP
 	ips, err = net.LookupIP(host)
 	if err != nil {
-		return nil, "", err
+		return nil, "", false, err
 	}
 
+	follow = true
 	if checkURL {
-		if err := t.checkSource(parsedURL); err != nil {
-			return nil, "", err
+		if follow, err = t.checkSource(parsedURL); err != nil {
+			return nil, "", false, err
 		}
 	}
 
 	if ip, err = t.CheckAddresses(UseFetch, ips); err != nil {
-		return nil, "", fmt.Errorf("reject url with host=%s: %w", host, err)
+		return nil, "", false, fmt.Errorf("reject url with host=%s: %w", host, err)
 	}
 	port = parsedURL.Port()
 	if port == "" {
@@ -119,28 +129,29 @@ func (t *T) check(rawURL string, checkURL bool) (ip net.IP, port string, err err
 		case "https":
 			port = "443"
 		default:
-			return nil, "", fmt.Errorf("can't detect port for unsupported scheme %s", parsedURL.Scheme)
+			return nil, "", false, fmt.Errorf("can't detect port for unsupported scheme %s", parsedURL.Scheme)
 		}
 	}
-	return ip, port, nil
+	return ip, port, follow, nil
 }
 
-// checkSource judges the url by the first source rule matching it.
-func (t *T) checkSource(requestURL *url.URL) error {
+// checkSource judges the url by the first source rule matching it, and says
+// whether the redirects it answers with may be followed.
+func (t *T) checkSource(requestURL *url.URL) (bool, error) {
 	normalizedURL := normalizeURL(requestURL)
 	if normalizedURL == "" {
-		return fmt.Errorf("invalid url scheme")
+		return false, fmt.Errorf("invalid url scheme")
 	}
 	for _, rule := range t.sources {
 		if !rule.Any && !fnmatch.Match(normalizePattern(rule.URL), normalizedURL, 0) {
 			continue
 		}
 		if !rule.Allow {
-			return fmt.Errorf("reject url %s: refused by %s", normalizedURL, rule.describe(SourcesKeyword))
+			return false, fmt.Errorf("reject url %s: refused by %s", normalizedURL, rule.describe(SourcesKeyword))
 		}
-		return nil
+		return !rule.NoRedirect, nil
 	}
-	return fmt.Errorf("reject url %s: no source rule allows it", normalizedURL)
+	return false, fmt.Errorf("reject url %s: no source rule allows it", normalizedURL)
 }
 
 func parseRequestURL(rawURL string) (*url.URL, error) {

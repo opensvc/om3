@@ -553,7 +553,8 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     address is held to the endpoint rules, checked and the connection pinned
     to it: a release download is so trusted by its url,
     `https://github.com/<owner>/<repo>/releases/*`, wherever its storage
-    redirects to. The url a command is given, `om|ox <path> create --config
+    redirects to. A source rule qualified `noredirect`, `allow url
+    https://mirror.example.com/* noredirect`, follows no redirect. The url a command is given, `om|ox <path> create --config
     <url>` and `om|ox <path> key add|change --from <url>`, is fetched by the
     command itself, with no SSRF policy: whoever runs it could fetch it with
     curl and pass it on the standard input.
@@ -563,7 +564,8 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     rules for fetch. The `OSVC_SSRF_ALLOWED_URL`, `OSVC_SSRF_BLOCKED_URL`,
     `OSVC_SSRF_ALLOWED_CIDR`, `OSVC_SSRF_BLOCKED_CIDR` and
     `OSVC_SSRF_ENABLE_REDIRECTS` variables are no longer read: write their
-    values as rules.
+    values as rules, `noredirect` on the source rules for the redirects
+    refused.
 
 * **Cluster certificate authority lifecycle**:
 

@@ -314,9 +314,11 @@ func TestParseRules(t *testing.T) {
 	assert.Equal(t, 2, l[2].Line, "empty lines are not counted")
 	assert.Equal(t, "10.0.0.1/32", l[1].Prefix.String())
 
-	l, err = ParseSources("k", "allow url https://a.example/* deny any")
+	l, err = ParseSources("k", "allow url https://a.example/* noredirect deny any")
 	require.NoError(t, err)
 	assert.Len(t, l, 2)
+	assert.True(t, l[0].NoRedirect)
+	assert.False(t, l[1].NoRedirect)
 
 	for value, msg := range map[string]string{
 		"allow url https://a/*":          "an endpoint rule names address",
@@ -335,6 +337,8 @@ func TestParseRules(t *testing.T) {
 		"allow address 10.0.0.1":          "a source rule names url",
 		"allow url":                       "expected a url pattern",
 		"allow url https://a/* for fetch": "unexpected for",
+		"deny url https://a/* noredirect": "noredirect qualifies an allow",
+		"allow url noredirect":            "expected a url pattern",
 	} {
 		_, err := ParseSources("k", value)
 		assert.ErrorContains(t, err, msg, value)

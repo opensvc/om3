@@ -28,9 +28,9 @@ func serveOn(t *testing.T, addr string, h http.Handler) *httptest.Server {
 
 // testPolicy is the policy allowing the source pattern given, and connections
 // to 127.0.0.1 alone of the loopback range, which the default rules refuse.
-func testPolicy(t *testing.T, pattern string) *httppolicy.T {
+func testPolicy(t *testing.T, pattern string, qualifiers ...string) *httppolicy.T {
 	t.Helper()
-	sources, err := httppolicy.ParseSources("sources", "allow url "+pattern)
+	sources, err := httppolicy.ParseSources("sources", strings.Join(append([]string{"allow url " + pattern}, qualifiers...), " "))
 	require.NoError(t, err)
 	endpoints, err := httppolicy.ParseEndpoints("endpoints", "allow address 127.0.0.1")
 	require.NoError(t, err)
@@ -39,9 +39,9 @@ func testPolicy(t *testing.T, pattern string) *httppolicy.T {
 
 func get(t *testing.T, policy *httppolicy.T, rawURL string) (*http.Response, error) {
 	t.Helper()
-	ip, port, err := policy.Check(rawURL)
+	ip, port, follow, err := policy.CheckSource(rawURL)
 	require.NoError(t, err)
-	c, err := pinnedClient(policy, rawURL, ip, port)
+	c, err := pinnedClient(policy, rawURL, ip, port, follow)
 	require.NoError(t, err)
 	return c.Get(rawURL)
 }
@@ -96,10 +96,22 @@ func TestRedirectOfARequestWithDataRefused(t *testing.T) {
 	policy := testPolicy(t, api.URL+"/*")
 	ip, port, err := policy.Check(api.URL + "/api")
 	require.NoError(t, err)
-	c, err := pinnedClient(policy, api.URL+"/api", ip, port)
+	c, err := pinnedClient(policy, api.URL+"/api", ip, port, true)
 	require.NoError(t, err)
 	_, err = c.Post(api.URL+"/api", "application/json", strings.NewReader(`{"secret":"x"}`))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "only a download follows a redirect")
 	assert.Empty(t, got, "the body is not sent to the redirect target")
+}
+
+// A source rule qualified noredirect allows the url, and no redirect it
+// answers with.
+func TestRedirectOfANoRedirectSourceRefused(t *testing.T) {
+	storage := serveOn(t, "127.0.0.1", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "asset")
+	}))
+	release := serveOn(t, "127.0.0.1", http.RedirectHandler(storage.URL+"/asset", http.StatusFound))
+	_, err := get(t, testPolicy(t, release.URL+"/*", "noredirect"), release.URL+"/download")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "is noredirect")
 }
