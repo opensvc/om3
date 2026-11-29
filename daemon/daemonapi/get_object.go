@@ -1,6 +1,7 @@
 package daemonapi
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/labstack/echo/v4"
@@ -117,6 +118,11 @@ func (a *DaemonAPI) getObjects(ctx echo.Context, pathSelector *string) (api.Obje
 			},
 			Data: api.ObjectData{},
 		}
+		if ostat.DataStore != nil {
+			if ds, err := apiDataStore(ostat.DataStore); err == nil {
+				_ = d.Data.MergeObjectDataStore(ds)
+			}
+		}
 		switch p.Kind {
 		case naming.KindCcfg:
 			d.Data.MergeObjectCore(getCore(p, ostat))
@@ -138,4 +144,17 @@ func (a *DaemonAPI) getObjects(ctx echo.Context, pathSelector *string) (api.Obje
 		l = append(l, d)
 	}
 	return l, nil
+}
+
+// apiDataStore returns the summary of an object holding keys as the api
+// says it: the fields of the instance configuration, which the api type
+// declares the same.
+func apiDataStore(ds *instance.DataStoreConfig) (api.ObjectDataStore, error) {
+	var v api.ObjectDataStore
+	b, err := json.Marshal(map[string]any{"datastore": ds})
+	if err != nil {
+		return v, err
+	}
+	err = json.Unmarshal(b, &v)
+	return v, err
 }

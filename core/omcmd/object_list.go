@@ -43,7 +43,7 @@ func (t *CmdObjectList) Run(kind string) error {
 			return fmt.Errorf("%s: %w", mergedSelector, xerrors.ObjectNotFound)
 		}
 		return output.Renderer{
-			DefaultOutput: "tab=OBJECT:meta.object,AVAIL:data.avail,OVERALL:data.overall",
+			DefaultOutput: commoncmd.ObjectListOutput(kind),
 			Output:        t.Output,
 			Sort:          t.Sort,
 			Color:         t.Color,

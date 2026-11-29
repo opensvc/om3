@@ -224,6 +224,8 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
     `om cluster config migrate` makes the `system/store/<name>` object of each `store#<name>` section of the cluster configuration, its keywords in the DEFAULT section and `share = *` added, writes the `store` of the sync resources and the `restore_from` naming it bare as `system/store/<name>` in every object, and deletes the section. It waits for every node to run an agent knowing the store kind, which the nodes say in the `compat` of their status, 1 from this version: until then, the sections stay where every node reads them, and the status board says the nodes are not compatible. A store declared in a sec is reported and kept, still working: a store object of its namespace replaces it.
 
+* **Lists of the objects holding keys**: `om sec|cfg|usr ls` show the keys of each object, their size as stored and its share, and `om registry ls` its server and username, in place of an availability these objects do not have. The daemon publishes this summary with the instance configuration, never the names nor the values of the keys, and `GET /api/object` serves it as the `datastore` of each item.
+
 * **The master reaches a kvm guest through vsock**:
 
     With a vsock device on the guest, and `listener.vsock_port` set in it, the

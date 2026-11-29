@@ -35,6 +35,37 @@ type (
 
 		*ActorConfig
 		*VolConfig
+
+		// DataStore is what a listing of the objects holding keys shows:
+		// a cfg, a sec, a usr, a registry or a store. It is nil for the
+		// other kinds.
+		DataStore *DataStoreConfig `json:"datastore,omitempty"`
+	}
+
+	// DataStoreConfig is what the configuration of an object holding keys
+	// says of it, read by the listings: its keys counted and their size,
+	// never their names nor their values, the namespaces it shares with,
+	// the server of a registry and the type and url of a store.
+	DataStoreConfig struct {
+		// Keys is the number of keys.
+		Keys int `json:"keys"`
+
+		// Size is the size of the keys as stored, encoded or encrypted,
+		// as the key listing says it.
+		Size int64 `json:"size"`
+
+		// Share is the share keyword, as written: the namespaces using
+		// the keys, the registry or the store, beside the one of the
+		// object.
+		Share []string `json:"share,omitempty"`
+
+		// Server and Username are the ones of a registry.
+		Server   string `json:"server,omitempty"`
+		Username string `json:"username,omitempty"`
+
+		// Type and URL are the ones of a store.
+		Type string `json:"type,omitempty"`
+		URL  string `json:"url,omitempty"`
 	}
 
 	ActorConfig struct {
@@ -196,6 +227,11 @@ func (cfg *Config) DeepCopy() *Config {
 	newCfg.ActorConfig = cfg.ActorConfig.DeepCopy()
 	newCfg.VolConfig = cfg.VolConfig.DeepCopy()
 	newCfg.Labels = cfg.Labels.DeepCopy()
+	if cfg.DataStore != nil {
+		ds := *cfg.DataStore
+		ds.Share = slices.Clone(cfg.DataStore.Share)
+		newCfg.DataStore = &ds
+	}
 	return &newCfg
 }
 
@@ -383,6 +419,9 @@ func (t Config) Unstructured() map[string]any {
 		if len(t.VolConfig.Charges) > 0 {
 			m["charges"] = t.VolConfig.Charges
 		}
+	}
+	if t.DataStore != nil {
+		m["datastore"] = t.DataStore
 	}
 	return m
 }

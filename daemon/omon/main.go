@@ -94,8 +94,9 @@ type (
 func Start(ctx context.Context, subQS pubsub.QueueSizer, p naming.Path, cfg instance.Config, imonStarter IMonStarter) error {
 	localhost := hostname.Hostname()
 	status := object.Status{
-		Scope:    cfg.Scope,
-		Priority: cfg.Priority,
+		Scope:     cfg.Scope,
+		Priority:  cfg.Priority,
+		DataStore: cfg.DataStore,
 	}
 	if cfg.VolConfig != nil {
 		status.VolStatus = &object.VolStatus{
@@ -323,6 +324,7 @@ func (t *Manager) worker() {
 				} else {
 					t.status.VolStatus = nil
 				}
+				t.status.DataStore = c.Value.DataStore
 
 				t.srcEvent = c
 

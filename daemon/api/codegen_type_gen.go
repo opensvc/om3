@@ -3023,6 +3023,23 @@ type ObjectData struct {
 	union json.RawMessage
 }
 
+// ObjectDataStore What the configuration of an object holding keys says of it, a cfg,
+// a sec, a usr, a registry or a store: its keys counted and their size
+// as stored, never their names nor their values, the namespaces it
+// shares with, the server of a registry and the type and url of a
+// store.
+type ObjectDataStore struct {
+	Datastore *struct {
+		Keys     int       `json:"keys"`
+		Server   *string   `json:"server,omitempty"`
+		Share    *[]string `json:"share,omitempty"`
+		Size     int64     `json:"size"`
+		Type     *string   `json:"type,omitempty"`
+		Url      *string   `json:"url,omitempty"`
+		Username *string   `json:"username,omitempty"`
+	} `json:"datastore,omitempty"`
+}
+
 // ObjectFrozen Frozen is the aggregation of instances frozen states
 type ObjectFrozen string
 
@@ -6930,6 +6947,32 @@ func (t *ObjectData) FromObjectVolConfig(v ObjectVolConfig) error {
 
 // MergeObjectVolConfig performs a merge with any union data inside the ObjectData, using the provided ObjectVolConfig
 func (t *ObjectData) MergeObjectVolConfig(v ObjectVolConfig) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsObjectDataStore returns the union data inside the ObjectData as a ObjectDataStore
+func (t ObjectData) AsObjectDataStore() (ObjectDataStore, error) {
+	var body ObjectDataStore
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromObjectDataStore overwrites any union data inside the ObjectData as the provided ObjectDataStore
+func (t *ObjectData) FromObjectDataStore(v ObjectDataStore) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeObjectDataStore performs a merge with any union data inside the ObjectData, using the provided ObjectDataStore
+func (t *ObjectData) MergeObjectDataStore(v ObjectDataStore) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err

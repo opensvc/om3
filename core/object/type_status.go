@@ -39,6 +39,10 @@ type (
 
 		*ActorStatus
 		*VolStatus
+
+		// DataStore is what the configuration of an object holding keys
+		// says of it, as the node publishing its configuration read it.
+		DataStore *instance.DataStoreConfig `json:"datastore,omitempty"`
 	}
 
 	ActorStatus struct {
@@ -225,5 +229,10 @@ func (s *Status) DeepCopy() *Status {
 	newStatus.ActorStatus = s.ActorStatus.DeepCopy()
 	newStatus.VolStatus = s.VolStatus.DeepCopy()
 	newStatus.Scope = deepcopy.Slice(s.Scope)
+	if s.DataStore != nil {
+		ds := *s.DataStore
+		ds.Share = deepcopy.Slice(s.DataStore.Share)
+		newStatus.DataStore = &ds
+	}
 	return &newStatus
 }

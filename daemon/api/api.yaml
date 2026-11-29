@@ -12399,6 +12399,47 @@ components:
         - $ref: '#/components/schemas/ObjectUsr'
         - $ref: '#/components/schemas/ObjectVol'
         - $ref: '#/components/schemas/ObjectVolConfig'
+        - $ref: '#/components/schemas/ObjectDataStore'
+
+    ObjectDataStore:
+      type: object
+      description: |
+        What the configuration of an object holding keys says of it, a cfg,
+        a sec, a usr, a registry or a store: its keys counted and their size
+        as stored, never their names nor their values, the namespaces it
+        shares with, the server of a registry and the type and url of a
+        store.
+      properties:
+        datastore:
+          type: object
+          required:
+            - keys
+            - size
+          properties:
+            keys:
+              type: integer
+              example: 3
+            size:
+              type: integer
+              format: int64
+              example: 4096
+            share:
+              type: array
+              items:
+                type: string
+              example: ["ns1", "ns2"]
+            server:
+              type: string
+              example: "registry.example.com:5000"
+            username:
+              type: string
+              example: "puller"
+            type:
+              type: string
+              example: "plakar"
+            url:
+              type: string
+              example: "sftp://backup@sftp.example/srv/plakar"
 
     ObjectFrozen:
       type: string
