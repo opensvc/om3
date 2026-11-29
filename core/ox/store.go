@@ -17,7 +17,7 @@ func init() {
 func newCmdStore() *cobra.Command {
 	kind := "store"
 	cmd := commoncmd.NewCmdStore()
-	commoncmd.FlagSelectorNamespace(cmd.PersistentFlags(), "n")
+	commoncmd.FlagSelectorNamespace(cmd.PersistentFlags())
 	cmd.AddGroup(
 		commoncmd.NewGroupOrchestrated(),
 		commoncmd.NewGroupQuery(),

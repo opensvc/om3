@@ -10,7 +10,7 @@ func init() {
 	kind := "svc"
 
 	cmdObject := commoncmd.NewCmdSVC()
-	commoncmd.FlagSelectorNamespace(cmdObject.PersistentFlags(), "n")
+	commoncmd.FlagSelectorNamespace(cmdObject.PersistentFlags())
 	cmdObjectCollector := commoncmd.NewCmdObjectCollector(kind)
 	cmdObjectCollectorTag := newCmdObjectCollectorTag(kind)
 	cmdObjectCompliance := commoncmd.NewCmdObjectCompliance(kind)
