@@ -295,13 +295,16 @@ func (t Rule) matchesAddress(addr netip.Addr, req *Requester) (bool, error) {
 	}
 	switch t.Live {
 	case LiveCluster:
-		return req.Owners.IsNode(addr), nil
+		return req.Owners.IsNode(addr)
 	case LiveObjects:
-		return req.Owners.IsObjectOf(addr, ""), nil
+		return req.Owners.IsObjectOf(addr, "")
 	case LiveShare:
 		for _, ns := range req.Share {
-			if ns != "*" && ns != req.Namespace && req.Owners.IsObjectOf(addr, ns) {
-				return true, nil
+			if ns == "*" || ns == req.Namespace {
+				continue
+			}
+			if ok, err := req.Owners.IsObjectOf(addr, ns); err != nil || ok {
+				return ok, err
 			}
 		}
 		return false, nil
@@ -310,7 +313,10 @@ func (t Rule) matchesAddress(addr netip.Addr, req *Requester) (bool, error) {
 		if ns == "." {
 			ns = req.Namespace
 		}
-		return ns != "" && req.Owners.IsObjectOf(addr, ns), nil
+		if ns == "" {
+			return false, nil
+		}
+		return req.Owners.IsObjectOf(addr, ns)
 	}
 }
 

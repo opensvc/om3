@@ -2,40 +2,86 @@ package object
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/opensvc/om3/v3/core/client"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/netrule"
+	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/util/httppolicy"
 	"github.com/opensvc/om3/v3/util/key"
+	"github.com/opensvc/om3/v3/util/plog"
 	"github.com/opensvc/om3/v3/util/uri"
 )
 
-// liveOwners answers the live nouns of the endpoint rules from the view of
-// the daemon, as the filters of netwarden resolve their rules: the
-// addresses of the cluster nodes, and the ones the objects of each
-// namespace publish, read at each check, so an address that moved is the
-// one judged.
-type liveOwners struct {
-	nodes   map[netip.Addr]bool
-	objects map[netip.Addr]map[string]bool
+// endpointOwners is what the live nouns of the endpoint rules name: the
+// addresses of the cluster nodes, and the namespaces of the objects
+// publishing each address, as known at UpdatedAt.
+type endpointOwners struct {
+	UpdatedAt time.Time           `json:"updated_at"`
+	Nodes     []netip.Addr        `json:"nodes"`
+	Objects   map[string][]string `json:"objects"`
+	nodes     map[netip.Addr]bool
+	objects   map[netip.Addr][]string
 }
 
-func (t liveOwners) IsNode(addr netip.Addr) bool {
-	return t.nodes[addr.Unmap()]
-}
-
-func (t liveOwners) IsObjectOf(addr netip.Addr, namespace string) bool {
-	namespaces := t.objects[addr.Unmap()]
-	if namespace == "" {
-		return len(namespaces) > 0
+func (t *endpointOwners) index() {
+	t.nodes = make(map[netip.Addr]bool, len(t.Nodes))
+	for _, addr := range t.Nodes {
+		t.nodes[addr.Unmap()] = true
 	}
-	return namespaces[namespace]
+	t.objects = make(map[netip.Addr][]string, len(t.Objects))
+	for s, namespaces := range t.Objects {
+		if addr, err := netip.ParseAddr(s); err == nil {
+			t.objects[addr.Unmap()] = namespaces
+		}
+	}
+}
+
+// lazyOwners answers the live nouns of the endpoint rules, the owners
+// resolved on the first question only: an endpoint a rule decides before
+// any live noun needs nothing of the daemon.
+type lazyOwners struct {
+	once   sync.Once
+	owners *endpointOwners
+	err    error
+}
+
+func (t *lazyOwners) resolve() (*endpointOwners, error) {
+	t.once.Do(func() {
+		t.owners, t.err = resolveEndpointOwners()
+	})
+	return t.owners, t.err
+}
+
+func (t *lazyOwners) IsNode(addr netip.Addr) (bool, error) {
+	owners, err := t.resolve()
+	if err != nil {
+		return false, err
+	}
+	return owners.nodes[addr.Unmap()], nil
+}
+
+func (t *lazyOwners) IsObjectOf(addr netip.Addr, namespace string) (bool, error) {
+	owners, err := t.resolve()
+	if err != nil {
+		return false, err
+	}
+	namespaces := owners.objects[addr.Unmap()]
+	if namespace == "" {
+		return len(namespaces) > 0, nil
+	}
+	return slices.Contains(namespaces, namespace), nil
 }
 
 // clusterNamespacesTimeout bounds the wait for the daemon to list the
@@ -72,27 +118,33 @@ var clusterNamespaces = func() ([]string, error) {
 	return l, nil
 }
 
-// newLiveOwners returns the owners of the addresses of the cluster, as the
-// daemon of the node knows them. Not knowing them is an error: the rules
-// naming them refuse what they can not resolve.
-var newLiveOwners = func() (httppolicy.Owners, error) {
+// lookupNodeAddrs returns the addresses of the cluster nodes, from the
+// configuration of the node and the names of the nodes: no daemon is asked.
+// It is replaced by the tests.
+var lookupNodeAddrs = func() ([]netip.Addr, error) {
 	view, err := netrule.LocalView()
 	if err != nil {
 		return nil, err
 	}
-	owners := liveOwners{nodes: make(map[netip.Addr]bool), objects: make(map[netip.Addr]map[string]bool)}
+	l := make([]netip.Addr, 0)
 	for _, name := range view.Nodes() {
 		addrs, _ := view.Node(name)
-		for _, addr := range addrs {
-			owners.nodes[addr.Unmap()] = true
-		}
+		l = append(l, addrs...)
 	}
+	return l, nil
+}
+
+// lookupObjectOwners returns the namespaces of the objects publishing each
+// address, as the daemon of the node knows them. It is replaced by the
+// tests.
+var lookupObjectOwners = func() (map[string][]string, error) {
 	namespaces, err := clusterNamespaces()
 	if err != nil {
 		return nil, fmt.Errorf("the namespaces of the cluster: %w", err)
 	}
+	m := make(map[string][]string)
 	if len(namespaces) == 0 {
-		return owners, nil
+		return m, nil
 	}
 	objects, _, err := netrule.LookupObjects(nil, namespaces)
 	if err != nil {
@@ -105,15 +157,100 @@ var newLiveOwners = func() (httppolicy.Owners, error) {
 		}
 		for _, addrs := range byRID {
 			for _, addr := range addrs {
-				addr = addr.Unmap()
-				if owners.objects[addr] == nil {
-					owners.objects[addr] = make(map[string]bool)
+				k := addr.Unmap().String()
+				if !slices.Contains(m[k], p.Namespace) {
+					m[k] = append(m[k], p.Namespace)
 				}
-				owners.objects[addr][p.Namespace] = true
 			}
 		}
 	}
-	return owners, nil
+	return m, nil
+}
+
+// endpointOwnersFile is where the node keeps the owners it last resolved,
+// for the checks made while the daemon does not answer.
+func endpointOwnersFile() string {
+	return filepath.Join(rawconfig.NodeVarDir(), "endpoint_owners.json")
+}
+
+// endpointOwnersNotice says the owners used are the ones known from
+// before. It is replaced by the tests.
+var endpointOwnersNotice = func(s string) {
+	plog.NewDefaultLogger().Warnf("%s", s)
+}
+
+// resolveEndpointOwners returns the owners of the addresses of the cluster:
+// the nodes from the configuration, the objects from the daemon. Each
+// resolution is kept on the node, readable by root alone.
+//
+// A daemon that does not answer leaves the objects the node last knew,
+// which a notice says the age of: a sync or a pull of a namespace then goes
+// on while the daemon is down, as they do with no endpoint rule. An address
+// an object took since is not known as one of an object, the cost of going
+// on. With nothing known from before, the owners can not be told, and the
+// rules naming them refuse.
+func resolveEndpointOwners() (*endpointOwners, error) {
+	nodes, nodesErr := lookupNodeAddrs()
+	objects, objectsErr := lookupObjectOwners()
+	if nodesErr == nil && objectsErr == nil {
+		owners := &endpointOwners{UpdatedAt: time.Now(), Nodes: nodes, Objects: objects}
+		owners.index()
+		_ = writeEndpointOwners(owners)
+		return owners, nil
+	}
+	cached, err := readEndpointOwners()
+	if err != nil {
+		return nil, fmt.Errorf("%w, and none known from before", errors.Join(nodesErr, objectsErr))
+	}
+	if nodesErr == nil {
+		// The nodes are read from the configuration: the current
+		// ones beside the ones known from before.
+		cached.Nodes = append(cached.Nodes, nodes...)
+		cached.index()
+	}
+	endpointOwnersNotice(fmt.Sprintf("the addresses of the cluster are the ones known at %s: %s", cached.UpdatedAt.Format(time.RFC3339), errors.Join(nodesErr, objectsErr)))
+	return cached, nil
+}
+
+func readEndpointOwners() (*endpointOwners, error) {
+	b, err := os.ReadFile(endpointOwnersFile())
+	if err != nil {
+		return nil, err
+	}
+	var owners endpointOwners
+	if err := json.Unmarshal(b, &owners); err != nil {
+		return nil, err
+	}
+	owners.index()
+	return &owners, nil
+}
+
+func writeEndpointOwners(owners *endpointOwners) error {
+	b, err := json.Marshal(owners)
+	if err != nil {
+		return err
+	}
+	path := endpointOwnersFile()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(b); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // namespaceEndpointRules returns the endpoint rules of the configuration of
@@ -153,14 +290,10 @@ func CheckNamespaceEndpoint(use, host string, owner naming.Path, share []string)
 	if err != nil {
 		return err
 	}
-	owners, err := newLiveOwners()
-	if err != nil {
-		return err
-	}
 	_, err = policy.CheckNamespaceEndpoint(use, ips, httppolicy.Requester{
 		Namespace: owner.Namespace,
 		Share:     share,
-		Owners:    owners,
+		Owners:    &lazyOwners{},
 		Rules:     rules,
 	})
 	return err

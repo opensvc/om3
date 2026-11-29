@@ -588,7 +588,12 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     in a private range included. The endpoint rules name these addresses with
     the live nouns `cluster`, `namespace <namespace>|.`, `share` and
     `objects`, resolved at each check from the addresses the daemon knows, so
-    an object moving is followed. Root confines a namespace with the
+    an object moving is followed. They are resolved only when a check reaches
+    a rule naming them, and each resolution is kept on the node: while the
+    daemon does not answer, a rule deciding first needs nothing of it, and the
+    others use the addresses known from before, a warning saying their age,
+    so the syncs and the pulls of a namespace go on. With nothing known from
+    before, they refuse. Root confines a namespace with the
     `endpoint_rules` of its configuration, read before `node.endpoint_rules`:
     `allow address 10.20.0.0/24 for sftp deny any`. The registries and the
     stores of the system namespace, root's, are held to no rule.

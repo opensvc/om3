@@ -64,14 +64,17 @@ func (t *T) CheckRedirect(rawURL string) (ip net.IP, port string, err error) {
 
 // Owners tells the addresses the cluster knows of, which the live nouns of
 // the endpoint rules name. It is the object layer's to answer, from the
-// view of the daemon: a util knows nothing of a cluster.
+// view of the daemon: a util knows nothing of a cluster. It is asked only
+// when the evaluation reaches a rule naming them, so the rules deciding
+// first need nothing of the daemon, and an owner that can not be told is an
+// error, which refuses the endpoint.
 type Owners interface {
 	// IsNode says whether the address is one of a cluster node.
-	IsNode(addr netip.Addr) bool
+	IsNode(addr netip.Addr) (bool, error)
 
 	// IsObjectOf says whether the address is one an object of the
 	// namespace publishes, one of any object when namespace is empty.
-	IsObjectOf(addr netip.Addr, namespace string) bool
+	IsObjectOf(addr netip.Addr, namespace string) (bool, error)
 }
 
 // Requester is what an endpoint a namespace chose is checked for: the

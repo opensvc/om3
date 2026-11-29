@@ -1,6 +1,7 @@
 package httppolicy
 
 import (
+	"errors"
 	"net"
 	"net/netip"
 	"slices"
@@ -367,17 +368,28 @@ type fakeOwners struct {
 	objects map[string][]string
 }
 
-func (t fakeOwners) IsNode(addr netip.Addr) bool {
-	return slices.Contains(t.nodes, addr.String())
+func (t fakeOwners) IsNode(addr netip.Addr) (bool, error) {
+	return slices.Contains(t.nodes, addr.String()), nil
 }
 
-func (t fakeOwners) IsObjectOf(addr netip.Addr, namespace string) bool {
+func (t fakeOwners) IsObjectOf(addr netip.Addr, namespace string) (bool, error) {
 	for ns, l := range t.objects {
 		if (namespace == "" || ns == namespace) && slices.Contains(l, addr.String()) {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
+}
+
+// failingOwners can tell nothing, as a daemon that does not answer.
+type failingOwners struct{}
+
+func (failingOwners) IsNode(netip.Addr) (bool, error) {
+	return false, errors.New("the daemon does not answer")
+}
+
+func (failingOwners) IsObjectOf(netip.Addr, string) (bool, error) {
+	return false, errors.New("the daemon does not answer")
 }
 
 // An endpoint a namespace chose may be any address the cluster does not
@@ -414,6 +426,15 @@ func TestNamespaceEndpoints(t *testing.T) {
 
 	_, err := v.CheckNamespaceEndpoint(UseSFTP, []net.IP{net.ParseIP("10.200.0.9")}, Requester{Namespace: "ns1"})
 	assert.ErrorContains(t, err, "not known here", "the live nouns refuse what they can not resolve")
+
+	// A rule deciding before any live noun needs no owner: an endpoint
+	// a written rule allows is reached when the owners can not be told.
+	down := Requester{Namespace: "ns1", Owners: failingOwners{}}
+	allowed := New(nil, rules(t, listEndpoints, "allow address 10.200.0.0/16 for sftp"))
+	_, err = allowed.CheckNamespaceEndpoint(UseSFTP, []net.IP{net.ParseIP("10.200.0.9")}, down)
+	assert.NoError(t, err)
+	_, err = allowed.CheckNamespaceEndpoint(UseSFTP, []net.IP{net.ParseIP("10.201.0.9")}, down)
+	assert.ErrorContains(t, err, "the daemon does not answer")
 
 	l, err := ParseEndpoints("k", "deny cluster allow namespace . allow namespace ns2 allow share deny objects")
 	require.NoError(t, err)
