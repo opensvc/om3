@@ -20,16 +20,50 @@ import (
 
 // storeMigrationDoc says what the migration of the cluster configuration
 // does of its stores, in the words of the help of the command.
-const storeMigrationDoc = "A store#<name> section becomes the store object system/store/<name>, " +
-	"its keywords in the DEFAULT section and share = * added, " +
-	"the store keyword of the sync resources and the restore_from naming it bare are written system/store/<name> in every object, " +
-	"and the section is deleted. It waits for every node to run an agent knowing the store kind: " +
-	"until then, the sections stay where every node reads them. " +
-	"A store declared in a sec is reported and kept: it still works, and a store object of its namespace replaces it."
+const storeMigrationDoc = "A store#<name> section of the cluster configuration becomes the store object system/store/<name>, " +
+	"its keywords in the DEFAULT section and share = * added, and a store#<name> section of a sec the store object " +
+	"<namespace>/store/<name> of the namespace of the sec, its keywords in the DEFAULT section, the share of the sec, " +
+	"and the keys of the sec its keywords read from . key <key> copied into it. " +
+	"The store keyword of the sync resources and the restore_from naming one are written as the path of its store object " +
+	"in every object, ./store/<name> in the namespace of the store, and the sections are deleted. " +
+	"It waits for every node to run an agent knowing the store kind: until then, the sections stay where every node reads them."
 
-// migrateStores writes the stores of the cluster configuration as store
-// objects of the system namespace, rewrites the references of the objects
-// to them, and deletes the sections.
+// cutStoreSection returns the name of the store a store#<name> section
+// declares, and false for another section.
+func cutStoreSection(section string) (string, bool) {
+	return strings.CutPrefix(section, backup.SectionPrefix)
+}
+
+// storeSource is a store section the migration makes a store object of:
+// one of the cluster configuration, from zero, or one of the sec from.
+type storeSource struct {
+	from    naming.Path
+	section string
+	cfg     *xconfig.T
+	target  naming.Path
+}
+
+// describe is the section of the source, as the messages of the migration
+// say it.
+func (t storeSource) describe() string {
+	if t.from.IsZero() {
+		return fmt.Sprintf("the %s section of the cluster configuration", t.section)
+	}
+	return fmt.Sprintf("the %s section of %s", t.section, t.from)
+}
+
+// ref is how a sync names the store of the source, as the cluster
+// configuration or the sec declares it.
+func (t storeSource) ref() string {
+	if t.from.IsZero() {
+		return strings.TrimPrefix(t.section, backup.SectionPrefix)
+	}
+	return fmt.Sprintf("from %s %s", t.from, t.section)
+}
+
+// migrateStores writes the stores of the cluster configuration and of the
+// secs as store objects, rewrites the references of the objects to them, and
+// deletes the sections.
 //
 // It is refused while a node of the cluster runs an agent that does not
 // know the store kind: that node reads the sections, and a section deleted
@@ -37,55 +71,95 @@ const storeMigrationDoc = "A store#<name> section becomes the store object syste
 // first, the references written next, the sections deleted last: a node
 // reads a store, by its section or by its object, at every step.
 func (t *CmdObjectConfigMigrate) migrateStores(c *client.T, cluster []byte) error {
-	prefix := "cluster: "
-	cfg, err := xconfig.NewObject("", cluster)
+	clusterCfg, err := xconfig.NewObject("", cluster)
 	if err != nil {
 		return fmt.Errorf("cluster: %w", err)
-	}
-	names := make([]string, 0)
-	for _, section := range cfg.SectionStrings() {
-		if name, ok := strings.CutPrefix(section, backup.SectionPrefix); ok {
-			names = append(names, name)
-		}
 	}
 	paths, err := objectselector.New("**", objectselector.WithClient(c)).MustExpand()
 	if err != nil {
 		return err
 	}
-	t.reportSecStores(c, paths)
-	if len(names) == 0 {
+	sources := make([]storeSource, 0)
+	for _, section := range clusterCfg.SectionStrings() {
+		if name, ok := cutStoreSection(section); ok {
+			sources = append(sources, storeSource{section: section, cfg: clusterCfg, target: naming.Path{Namespace: naming.NsSys, Kind: naming.KindStore, Name: name}})
+		}
+	}
+	for _, p := range paths {
+		if p.Kind != naming.KindSec {
+			continue
+		}
+		b, err := configFile(c, p)
+		if err != nil {
+			continue
+		}
+		cfg, err := xconfig.NewObject("", b)
+		if err != nil {
+			continue
+		}
+		for _, section := range cfg.SectionStrings() {
+			if name, ok := cutStoreSection(section); ok {
+				sources = append(sources, storeSource{from: p, section: section, cfg: cfg, target: naming.Path{Namespace: p.Namespace, Kind: naming.KindStore, Name: name}})
+			}
+		}
+	}
+	if len(sources) == 0 {
 		return nil
 	}
-	sort.Strings(names)
+	refs := make([]string, len(sources))
+	for i, src := range sources {
+		refs[i] = src.ref()
+	}
 	if behind, err := nodesBehindCompat(c); err != nil {
 		return err
 	} else if len(behind) > 0 {
-		fmt.Printf("%sthe stores %s are kept as sections: the nodes %s run an agent not knowing the store kind, upgrade them and migrate again\n", prefix, strings.Join(names, ", "), strings.Join(behind, ", "))
+		fmt.Printf("the stores %s are kept as sections: the nodes %s run an agent not knowing the store kind, upgrade them and migrate again\n", strings.Join(refs, ", "), strings.Join(behind, ", "))
 		return nil
 	}
-	for _, name := range names {
-		p := naming.Path{Namespace: naming.NsSys, Kind: naming.KindStore, Name: name}
-		if err := t.createStoreObject(c, cfg, name, p); err != nil {
+	migrated := make([]storeSource, 0, len(sources))
+	targets := make(map[naming.Path]storeSource)
+	for _, src := range sources {
+		if other, ok := targets[src.target]; ok {
+			fmt.Printf("%s: %s is kept: %s makes the same store object, rename one of the sections and migrate again\n", src.target, src.ref(), other.ref())
+			continue
+		}
+		targets[src.target] = src
+		ok, err := t.createStoreObject(c, src)
+		if err != nil {
 			return err
+		}
+		if ok {
+			migrated = append(migrated, src)
 		}
 	}
 	for _, p := range paths {
 		if p.Kind != naming.KindSvc && p.Kind != naming.KindVol {
 			continue
 		}
-		if err := t.rewriteStoreReferences(c, p, names); err != nil {
+		if err := t.rewriteStoreReferences(c, p, migrated); err != nil {
 			return err
 		}
 	}
-	deletes := make([]string, 0, len(names))
-	for _, name := range names {
-		deletes = append(deletes, backup.SectionName(name))
-		fmt.Printf("%sdelete %s\n", prefix, backup.SectionName(name))
+	deletes := make(map[naming.Path][]string)
+	for _, src := range migrated {
+		owner := src.from
+		if owner.IsZero() {
+			owner = naming.Cluster
+		}
+		deletes[owner] = append(deletes[owner], src.section)
 	}
-	if t.DryRun {
-		return nil
+	for owner, sections := range deletes {
+		for _, section := range sections {
+			fmt.Printf("%s: delete %s\n", owner, section)
+		}
+		if t.DryRun {
+			continue
+		}
+		if err := patchConfig(c, owner, nil, sections); err != nil {
+			return err
+		}
 	}
-	return patchConfig(c, naming.Cluster, nil, deletes)
+	return nil
 }
 
 // nodesBehindCompat returns the nodes whose agent says a compatibility level
@@ -109,58 +183,163 @@ func nodesBehindCompat(c *client.T) ([]string, error) {
 }
 
 // storeObjectConfig returns the configuration of the store object of the
-// section of the cluster configuration: its options, scopes included, as
-// written, in the DEFAULT section, and share = * when the section says no
-// share, a store of the cluster configuration being every namespace's.
-func storeObjectConfig(cfg *xconfig.T, name string) []byte {
-	section := backup.SectionName(name)
+// source: the options of its section, scopes included, as written, in the
+// DEFAULT section. A store of the cluster configuration is every
+// namespace's, share = * unless its section says a share, and a store of a
+// sec is shared as the sec is, its share copied.
+func storeObjectConfig(src storeSource) []byte {
 	var buf bytes.Buffer
 	buf.WriteString("[DEFAULT]\n")
-	options := cfg.Keys(section)
 	hasShare := false
-	for _, option := range options {
+	for _, option := range src.cfg.Keys(src.section) {
 		base, _, _ := strings.Cut(option, "@")
 		if base == "share" {
 			hasShare = true
 		}
-		v, _ := cfg.GetStrict(key.New(section, option))
+		v, _ := src.cfg.GetStrict(key.New(src.section, option))
 		fmt.Fprintf(&buf, "%s = %s\n", option, strings.ReplaceAll(v, "\n", "\n    "))
 	}
-	if !hasShare {
+	switch {
+	case hasShare:
+	case src.from.IsZero():
 		buf.WriteString("share = *\n")
+	default:
+		if share, _ := src.cfg.GetStrict(key.New("DEFAULT", "share")); share != "" {
+			fmt.Fprintf(&buf, "share = %s\n", share)
+		}
 	}
 	return buf.Bytes()
 }
 
-// createStoreObject creates the store object p of the section of the store
-// name, unless it exists: a store object written before, by hand or by a
-// former migration, is kept as it is.
-func (t *CmdObjectConfigMigrate) createStoreObject(c *client.T, cfg *xconfig.T, name string, p naming.Path) error {
+// selfKeys returns the keys of the sec a store section of it reads, from .
+// key <key>, which its store object holds once migrated: "." names the
+// store object then.
+func selfKeys(src storeSource) []string {
+	l := make([]string, 0)
+	if src.from.IsZero() {
+		return l
+	}
+	for _, option := range src.cfg.Keys(src.section) {
+		v, _ := src.cfg.GetStrict(key.New(src.section, option))
+		fields := strings.Fields(v)
+		if len(fields) == 4 && fields[0] == "from" && fields[1] == "." && fields[2] == "key" && !slices.Contains(l, fields[3]) {
+			l = append(l, fields[3])
+		}
+	}
+	sort.Strings(l)
+	return l
+}
+
+// createStoreObject creates the store object of the source, unless it
+// exists: a store object written before, by hand or by a former migration,
+// is kept as it is. The keys of its sec it reads are copied into it, the
+// ones it holds already kept, so a migration cut between the creation and
+// the copy completes when run again. It says whether the source is
+// migrated, which a store object of other keywords is not.
+func (t *CmdObjectConfigMigrate) createStoreObject(c *client.T, src storeSource) (bool, error) {
+	p := src.target
 	prefix := p.String() + ": "
-	if _, err := configFile(c, p); err == nil {
-		fmt.Printf("%sexists, kept as it is: the %s section is deleted all the same\n", prefix, backup.SectionName(name))
+	b := storeObjectConfig(src)
+	exists := false
+	if current, err := configFile(c, p); err == nil {
+		cfg, err := xconfig.NewObject("", current)
+		if err != nil || !sameStoreOptions(cfg, src) {
+			fmt.Printf("%sexists with other keywords: %s is kept, unset what you do not mean and migrate again\n", prefix, src.ref())
+			return false, nil
+		}
+		fmt.Printf("%sexists, kept as it is: %s is migrated to it\n", prefix, src.ref())
+		exists = true
+	} else {
+		fmt.Printf("%screate from %s:\n%s", prefix, src.describe(), indent(string(b)))
+	}
+	if !exists && !t.DryRun {
+		waitLocal := true
+		resp, err := c.PostObjectConfigFileWithBodyWithResponse(context.Background(), p.Namespace, p.Kind, p.Name, &api.PostObjectConfigFileParams{WaitLocal: &waitLocal}, "application/octet-stream", bytes.NewReader(b))
+		if err != nil {
+			return false, fmt.Errorf("%s: %w", p, err)
+		}
+		if resp.StatusCode() != 204 && resp.StatusCode() != 200 {
+			return false, fmt.Errorf("%s: create: %s: %s", p, resp.Status(), strings.TrimSpace(string(resp.Body)))
+		}
+		fmt.Printf("%screated\n", prefix)
+	}
+	if err := t.copyStoreKeys(c, src, exists); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// copyStoreKeys copies into the store object of the source the keys of its
+// sec it reads from . key, but the ones the store object holds already.
+func (t *CmdObjectConfigMigrate) copyStoreKeys(c *client.T, src storeSource, exists bool) error {
+	p := src.target
+	keys := selfKeys(src)
+	if len(keys) == 0 {
 		return nil
 	}
-	b := storeObjectConfig(cfg, name)
-	fmt.Printf("%screate from the %s section of the cluster configuration:\n%s", prefix, backup.SectionName(name), indent(string(b)))
+	if exists {
+		resp, err := c.GetObjectDataKeysWithResponse(context.Background(), p.Namespace, p.Kind, p.Name, &api.GetObjectDataKeysParams{})
+		if err != nil {
+			return fmt.Errorf("%s: %w", p, err)
+		}
+		if resp.JSON200 == nil {
+			return fmt.Errorf("%s: list the keys: %s: %s", p, resp.Status(), strings.TrimSpace(string(resp.Body)))
+		}
+		held := make([]string, 0, len(resp.JSON200.Items))
+		for _, item := range resp.JSON200.Items {
+			held = append(held, item.Name)
+		}
+		keys = slices.DeleteFunc(keys, func(k string) bool { return slices.Contains(held, k) })
+		if len(keys) == 0 {
+			return nil
+		}
+	}
+	for _, k := range keys {
+		fmt.Printf("%s: copy the key %s of %s\n", p, k, src.from)
+	}
 	if t.DryRun {
 		return nil
 	}
-	resp, err := c.PostObjectConfigFileWithBodyWithResponse(context.Background(), p.Namespace, p.Kind, p.Name, &api.PostObjectConfigFileParams{}, "application/octet-stream", bytes.NewReader(b))
+	names := api.Names(keys)
+	resp, err := c.GetObjectDataWithResponse(context.Background(), src.from.Namespace, src.from.Kind, src.from.Name, &api.GetObjectDataParams{Names: &names})
+	if err != nil {
+		return fmt.Errorf("%s: %w", src.from, err)
+	}
+	if resp.JSON200 == nil {
+		return fmt.Errorf("%s: read the keys %s: %s: %s", src.from, strings.Join(keys, ", "), resp.Status(), strings.TrimSpace(string(resp.Body)))
+	}
+	patch := make(api.PatchDataKeys, 0, len(resp.JSON200.Items))
+	for _, v := range resp.JSON200.Items {
+		value := v.Bytes
+		patch = append(patch, api.PatchDataKey{Action: "add", Name: v.Name, Bytes: &value})
+	}
+	dresp, err := c.PatchObjectDataWithResponse(context.Background(), p.Namespace, p.Kind, p.Name, &api.PatchObjectDataParams{}, patch)
 	if err != nil {
 		return fmt.Errorf("%s: %w", p, err)
 	}
-	if resp.StatusCode() != 204 && resp.StatusCode() != 200 {
-		return fmt.Errorf("%s: create: %s: %s", p, resp.Status(), strings.TrimSpace(string(resp.Body)))
+	if dresp.StatusCode() != 204 && dresp.StatusCode() != 200 {
+		return fmt.Errorf("%s: add the keys: %s: %s", p, dresp.Status(), strings.TrimSpace(string(dresp.Body)))
 	}
-	fmt.Printf("%screated\n", prefix)
 	return nil
+}
+
+// sameStoreOptions says whether the store object configuration holds the
+// options of the section of the source, with the same values.
+func sameStoreOptions(cfg *xconfig.T, src storeSource) bool {
+	for _, option := range src.cfg.Keys(src.section) {
+		want, _ := src.cfg.GetStrict(key.New(src.section, option))
+		got, _ := cfg.GetStrict(key.New("DEFAULT", option))
+		if got != want {
+			return false
+		}
+	}
+	return true
 }
 
 // rewriteStoreReferences writes, in the configuration of the object, the
 // store keyword of its sync resources and its restore_from naming one of the
-// stores bare as the path of its store object, scopes included.
-func (t *CmdObjectConfigMigrate) rewriteStoreReferences(c *client.T, p naming.Path, names []string) error {
+// stores migrated as the path of its store object, scopes included.
+func (t *CmdObjectConfigMigrate) rewriteStoreReferences(c *client.T, p naming.Path, migrated []storeSource) error {
 	b, err := configFile(c, p)
 	if err != nil {
 		return err
@@ -169,7 +348,7 @@ func (t *CmdObjectConfigMigrate) rewriteStoreReferences(c *client.T, p naming.Pa
 	if err != nil {
 		return fmt.Errorf("%s: %w", p, err)
 	}
-	sets := storeReferenceSets(cfg, names)
+	sets := storeReferenceSets(cfg, p, migrated)
 	if len(sets) == 0 {
 		return nil
 	}
@@ -188,13 +367,40 @@ func (t *CmdObjectConfigMigrate) rewriteStoreReferences(c *client.T, p naming.Pa
 	return patchConfig(c, p, sets, nil)
 }
 
-// storeReferenceSets returns the keyword updates writing the references of
-// the configuration to the stores named bare as the paths of their store
-// objects.
-func storeReferenceSets(cfg *xconfig.T, names []string) []string {
-	objectRef := func(name string) string {
-		return naming.Path{Namespace: naming.NsSys, Kind: naming.KindStore, Name: name}.String()
+// storeTargetOf returns the store object a store reference of the object p
+// names, as a sync or a restore_from writes it, when it names one of the
+// stores migrated: a bare name of the cluster configuration, or from <sec>
+// store#<name>, the sec relative to the namespace of p.
+func storeTargetOf(ref string, p naming.Path, migrated []storeSource) (naming.Path, bool) {
+	fields := strings.Fields(ref)
+	for _, src := range migrated {
+		switch {
+		case src.from.IsZero():
+			if len(fields) == 1 && fields[0] == strings.TrimPrefix(src.section, backup.SectionPrefix) {
+				return src.target, true
+			}
+		case len(fields) == 3 && fields[0] == "from" && fields[2] == src.section:
+			if sec, err := naming.ParsePathRel(fields[1], p.Namespace); err == nil && sec == src.from {
+				return src.target, true
+			}
+		}
 	}
+	return naming.Path{}, false
+}
+
+// storeObjectRef is how the object p names the store object target: by a
+// ./ path in its namespace, by its path in another.
+func storeObjectRef(target, p naming.Path) string {
+	if target.Namespace == p.Namespace {
+		return "." + naming.Separator + target.Kind.String() + naming.Separator + target.Name
+	}
+	return target.String()
+}
+
+// storeReferenceSets returns the keyword updates writing the references of
+// the configuration of the object p to the stores migrated as the paths of
+// their store objects.
+func storeReferenceSets(cfg *xconfig.T, p naming.Path, migrated []storeSource) []string {
 	sets := make([]string, 0)
 	for _, section := range cfg.SectionStrings() {
 		switch {
@@ -205,9 +411,13 @@ func storeReferenceSets(cfg *xconfig.T, names []string) []string {
 				}
 				v, _ := cfg.GetStrict(key.New(section, option))
 				fields := strings.Fields(v)
-				if len(fields) == 3 && slices.Contains(names, fields[0]) {
-					fields[0] = objectRef(fields[0])
-					sets = append(sets, fmt.Sprintf("%s.%s=%s", section, option, strings.Join(fields, " ")))
+				if len(fields) < 3 {
+					continue
+				}
+				ref := strings.Join(fields[:len(fields)-2], " ")
+				if target, ok := storeTargetOf(ref, p, migrated); ok {
+					rest := strings.Join(fields[len(fields)-2:], " ")
+					sets = append(sets, fmt.Sprintf("%s.%s=%s %s", section, option, storeObjectRef(target, p), rest))
 				}
 			}
 		case strings.HasPrefix(section, "sync#"):
@@ -219,41 +429,13 @@ func storeReferenceSets(cfg *xconfig.T, names []string) []string {
 					continue
 				}
 				v, _ := cfg.GetStrict(key.New(section, option))
-				if name := strings.TrimSpace(v); slices.Contains(names, name) {
-					sets = append(sets, fmt.Sprintf("%s.%s=%s", section, option, objectRef(name)))
+				if target, ok := storeTargetOf(v, p, migrated); ok {
+					sets = append(sets, fmt.Sprintf("%s.%s=%s", section, option, storeObjectRef(target, p)))
 				}
 			}
 		}
 	}
 	return sets
-}
-
-// reportSecStores reports the stores declared in the secs: they still work,
-// and a store object of the namespace of the sec replaces each, its keys
-// copied from the sec, which a migration leaves to the administrator of the
-// namespace.
-func (t *CmdObjectConfigMigrate) reportSecStores(c *client.T, paths naming.Paths) {
-	for _, p := range paths {
-		if p.Kind != naming.KindSec {
-			continue
-		}
-		b, err := configFile(c, p)
-		if err != nil {
-			continue
-		}
-		cfg, err := xconfig.NewObject("", b)
-		if err != nil {
-			continue
-		}
-		for _, section := range cfg.SectionStrings() {
-			name, ok := strings.CutPrefix(section, backup.SectionPrefix)
-			if !ok {
-				continue
-			}
-			target := naming.Path{Namespace: p.Namespace, Kind: naming.KindStore, Name: name}
-			fmt.Printf("%s: %s is kept: the store object %s replaces it, its keywords in its DEFAULT section and the keys they read added to it, the syncs naming it from %s %s written ./store/%s\n", p, section, target, p, section, name)
-		}
-	}
 }
 
 // patchConfig writes the keyword updates and the section deletions in the

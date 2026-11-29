@@ -4,7 +4,8 @@ The store the runs of the object are written into:
   the object, `<namespace>/store/<name>` for one of another namespace whose
   `share` names the namespace of the object, or `*`, as the ones the cluster
   administrator offers from the system namespace, `system/store/main`;
-* a store of a sec, `from <sec> store#<name>`;
+* a store of a sec, `from <sec> store#<name>`, which `om cluster config
+  migrate` makes the `<namespace>/store/<name>` object of;
 * a store of the cluster configuration, by the name of its `store#<name>`
   section, which `om cluster config migrate` makes the `system/store/<name>`
   object of, rewriting the references to it.

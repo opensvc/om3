@@ -289,6 +289,9 @@ func (t *Node) secStore(fields []string, reader naming.Path) (backup.Driver, err
 	section := fields[2]
 	config := sec.Config()
 	if !config.HasSectionString(section) {
+		if migrated := (naming.Path{Namespace: p.Namespace, Kind: naming.KindStore, Name: strings.TrimPrefix(section, backup.SectionPrefix)}); migrated.Exists() {
+			return nil, fmt.Errorf("store %q: no %s section in %s: om cluster config migrate made the store object %s of it, name it ./store/%s", ref, section, p, migrated, migrated.Name)
+		}
 		return nil, fmt.Errorf("store %q: no %s section in %s", ref, section, p)
 	}
 	drv, err := storeDriver(ref, config.GetString(key.New(section, "type")))
