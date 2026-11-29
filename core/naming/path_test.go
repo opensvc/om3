@@ -701,3 +701,17 @@ func TestInstalledPathsSkipsTheFilesNoObjectOwns(t *testing.T) {
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"cluster", "web", "sec/s1", "ns1/svc/db"}, l.StrSlice())
 }
+
+// The kinds added after v2 are not reserved names: an object named after one
+// of them existed before the kind.
+func TestNamesOfTheNewKindsAreNotReserved(t *testing.T) {
+	for _, name := range []string{"registry"} {
+		p, err := NewPath("prod", KindSvc, name)
+		require.NoError(t, err, name)
+		assert.Equal(t, "prod/svc/"+name, p.String())
+	}
+	for _, name := range []string{"svc", "sec", "usr", "nscfg", "node"} {
+		_, err := NewPath("prod", KindSvc, name)
+		assert.ErrorIs(t, err, ErrInvalid, name)
+	}
+}

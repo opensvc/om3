@@ -63,10 +63,21 @@ var (
 	// because one of the path element is not valid.
 	ErrInvalid = errors.New("invalid path")
 
-	forbiddenNames = append(
-		KindStrings,
+	// forbiddenNames are the names no object takes: the kinds of v2, and
+	// node, which name command trees of their own, as om sec and om
+	// node. The kinds added since are not: an object named after one of
+	// them, as prod/svc/registry, existed before the kind, and is named by
+	// its path, om registry being the command tree of the kind.
+	forbiddenNames = []string{
+		string(KindSvc),
+		string(KindVol),
+		string(KindCfg),
+		string(KindSec),
+		string(KindUsr),
+		string(KindCcfg),
+		string(KindNscfg),
 		"node",
-	)
+	}
 )
 
 // NewPath allocates a new path type from its elements
