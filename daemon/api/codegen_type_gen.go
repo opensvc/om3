@@ -3023,20 +3023,15 @@ type ObjectData struct {
 	union json.RawMessage
 }
 
-// ObjectDataStore What the configuration of an object holding keys says of it, a cfg,
-// a sec, a usr, a registry or a store: its keys counted and their size
-// as stored, never their names nor their values, the namespaces it
-// shares with, the server of a registry and the type and url of a
-// store.
+// ObjectDataStore What the objects holding keys have in common, a cfg, a sec, a usr, a
+// registry or a store: their keys counted and their size as stored,
+// never their names nor their values, and the namespaces they share
+// with.
 type ObjectDataStore struct {
 	Datastore *struct {
-		Keys     int       `json:"keys"`
-		Server   *string   `json:"server,omitempty"`
-		Share    *[]string `json:"share,omitempty"`
-		Size     int64     `json:"size"`
-		Type     *string   `json:"type,omitempty"`
-		Url      *string   `json:"url,omitempty"`
-		Username *string   `json:"username,omitempty"`
+		Keys  int       `json:"keys"`
+		Share *[]string `json:"share,omitempty"`
+		Size  int64     `json:"size"`
 	} `json:"datastore,omitempty"`
 }
 
@@ -3082,8 +3077,24 @@ type ObjectPathListKind string
 // ObjectPaths defines model for ObjectPaths.
 type ObjectPaths = []string
 
+// ObjectRegistry What a registry is, the server its pulls log in to, and as whom.
+type ObjectRegistry struct {
+	Registry *struct {
+		Server   string  `json:"server"`
+		Username *string `json:"username,omitempty"`
+	} `json:"registry,omitempty"`
+}
+
 // ObjectSec defines model for ObjectSec.
 type ObjectSec = ObjectCore
+
+// ObjectStore What a store is, the tool keeping the backups, and where.
+type ObjectStore struct {
+	Store *struct {
+		Type string `json:"type"`
+		Url  string `json:"url"`
+	} `json:"store,omitempty"`
+}
 
 // ObjectSvc defines model for ObjectSvc.
 type ObjectSvc struct {
@@ -6981,6 +6992,58 @@ func (t *ObjectData) FromObjectDataStore(v ObjectDataStore) error {
 
 // MergeObjectDataStore performs a merge with any union data inside the ObjectData, using the provided ObjectDataStore
 func (t *ObjectData) MergeObjectDataStore(v ObjectDataStore) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsObjectRegistry returns the union data inside the ObjectData as a ObjectRegistry
+func (t ObjectData) AsObjectRegistry() (ObjectRegistry, error) {
+	var body ObjectRegistry
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromObjectRegistry overwrites any union data inside the ObjectData as the provided ObjectRegistry
+func (t *ObjectData) FromObjectRegistry(v ObjectRegistry) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeObjectRegistry performs a merge with any union data inside the ObjectData, using the provided ObjectRegistry
+func (t *ObjectData) MergeObjectRegistry(v ObjectRegistry) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsObjectStore returns the union data inside the ObjectData as a ObjectStore
+func (t ObjectData) AsObjectStore() (ObjectStore, error) {
+	var body ObjectStore
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromObjectStore overwrites any union data inside the ObjectData as the provided ObjectStore
+func (t *ObjectData) FromObjectStore(v ObjectStore) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeObjectStore performs a merge with any union data inside the ObjectData, using the provided ObjectStore
+func (t *ObjectData) MergeObjectStore(v ObjectStore) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err

@@ -14,7 +14,7 @@ func ObjectListOutput(kind string) string {
 	case naming.KindVol:
 		return "tab=OBJECT:meta.object,AVAIL:data.avail,OVERALL:data.overall,TOPOLOGY:data.topology,POOL:data.pool,SIZE:data.size|size,USED:data.used|size"
 	case naming.KindRegistry:
-		return "tab=OBJECT:meta.object,SERVER:data.datastore.server,USERNAME:data.datastore.username,KEYS:data.datastore.keys,SHARE:data.datastore.share[*]"
+		return "tab=OBJECT:meta.object,SERVER:data.registry.server,USERNAME:data.registry.username,KEYS:data.datastore.keys,SHARE:data.datastore.share[*]"
 	default:
 		return "tab=OBJECT:meta.object,AVAIL:data.avail,OVERALL:data.overall"
 	}

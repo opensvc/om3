@@ -40,9 +40,12 @@ type (
 		*ActorStatus
 		*VolStatus
 
-		// DataStore is what the configuration of an object holding keys
-		// says of it, as the node publishing its configuration read it.
+		// DataStore, Registry and Store are what the configuration of an
+		// object holding keys says of it, as the node publishing its
+		// configuration read it: see instance.Config.
 		DataStore *instance.DataStoreConfig `json:"datastore,omitempty"`
+		Registry  *instance.RegistryConfig  `json:"registry,omitempty"`
+		Store     *instance.StoreConfig     `json:"store,omitempty"`
 	}
 
 	ActorStatus struct {
@@ -241,6 +244,14 @@ func (s *Status) DeepCopy() *Status {
 		ds := *s.DataStore
 		ds.Share = deepcopy.Slice(s.DataStore.Share)
 		newStatus.DataStore = &ds
+	}
+	if s.Registry != nil {
+		registry := *s.Registry
+		newStatus.Registry = &registry
+	}
+	if s.Store != nil {
+		store := *s.Store
+		newStatus.Store = &store
 	}
 	return &newStatus
 }

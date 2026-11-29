@@ -12400,15 +12400,16 @@ components:
         - $ref: '#/components/schemas/ObjectVol'
         - $ref: '#/components/schemas/ObjectVolConfig'
         - $ref: '#/components/schemas/ObjectDataStore'
+        - $ref: '#/components/schemas/ObjectRegistry'
+        - $ref: '#/components/schemas/ObjectStore'
 
     ObjectDataStore:
       type: object
       description: |
-        What the configuration of an object holding keys says of it, a cfg,
-        a sec, a usr, a registry or a store: its keys counted and their size
-        as stored, never their names nor their values, the namespaces it
-        shares with, the server of a registry and the type and url of a
-        store.
+        What the objects holding keys have in common, a cfg, a sec, a usr, a
+        registry or a store: their keys counted and their size as stored,
+        never their names nor their values, and the namespaces they share
+        with.
       properties:
         datastore:
           type: object
@@ -12428,12 +12429,33 @@ components:
               items:
                 type: string
               example: ["ns1", "ns2"]
+
+    ObjectRegistry:
+      type: object
+      description: What a registry is, the server its pulls log in to, and as whom.
+      properties:
+        registry:
+          type: object
+          required:
+            - server
+          properties:
             server:
               type: string
               example: "registry.example.com:5000"
             username:
               type: string
               example: "puller"
+
+    ObjectStore:
+      type: object
+      description: What a store is, the tool keeping the backups, and where.
+      properties:
+        store:
+          type: object
+          required:
+            - type
+            - url
+          properties:
             type:
               type: string
               example: "plakar"

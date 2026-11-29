@@ -120,8 +120,21 @@ func (a *DaemonAPI) getObjects(ctx echo.Context, pathSelector *string) (api.Obje
 			Data: api.ObjectData{},
 		}
 		if ostat.DataStore != nil {
-			if ds, err := apiDataStore(ostat.DataStore); err == nil {
-				_ = d.Data.MergeObjectDataStore(ds)
+			var v api.ObjectDataStore
+			if err := asAPIBlock("datastore", ostat.DataStore, &v); err == nil {
+				_ = d.Data.MergeObjectDataStore(v)
+			}
+		}
+		if ostat.Registry != nil {
+			var v api.ObjectRegistry
+			if err := asAPIBlock("registry", ostat.Registry, &v); err == nil {
+				_ = d.Data.MergeObjectRegistry(v)
+			}
+		}
+		if ostat.Store != nil {
+			var v api.ObjectStore
+			if err := asAPIBlock("store", ostat.Store, &v); err == nil {
+				_ = d.Data.MergeObjectStore(v)
 			}
 		}
 		switch p.Kind {
@@ -147,15 +160,13 @@ func (a *DaemonAPI) getObjects(ctx echo.Context, pathSelector *string) (api.Obje
 	return l, nil
 }
 
-// apiDataStore returns the summary of an object holding keys as the api
-// says it: the fields of the instance configuration, which the api type
-// declares the same.
-func apiDataStore(ds *instance.DataStoreConfig) (api.ObjectDataStore, error) {
-	var v api.ObjectDataStore
-	b, err := json.Marshal(map[string]any{"datastore": ds})
+// asAPIBlock sets v, an api type holding one block of the data of an object
+// under name, from the block of the object status: the api declares the
+// fields of each block as the instance configuration does.
+func asAPIBlock(name string, block, v any) error {
+	b, err := json.Marshal(map[string]any{name: block})
 	if err != nil {
-		return v, err
+		return err
 	}
-	err = json.Unmarshal(b, &v)
-	return v, err
+	return json.Unmarshal(b, v)
 }

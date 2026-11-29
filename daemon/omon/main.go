@@ -97,6 +97,8 @@ func Start(ctx context.Context, subQS pubsub.QueueSizer, p naming.Path, cfg inst
 		Scope:     cfg.Scope,
 		Priority:  cfg.Priority,
 		DataStore: cfg.DataStore,
+		Registry:  cfg.Registry,
+		Store:     cfg.Store,
 	}
 	if cfg.VolConfig != nil {
 		status.VolStatus = &object.VolStatus{
@@ -325,6 +327,8 @@ func (t *Manager) worker() {
 					t.status.VolStatus = nil
 				}
 				t.status.DataStore = c.Value.DataStore
+				t.status.Registry = c.Value.Registry
+				t.status.Store = c.Value.Store
 
 				t.srcEvent = c
 

@@ -36,16 +36,21 @@ type (
 		*ActorConfig
 		*VolConfig
 
-		// DataStore is what a listing of the objects holding keys shows:
-		// a cfg, a sec, a usr, a registry or a store. It is nil for the
-		// other kinds.
+		// DataStore is what the objects holding keys have in common, as
+		// their listings show it: a cfg, a sec, a usr, a registry or a
+		// store. It is nil for the other kinds.
 		DataStore *DataStoreConfig `json:"datastore,omitempty"`
+
+		// Registry is what a registry is, nil for the other kinds.
+		Registry *RegistryConfig `json:"registry,omitempty"`
+
+		// Store is what a store is, nil for the other kinds.
+		Store *StoreConfig `json:"store,omitempty"`
 	}
 
 	// DataStoreConfig is what the configuration of an object holding keys
-	// says of it, read by the listings: its keys counted and their size,
-	// never their names nor their values, the namespaces it shares with,
-	// the server of a registry and the type and url of a store.
+	// says of them: their number and their size, never their names nor
+	// their values, and who uses them.
 	DataStoreConfig struct {
 		// Keys is the number of keys.
 		Keys int `json:"keys"`
@@ -58,14 +63,20 @@ type (
 		// the keys, the registry or the store, beside the one of the
 		// object.
 		Share []string `json:"share,omitempty"`
+	}
 
-		// Server and Username are the ones of a registry.
-		Server   string `json:"server,omitempty"`
+	// RegistryConfig is what the configuration of a registry says of the
+	// registry: the server its pulls log in to, and as whom.
+	RegistryConfig struct {
+		Server   string `json:"server"`
 		Username string `json:"username,omitempty"`
+	}
 
-		// Type and URL are the ones of a store.
-		Type string `json:"type,omitempty"`
-		URL  string `json:"url,omitempty"`
+	// StoreConfig is what the configuration of a store says of the store:
+	// the tool keeping the backups, and where.
+	StoreConfig struct {
+		Type string `json:"type"`
+		URL  string `json:"url"`
 	}
 
 	ActorConfig struct {
@@ -231,6 +242,14 @@ func (cfg *Config) DeepCopy() *Config {
 		ds := *cfg.DataStore
 		ds.Share = slices.Clone(cfg.DataStore.Share)
 		newCfg.DataStore = &ds
+	}
+	if cfg.Registry != nil {
+		registry := *cfg.Registry
+		newCfg.Registry = &registry
+	}
+	if cfg.Store != nil {
+		store := *cfg.Store
+		newCfg.Store = &store
 	}
 	return &newCfg
 }
@@ -422,6 +441,12 @@ func (t Config) Unstructured() map[string]any {
 	}
 	if t.DataStore != nil {
 		m["datastore"] = t.DataStore
+	}
+	if t.Registry != nil {
+		m["registry"] = t.Registry
+	}
+	if t.Store != nil {
+		m["store"] = t.Store
 	}
 	return m
 }

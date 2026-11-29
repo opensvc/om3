@@ -13,8 +13,9 @@ import (
 )
 
 // The summary of an object holding keys counts its keys and their size as
-// stored, says its share, and the server of a registry or the type and url
-// of a store. An object of another kind has none.
+// stored and says its share, a registry says its server and a store its
+// type and url, each in a block of its own. An object of another kind has
+// none.
 func TestDataStoreConfig(t *testing.T) {
 	env := testhelper.Setup(t)
 	env.InstallFile("../../testdata/cluster.conf", "etc/cluster.conf")
@@ -32,17 +33,22 @@ func TestDataStoreConfig(t *testing.T) {
 	assert.Equal(t, 2, ds.Keys)
 	assert.Equal(t, int64(len("abc")+len("crypt:xxxxx")), ds.Size)
 	assert.Equal(t, []string{"ns1", "ns2"}, ds.Share)
-	assert.Equal(t, "registry.example.com:5000", ds.Server)
-	assert.Equal(t, "puller", ds.Username)
+	registry := registryConfig(naming.KindRegistry, cf)
+	require.NotNil(t, registry)
+	assert.Equal(t, "registry.example.com:5000", registry.Server)
+	assert.Equal(t, "puller", registry.Username)
+	assert.Nil(t, storeConfig(naming.KindRegistry, cf))
 
 	cf = configOf(naming.Path{Namespace: "ns1", Kind: naming.KindStore, Name: "b"}, "[DEFAULT]\ntype = tar\nurl = /srv/b\n")
 	ds = dataStoreConfig(naming.KindStore, cf)
 	require.NotNil(t, ds)
 	assert.Equal(t, 0, ds.Keys)
 	assert.Nil(t, ds.Share, "no share written")
-	assert.Equal(t, "tar", ds.Type)
-	assert.Equal(t, "/srv/b", ds.URL)
-	assert.Empty(t, ds.Server)
+	store := storeConfig(naming.KindStore, cf)
+	require.NotNil(t, store)
+	assert.Equal(t, "tar", store.Type)
+	assert.Equal(t, "/srv/b", store.URL)
+	assert.Nil(t, registryConfig(naming.KindStore, cf))
 
 	assert.Nil(t, dataStoreConfig(naming.KindSvc, cf))
 }
