@@ -106,6 +106,11 @@ type (
 		// NodePlatform says it.
 		Platform string
 
+		// Grants is the identities the image is granted to on the node
+		// sending it, as ImageGrantsOf says them, nil when every
+		// resource may use it.
+		Grants []string
+
 		// Body is the archive, for the load of an engine to read. It
 		// is closed by who asked for it, read or not.
 		Body io.ReadCloser
@@ -388,27 +393,11 @@ func readPrefetchOutcomeFile(path string) (PrefetchOutcome, error) {
 // of its Pull. The file is written whole then renamed: its readers, the
 // status of the resources and the daemon, never read half of it.
 func (t PrefetchOutcome) Write() error {
-	path := prefetchOutcomeFile(t.Key)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
 	b, err := json.Marshal(t)
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.Write(b); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return writeFileAtomic(prefetchOutcomeFile(t.Key), b)
 }
 
 // RemovePrefetchOutcome forgets the outcome of the last prefetch of pull.

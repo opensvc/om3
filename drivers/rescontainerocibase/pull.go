@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -236,9 +237,15 @@ func (t *BT) Prefetch(ctx context.Context, sources []resource.ImageSource) (reso
 	switch {
 	case err != nil:
 		return report, fmt.Errorf("unable to detect if image %s exists locally: %w", t.Image, err)
-	case has:
+	case has && t.imageAllowed(id):
 		report.State = resource.PrefetchPresent
 		report.ImageID = id
+	case has:
+		// The image is here, granted to other credentials: a copy
+		// would bring what the store holds, and only the registry
+		// can grant it to the ones of the resource.
+		t.Log().Infof("image %s is granted to other credentials on this node: pull it with the ones of the resource", t.Image)
+		t.prefetchPull(ctx, &report, nil)
 	default:
 		node, id, peersErr := t.copyImage(ctx, report.Key, sources)
 		if node != "" {
@@ -252,22 +259,29 @@ func (t *BT) Prefetch(ctx context.Context, sources []resource.ImageSource) (reso
 			// too, and its failure say nothing of the registry.
 			return report, fmt.Errorf("prefetch: %w", err)
 		}
-		if err := t.pull(ctx); err != nil {
-			report.State = resource.PrefetchFailed
-			report.Error = prefetchError(peersErr, err)
-		} else {
-			report.State = resource.PrefetchPulled
-			report.Source = resource.PrefetchSourceRegistry
-			if _, id, err := t.executer.HasImage(ctx); err == nil {
-				report.ImageID = id
-			}
-		}
+		t.prefetchPull(ctx, &report, peersErr)
 	}
 	report.UpdatedAt = time.Now()
 	if err := report.PrefetchOutcome.Write(); err != nil {
 		return report, fmt.Errorf("prefetch: record the outcome: %w", err)
 	}
 	return report, nil
+}
+
+// prefetchPull pulls the image from its registry for a prefetch, and says
+// the outcome in the report, after what the nodes asked first for a copy
+// said, when some were.
+func (t *BT) prefetchPull(ctx context.Context, report *resource.PrefetchReport, peersErr error) {
+	if err := t.pull(ctx); err != nil {
+		report.State = resource.PrefetchFailed
+		report.Error = prefetchError(peersErr, err)
+		return
+	}
+	report.State = resource.PrefetchPulled
+	report.Source = resource.PrefetchSourceRegistry
+	if _, id, err := t.executer.HasImage(ctx); err == nil {
+		report.ImageID = id
+	}
 }
 
 // prefetchError is the error of a prefetch whose pull failed with pullErr,
@@ -414,6 +428,12 @@ func (t *BT) copyImageFrom(ctx context.Context, source resource.ImageSource, ask
 	if archive.Platform != nodePlatform() {
 		return "", &platformError{platform: archive.Platform}
 	}
+	if len(archive.Grants) > 0 && !slices.Contains(archive.Grants, key.Creds) {
+		// The node holds an image a registry gave to other
+		// credentials: these may not be granted it, and a copy would
+		// hand it over all the same.
+		return "", errImageGrantedToOthers
+	}
 	if err := t.executer.LoadImage(ctx, archive.Body); err != nil {
 		return "", fmt.Errorf("load: %w", err)
 	}
@@ -425,15 +445,41 @@ func (t *BT) copyImageFrom(ctx context.Context, source resource.ImageSource, ask
 		return "", fmt.Errorf("the archive loaded did not bring image %s", t.Image)
 	}
 	if kind := imageIDKind(ctx, key); kind == "" || kind != archive.IDKind {
-		return id, nil
+		return id, t.recordImageCopied(ctx, key, id, archive)
 	}
 	if sameImageID(id, archive.ID) {
-		return id, nil
+		return id, t.recordImageCopied(ctx, key, id, archive)
 	}
 	if err := t.executer.RemoveImage(ctx); err != nil {
 		return "", fmt.Errorf("the image loaded is %s, not the %s announced, and its removal failed: %w", id, archive.ID, err)
 	}
 	return "", fmt.Errorf("the image loaded is %s, not the %s announced: removed", id, archive.ID)
+}
+
+// errImageGrantedToOthers is the error of a copy from a node holding the
+// image granted to other credentials than the ones of the resource.
+var errImageGrantedToOthers = errors.New("the image there is granted to other credentials")
+
+// recordImageCopied records the grant the node holding the image copied
+// had, for the image loaded, of the id given: a copy grants it to no one
+// else than the registry did.
+//
+// A grant not recorded leaves the image to every resource: an image the node
+// granted to some is removed, and the copy fails. One it granted to every
+// resource is every resource's anyway.
+func (t *BT) recordImageCopied(ctx context.Context, key resource.Pull, id string, archive *resource.ImageArchive) error {
+	err := resource.RecordImageGrants(key, id, archive.Grants)
+	switch {
+	case err == nil:
+		return nil
+	case len(archive.Grants) == 0:
+		t.Log().Warnf("image %s copied, and a former grant of it not removed: %s", t.Image, err)
+		return nil
+	}
+	if rmErr := t.executer.RemoveImage(ctx); rmErr != nil {
+		return fmt.Errorf("the grant of the image loaded is not recorded (%s), and its removal failed: %w", err, rmErr)
+	}
+	return fmt.Errorf("the grant of the image loaded is not recorded, and the image removed: %w", err)
 }
 
 // sameImageID says whether two ids, as two engines print them, are the id

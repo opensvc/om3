@@ -3964,6 +3964,14 @@ paths:
               description: the operating system and the architecture of the node, as linux/amd64
               schema:
                 type: string
+            OM-Image-Grant:
+              description: |
+                the identities of the credentials the image is granted to on
+                the node, separated by a space: a requester pulling with
+                other ones does not load the archive, and pulls the image
+                with its own. Not set for an image every resource may use.
+              schema:
+                type: string
           content:
             application/octet-stream:
               schema:

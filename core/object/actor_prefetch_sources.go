@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/opensvc/om3/v3/core/client"
 	"github.com/opensvc/om3/v3/core/resource"
@@ -140,6 +141,7 @@ func (t apiImageSource) Save(ctx context.Context, pull resource.Pull) (*resource
 			ID:       resp.Header.Get(api.HeaderImageID),
 			IDKind:   resp.Header.Get(api.HeaderImageIDKind),
 			Platform: resp.Header.Get(api.HeaderPlatform),
+			Grants:   strings.Fields(resp.Header.Get(api.HeaderImageGrant)),
 			Body:     resp.Body,
 		}, nil
 	case http.StatusNotFound:

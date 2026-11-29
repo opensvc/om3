@@ -202,6 +202,8 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
     `GET /api/node/name/{nodename}/image/save` sends the archive of an image of a store of an engine of a node, for these copies. It requires the root grant.
 
+    The `registry_creds` of a container or a task, a sec of its namespace holding a docker `config.json` key, are the credentials its pulls log in to the registry with, prefetches included. A node records which credentials a pull of an image was accepted with: an image pulled with the credentials of a sec is used as it is by the resources naming that sec, and pulled again by any other, with its own, before a start or a prefetch uses it, so the registry decides. An image pulled with the credentials of the node, or loaded by hand, is every resource's. A node copies an image to another only when it is granted there to the credentials of the resource, or to every resource, and the grant comes with the copy, in the `OM-Image-Grant` header of the image save response.
+
 * **The master reaches a kvm guest through vsock**:
 
     With a vsock device on the guest, and `listener.vsock_port` set in it, the

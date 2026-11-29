@@ -10,6 +10,12 @@ reads, and removed after it. Without `registry_creds`, the engine logs in
 with the credentials of the node, as `docker login` or `podman login` stored
 them.
 
-An image the store of the engine holds is not pulled again, whoever pulled
-it: the store is the node's, shared by the objects of its engine. The nodes
-copying an image to one another for a prefetch use no credentials.
+The store of the engine is the node's, shared by the objects of the engine,
+so the node records which credentials a pull of an image was accepted with.
+An image pulled with the credentials of a sec is used as it is by the
+resources naming that sec, and pulled again by any other, with its own,
+before it starts: the registry decides. An image pulled with the credentials
+of the node, or loaded by hand, is used by every resource. A node copies an
+image to another for a prefetch only when the image is granted there to the
+credentials of the resource, or to every resource, and the grant comes with
+the copy.

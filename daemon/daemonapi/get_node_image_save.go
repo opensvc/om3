@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/labstack/echo/v4"
 
@@ -99,6 +100,9 @@ func (a *DaemonAPI) getLocalNodeImageSave(ctx echo.Context, params api.GetNodeIm
 		w.Header().Set(api.HeaderImageIDKind, idKind)
 	}
 	w.Header().Set(api.HeaderPlatform, resource.NodePlatform())
+	if grants := resource.ImageGrantsOf(pull, id); len(grants) > 0 {
+		w.Header().Set(api.HeaderImageGrant, strings.Join(grants, " "))
+	}
 	w.WriteHeader(http.StatusOK)
 
 	// A requester of another platform leaves on these headers: they are
