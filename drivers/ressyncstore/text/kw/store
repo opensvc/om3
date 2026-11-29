@@ -6,7 +6,8 @@ The store the runs of the object are written into:
   administrator offers from the system namespace, `system/store/main`;
 * a store of a sec, `from <sec> store#<name>`;
 * a store of the cluster configuration, by the name of its `store#<name>`
-  section.
+  section, which `om cluster config migrate` makes the `system/store/<name>`
+  object of, rewriting the references to it.
 
 The `type` of the store picks the tool keeping the backups. Every node the
 object runs on reaches the store, so a run written on one node is

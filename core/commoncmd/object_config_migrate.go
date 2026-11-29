@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,6 +47,17 @@ func (t *CmdObjectConfigMigrate) Run(kind string) error {
 	for _, p := range paths {
 		if err := t.migrate(c, p, len(paths) > 1); err != nil {
 			return err
+		}
+		if p.Kind == naming.KindCcfg {
+			// The stores of the cluster configuration become objects,
+			// read after the rules wrote what they changed.
+			b, err := configFile(c, p)
+			if err != nil {
+				return err
+			}
+			if err := t.migrateStores(c, b); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -169,7 +181,11 @@ func showMigration(prefix string, m object.Migration) (sets, unsets, deletes []s
 // ObjectConfigMigrateLong is the help of the config migrate command of a kind
 // of object, listing the rules it applies.
 func ObjectConfigMigrateLong(kind string) string {
-	return configMigrateLong(object.MigrationRulesOf(naming.Kind(kind)))
+	rules := object.MigrationRulesOf(naming.Kind(kind))
+	if naming.Kind(kind) == naming.KindCcfg {
+		rules = append(slices.Clone(rules), object.MigrationRule{Doc: storeMigrationDoc})
+	}
+	return configMigrateLong(rules)
 }
 
 // NodeConfigMigrateLong is the help of the node config migrate command,

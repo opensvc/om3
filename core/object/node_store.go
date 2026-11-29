@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,6 +81,9 @@ func (t *Node) Store(ref string, reader naming.Path) (backup.Driver, error) {
 	section := backup.SectionName(ref)
 	config := t.MergedConfig()
 	if !config.HasSectionString(section) {
+		if migrated := (naming.Path{Namespace: naming.NsSys, Kind: naming.KindStore, Name: ref}); migrated.Exists() {
+			return nil, fmt.Errorf("store %q: no %s section in the cluster configuration: om cluster config migrate made the store object %s of it, name it by its path", ref, section, migrated)
+		}
 		return nil, fmt.Errorf("store %q: no %s section in the cluster configuration", ref, section)
 	}
 	storeType := config.GetString(key.New(section, "type"))
@@ -343,11 +347,16 @@ func (t *Node) ListStores() []StoreItem {
 				continue
 			}
 			config := obj.Config()
+			share := obj.Shares()
+			if slices.Contains(share, "*") {
+				// Every namespace, the one of the store included.
+				share = []string{"*"}
+			}
 			l = append(l, StoreItem{
 				Store: p.String(),
 				Type:  config.GetString(key.New(backup.ObjectSection, "type")),
 				URL:   config.GetString(key.New(backup.ObjectSection, "url")),
-				Share: obj.Shares(),
+				Share: share,
 			})
 			continue
 		}

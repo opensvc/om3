@@ -280,7 +280,8 @@ func NewManager(drainDuration time.Duration, subQS pubsub.QueueSizer) *Manager {
 		change:        true,
 		nodeMonitor:   make(map[string]node.Monitor),
 		nodeStatus: node.Status{
-			Agent: version.Version(),
+			Agent:  version.Version(),
+			Compat: node.Compat,
 		},
 		livePeers: map[string]bool{localhost: true},
 
