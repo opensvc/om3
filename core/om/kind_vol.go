@@ -10,6 +10,7 @@ func init() {
 	kind := "vol"
 
 	cmdObject := commoncmd.NewCmdVol()
+	commoncmd.FlagSelectorNamespace(cmdObject.PersistentFlags(), "n")
 	cmdObjectCollector := commoncmd.NewCmdObjectCollector(kind)
 	cmdObjectCollectorTag := newCmdObjectCollectorTag(kind)
 	cmdObjectEdit := newCmdObjectEdit(kind)

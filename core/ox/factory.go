@@ -2038,6 +2038,8 @@ func newCmdObjectContainerLogs(kind string) *cobra.Command {
 	commoncmd.FlagRIDWithCompletion(cmd, &options.RID)
 	flags.BoolVarP(&options.Follow, "follow", "f", false, "follow log output")
 	flags.IntVarP(&options.Lines, "lines", "n", 100, "number of lines to show")
+	// The -n of the logs is their lines: the namespace is --namespace.
+	commoncmd.FlagSelectorNamespace(cmd.Flags(), "")
 	return cmd
 }
 
@@ -3315,6 +3317,8 @@ func newCmdObjectLogs(kind string) *cobra.Command {
 	addFlagsGlobal(flags, &options.OptsGlobal)
 	commoncmd.FlagsLogs(flags, &options.OptsLogs)
 	commoncmd.FlagNodeSelector(flags, &options.NodeSelector)
+	// The -n of the logs is their lines: the namespace is --namespace.
+	commoncmd.FlagSelectorNamespace(cmd.Flags(), "")
 	return cmd
 }
 

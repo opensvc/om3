@@ -67,6 +67,14 @@ func SelectorFromStdin() string {
 }
 
 func MergeSelector(selector string, subsysSelector string, kind string, defaultSelector string) string {
+	if kind != "" && kind != naming.KindCcfg.String() {
+		selector = KindRelativeSelector(selector, kind, SelectorNamespace)
+		subsysSelector = KindRelativeSelector(subsysSelector, kind, SelectorNamespace)
+		if SelectorNamespace != "" && selector == "" && subsysSelector == "" && (defaultSelector == "" || defaultSelector == "*/"+kind+"/*") {
+			// The namespace alone selects its objects of the kind.
+			subsysSelector = SelectorNamespace + naming.Separator + kind + naming.Separator + "*"
+		}
+	}
 	var s string
 	switch {
 	case selector == "-", subsysSelector == "-":
@@ -497,4 +505,51 @@ func parseRIDFromArg(s, group string) string {
 		}
 	}
 	return sb.String()
+}
+
+// SelectorNamespace is the namespace the --namespace flag of a kind command
+// names, empty when it names none: the namespace of the names a selector of
+// the command writes alone, and, with no selector, the one whose objects of
+// the kind the command selects.
+var SelectorNamespace string
+
+// selectorFilterChars are the characters of a selector element filtering on
+// the configuration rather than naming a path, as env=prod.
+const selectorFilterChars = "=:><"
+
+// KindRelativeSelector returns the selector s of a command of the kind, its
+// elements naming a name alone, as tb*, written as the paths of the objects
+// of the kind of that name: <namespace>/<kind>/tb*, in the namespace given,
+// any namespace when empty. An element naming a path, with a /, or a filter
+// is kept as written, so are the operators of the expression, the , of a
+// union, the + of an intersection and the ! of a negation.
+//
+// A name alone of a svc is the svc of the root namespace, as om <name>
+// reads it: it is written in the namespace given only, never in any
+// namespace, so a command acting on a svc named does not act on the svcs of
+// that name of the other namespaces.
+func KindRelativeSelector(s, kind, namespace string) string {
+	if s == "" || s == "-" {
+		return s
+	}
+	if namespace == "" {
+		if kind == naming.KindSvc.String() {
+			return s
+		}
+		namespace = "*"
+	}
+	ors := strings.Split(s, ",")
+	for i, or := range ors {
+		ands := strings.Split(or, "+")
+		for j, element := range ands {
+			name := strings.TrimLeft(element, "!")
+			if name == "" || strings.Contains(name, naming.Separator) || strings.ContainsAny(name, selectorFilterChars) {
+				continue
+			}
+			negation := element[:len(element)-len(name)]
+			ands[j] = negation + namespace + naming.Separator + kind + naming.Separator + name
+		}
+		ors[i] = strings.Join(ands, "+")
+	}
+	return strings.Join(ors, ",")
 }

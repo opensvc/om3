@@ -9,6 +9,7 @@ func init() {
 	kind := "nscfg"
 
 	cmdObject := commoncmd.NewCmdNscfg()
+	commoncmd.FlagSelectorNamespace(cmdObject.PersistentFlags(), "n")
 	cmdObjectConfig := commoncmd.NewCmdObjectConfig(kind)
 	cmdObjectEdit := newCmdObjectEdit(kind)
 	cmdObjectInstance := commoncmd.NewCmdObjectInstance(kind)

@@ -226,6 +226,8 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
 * **Lists of the objects holding keys**: `om sec|cfg|usr ls` show the keys of each object, their size as stored and its share, and `om registry ls` its server and username, in place of an availability these objects do not have. `om vol ls` shows the topology, the pool, the size and what each volume holds, the most an instance measured, which `GET /api/object` serves as the `used` of the volumes. The daemon publishes this summary with the instance configuration, never the names nor the values of the keys, and `GET /api/object` serves it in a block per subject: the `datastore` of each object holding keys, its keys, their size and its share, the `registry` of a registry, its server and username, and the `store` of a store, its type and url.
 
+* **Names alone in the selector of a kind command**: `om vol -s 'tb*' ls` selects the volumes named `tb*` of every namespace, a name alone in the selector of a kind command being a name of the kind, where it selected nothing. `-n/--namespace` names the namespace of those names, `om vol -n tbk -s 'c2*' ls`, and alone selects the objects of the kind of the namespace, `om vol -n tbk ls`. A path, a filter and the `,`, `+` and `!` operators are kept as written. A name alone of a svc stays the svc of the root namespace, as `om <name>` reads it, unless a namespace is named. The `-n` of the logs commands is still their number of lines: their namespace is `--namespace`.
+
 * **The master reaches a kvm guest through vsock**:
 
     With a vsock device on the guest, and `listener.vsock_port` set in it, the

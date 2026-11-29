@@ -9,6 +9,7 @@ func init() {
 	kind := "sec"
 
 	cmdObject := commoncmd.NewCmdSec()
+	commoncmd.FlagSelectorNamespace(cmdObject.PersistentFlags(), "n")
 	cmdObjectCertificate := newCmdObjectCertificate(kind)
 	cmdObjectConfig := commoncmd.NewCmdObjectConfig(kind)
 	cmdObjectEdit := newCmdObjectEdit(kind)

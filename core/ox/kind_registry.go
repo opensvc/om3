@@ -10,6 +10,7 @@ func init() {
 	kind := "registry"
 
 	cmdObject := commoncmd.NewCmdRegistry()
+	commoncmd.FlagSelectorNamespace(cmdObject.PersistentFlags(), "n")
 	cmdObjectConfig := commoncmd.NewCmdObjectConfig(kind)
 	cmdObjectInstance := commoncmd.NewCmdObjectInstance(kind)
 	cmdObjectPrint := commoncmd.NewCmdObjectPrint(kind)

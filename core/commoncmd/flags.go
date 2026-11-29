@@ -809,6 +809,14 @@ func FlagOutput(flags *pflag.FlagSet, p *string) {
 	flags.MarkHidden("format")
 }
 
+// FlagSelectorNamespace adds the --namespace flag of a kind command, the
+// namespace of the names its selector writes alone, and of the objects of
+// the kind it selects with no selector. short is the shorthand, -n, empty for
+// a command whose -n is another flag's, as the lines of logs.
+func FlagSelectorNamespace(flags *pflag.FlagSet, short string) {
+	flags.StringVarP(&SelectorNamespace, "namespace", short, "", "the namespace of the objects selected: the names the selector writes alone are of it, and with no selector, the objects of the kind of the namespace are")
+}
+
 func FlagObjectSelector(flags *pflag.FlagSet, p *string) {
 	flags.StringVarP(p, "service", "", "", "execute on a list of objects")
 	flags.StringVarP(p, "selector", "s", "", "execute on a list of objects")
