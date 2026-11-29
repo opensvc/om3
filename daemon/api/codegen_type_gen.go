@@ -3154,12 +3154,20 @@ type ObjectVol struct {
 	Topology         Topology  `json:"topology"`
 	UpInstancesCount int       `json:"up_instances_count"`
 	UpdatedAt        UpdatedAt `json:"updated_at"`
+
+	// Used what the volume holds, the most an instance measured, absent
+	// when no instance measured it
+	Used *int64 `json:"used,omitempty"`
 }
 
 // ObjectVolConfig defines model for ObjectVolConfig.
 type ObjectVolConfig struct {
 	Pool string `json:"pool"`
 	Size int64  `json:"size"`
+
+	// Used what the volume holds, the most an instance measured, absent
+	// when no instance measured it
+	Used *int64 `json:"used,omitempty"`
 }
 
 // Orchestrate defines model for Orchestrate.

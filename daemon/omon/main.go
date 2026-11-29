@@ -472,7 +472,29 @@ func (t *Manager) updateStatus() {
 		updateFrozen()
 		updatePlacementState()
 	}
+	t.updateVolUsed()
 	t.update()
+}
+
+// updateVolUsed sets what a volume holds, the most an instance measured, as
+// a listing of the volumes shows it: the instances of a shared volume
+// measure the same data, and the one of a volume of a node alone is the one
+// holding it.
+func (t *Manager) updateVolUsed() {
+	if t.status.VolStatus == nil {
+		return
+	}
+	var used *int64
+	for _, instStatus := range t.instStatus {
+		if instStatus.Usage == nil {
+			continue
+		}
+		if used == nil || instStatus.Usage.Used > *used {
+			v := instStatus.Usage.Used
+			used = &v
+		}
+	}
+	t.status.VolStatus.Used = used
 }
 
 func (t *Manager) attachActiveAuditIfAny() {

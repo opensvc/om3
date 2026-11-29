@@ -99,6 +99,7 @@ func (a *DaemonAPI) getObjects(ctx echo.Context, pathSelector *string) (api.Obje
 		return api.ObjectVolConfig{
 			Pool: ostat.Pool,
 			Size: ostat.Size,
+			Used: ostat.Used,
 		}
 	}
 

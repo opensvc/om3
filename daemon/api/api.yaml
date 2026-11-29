@@ -12537,6 +12537,13 @@ components:
           type: integer
           format: int64
           example: 10737418240
+        used:
+          type: integer
+          format: int64
+          description: |
+            what the volume holds, the most an instance measured, absent
+            when no instance measured it
+          example: 1073741824
       required:
         - pool
         - size

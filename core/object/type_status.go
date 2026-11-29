@@ -67,6 +67,10 @@ type (
 	VolStatus struct {
 		Pool string `json:"pool,omitempty"`
 		Size int64  `json:"size,omitempty"`
+
+		// Used is what the volume holds, the most an instance measured,
+		// absent when no instance measured it.
+		Used *int64 `json:"used,omitempty"`
 	}
 )
 
@@ -218,6 +222,10 @@ func (s *VolStatus) DeepCopy() *VolStatus {
 		return nil
 	}
 	newStatus := *s
+	if s.Used != nil {
+		used := *s.Used
+		newStatus.Used = &used
+	}
 	return &newStatus
 }
 
