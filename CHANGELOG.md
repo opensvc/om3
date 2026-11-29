@@ -213,6 +213,15 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
     A container or a task names it with `registry = ./registry/corp`, or `<namespace>/registry/<name>` for a registry of another namespace whose `share` names its namespace, or `*`. The cluster administrator offers registries to every namespace from the system namespace, `system/registry/mirror` with `share = *`: a registry of the system namespace, and its keys, are written by root alone. A write naming a registry of another namespace that does not share with the one of the object is refused, and the share is read again at each pull. The server of a registry of a namespace is held to the `node.endpoint_rules` for `registry`; the ones of the system namespace are not. A share gives the right to pull with the registry, never to read its keys, which the administrators and secret readers of its namespace read, as the ones of a sec. The images a registry brings are granted to it, as the ones of `registry_creds` to their sec, and a registry used by an object leaving its unprovision to the sysadmin is kept from a purge, as a datastore is. `registry` and `registry_creds` are not set together.
 
+* **Store objects**: A new `store` object kind describes a backup store, with the keywords of a `store#<name>` section in its DEFAULT section, its keys encrypted as the ones of a sec:
+
+    ```
+    om backup/store/remote create --kw type=plakar --kw url=sftp://backup@sftp.example/srv/plakar --kw "passphrase=from . key passphrase" --kw "ssh_private_key=from . key ssh_private_key"
+    om backup/store/remote key add --name passphrase --value "$PASSPHRASE"
+    ```
+
+    A `sync.store` names it with `store = ./store/remote`, or `<namespace>/store/<name>` for a store object of another namespace whose `share` names its namespace, or `*`. The store objects of a namespace are its administrator's, reached over the network at a `sftp://` url, or `s3://` for a plakar store, held to the `node.endpoint_rules` for `sftp` or `s3`, and their keys read as the object using them. The cluster administrator offers stores to every namespace from the system namespace, `system/store/main` with `share = *`: a store object of the system namespace, and its keys, are written by root alone, its keys read as root, and it may be a directory of each node, as a store of the cluster configuration. A write naming a store object of another namespace that does not share with the one of the object is refused, and each sync reads the share again. `om store list` lists the store objects with the other stores, and a store object used by an object leaving its unprovision to the sysadmin is kept from a purge.
+
 * **The master reaches a kvm guest through vsock**:
 
     With a vsock device on the guest, and `listener.vsock_port` set in it, the

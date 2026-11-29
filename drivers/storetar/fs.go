@@ -319,8 +319,8 @@ func (t *T) decodeKey(option string) ([]byte, error) {
 		return nil, fmt.Errorf("%s: %w: write it from <sec> key <key>", option, err)
 	}
 	var b []byte
-	if reader := t.Reader(); reader != "" {
-		km.From = reader
+	if !t.RootKeys() {
+		km.From = t.Reader()
 		b, err = km.Decode()
 	} else {
 		b, err = km.RootDecode()

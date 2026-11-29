@@ -2,6 +2,7 @@ package icfg
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/opensvc/om3/v3/core/datarecv"
 	"github.com/opensvc/om3/v3/core/driver"
@@ -14,8 +15,9 @@ import (
 // getUses returns the cfg, sec, registry and vol objects the resources of
 // the object use on this node, as it evaluates the configuration, sorted:
 // the datastores they read keys of, by name or by a pattern of their name,
-// the registries and the registry_creds secs their pulls log in with, and
-// the vol objects the volume resources are. A disabled resource uses
+// the registries and the registry_creds secs their pulls log in with, the
+// store objects their syncs write into, and the vol objects the volume
+// resources are. A disabled resource uses
 // nothing, never being started.
 func (t *Manager) getUses(cf *xconfig.T) []string {
 	l := make([]string, 0)
@@ -61,6 +63,14 @@ func (t *Manager) getSectionUses(cf *xconfig.T, section string) []string {
 		name := cf.GetString(key.New(section, "name"))
 		if p, err := naming.NewPath(t.path.Namespace, naming.KindVol, name); err == nil {
 			add(p.String())
+		}
+	}
+	if group == driver.GroupSync {
+		// The store object a sync.store writes its runs into.
+		if s := cf.GetString(key.New(section, "store")); strings.Contains(s, naming.Separator) && !strings.HasPrefix(strings.TrimSpace(s), "from ") {
+			if p, err := naming.ParsePathRel(s, t.path.Namespace); err == nil && p.Kind == naming.KindStore {
+				add(p.String())
+			}
 		}
 	}
 	if group == driver.GroupContainer || group == driver.GroupTask {

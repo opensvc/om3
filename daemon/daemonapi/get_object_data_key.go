@@ -25,7 +25,7 @@ func (a *DaemonAPI) GetObjectDataKey(ctx echo.Context, namespace string, kind na
 		if v, err := assertRoot(ctx); !v {
 			return err
 		}
-	case naming.KindSec, naming.KindRegistry:
+	case naming.KindSec, naming.KindRegistry, naming.KindStore:
 		if v, err := assertSecReader(ctx, namespace); !v {
 			return err
 		}

@@ -438,7 +438,7 @@ var keywordStore = keywords.Store{
 		Converter: xconfig.NodesConverter,
 		Default:   "*",
 		Inherit:   keywords.InheritHead,
-		Kind:      naming.NewKinds(naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindNscfg, naming.KindRegistry),
+		Kind:      naming.NewKinds(naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindNscfg, naming.KindRegistry, naming.KindStore),
 		Option:    "nodes",
 		Group:     objectGroupNodes.ID,
 		Scopable:  true,
@@ -664,6 +664,19 @@ var keywordStore = keywords.Store{
 		Scopable:  false,
 		Section:   "DEFAULT",
 		Text:      keywords.NewText(fs, "text/kw/core/share"),
+	},
+
+	// Stores
+	{
+		Converter: converters.List,
+		Default:   "{namespace}",
+		Example:   "ns1 ns2",
+		Kind:      naming.NewKinds(naming.KindStore),
+		Option:    "share",
+		Group:     objectGroupSharing.ID,
+		Scopable:  false,
+		Section:   "DEFAULT",
+		Text:      keywords.NewText(fs, "text/kw/core/store.share"),
 	},
 
 	// Registries

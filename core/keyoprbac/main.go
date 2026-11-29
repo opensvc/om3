@@ -566,8 +566,11 @@ var rules = map[string]Group{
 			},
 			"store": {
 				Grant:  rbac.GrantRoot,
-				Reason: "a store of the cluster configuration, named bare, requires the root grant: name a store of a sec, from <sec> store#<name>",
-				Denies: valueOnly(func(value string) bool { return !strings.HasPrefix(strings.TrimSpace(value), "from ") }),
+				Reason: "a store of the cluster configuration, named bare, requires the root grant: name a store object by its path, ./store/<name> or system/store/<name>, or a store of a sec, from <sec> store#<name>",
+				Denies: valueOnly(func(value string) bool {
+					value = strings.TrimSpace(value)
+					return !strings.HasPrefix(value, "from ") && !strings.Contains(value, "/")
+				}),
 			},
 			"exclude":      {},
 			"include_refs": {},
@@ -1452,7 +1455,7 @@ func DeniedByDriver(grants rbac.Grants, kind naming.Kind, section, option, value
 	}
 	// The url of a store is held to the schemes of its type: the rule of
 	// the keyword knows the ones of every type, not which the section runs.
-	if group, _, _ := strings.Cut(section, "#"); group == "store" && option == "url" && !hasStoreScheme(value, typ) && !grants.HasGrant(rbac.GrantRoot) {
+	if group, _, _ := strings.Cut(section, "#"); (group == "store" || (kind == naming.KindStore && section == "DEFAULT")) && option == "url" && !hasStoreScheme(value, typ) && !grants.HasGrant(rbac.GrantRoot) {
 		return fmt.Errorf("a url of a %s store other than %s://, as a directory of the node, %s", typ, strings.Join(storeSchemes[typ], ":// or "), reasonRoot)
 	}
 	if typ == "kvm" && deniesKVMKeyword(option, value) && !grants.HasGrant(rbac.GrantRoot) {

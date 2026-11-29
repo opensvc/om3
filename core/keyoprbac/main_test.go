@@ -703,3 +703,29 @@ func TestKVMKeywords(t *testing.T) {
 	assert.NoError(t, DeniedByDriver(rbac.Grants{}, naming.KindSvc, "container#1", "tags", "x", "kvm", nil), "a common keyword")
 	assert.NoError(t, DeniedByDriver(rbac.Grants{}, naming.KindSvc, "container#1", "virtinst", "x", "docker", nil), "a keyword docker reads nothing of")
 }
+
+// The keywords of a store object are judged as the ones of a store section
+// of a sec: a namespace administrator declares a store reached over the
+// network, with the keys of the store alone, and its share. The shared of a
+// tar store, a directory of each node, is root's.
+func TestStoreObjectKeywords(t *testing.T) {
+	ns := rbac.Grants{rbac.NewGrant(rbac.RoleAdmin, "ns1")}
+	root := rbac.Grants{rbac.GrantRoot}
+	k := naming.KindStore
+	assert.NoError(t, Denied(ns, k, "DEFAULT", "type", "plakar", none))
+	assert.NoError(t, Denied(ns, k, "DEFAULT", "url", "sftp://backup@sftp.example/srv", none))
+	assert.NoError(t, DeniedByDriver(ns, k, "DEFAULT", "url", "s3://s3.example/bucket", "plakar", none))
+	assert.ErrorContains(t, DeniedByDriver(ns, k, "DEFAULT", "url", "s3://s3.example/bucket", "tar", nil), "requires the root grant")
+	assert.ErrorContains(t, Denied(ns, k, "DEFAULT", "url", "/srv/backups", nil), "requires the root grant")
+	assert.NoError(t, Denied(root, k, "DEFAULT", "url", "/srv/backups", none))
+	assert.NoError(t, Denied(ns, k, "DEFAULT", "share", "ns2", none))
+	assert.ErrorContains(t, Denied(ns, k, "DEFAULT", "shared", "true", nil), "root")
+	assert.ErrorContains(t, Denied(ns, k, "DEFAULT", "passphrase", "from ns1/sec/other key passphrase", nil), "from . key <key>")
+	assert.NoError(t, Denied(ns, k, "DEFAULT", "passphrase", "from . key passphrase", none))
+
+	// A sync names a store object by its path, and a store of the
+	// cluster configuration, bare, is root's.
+	assert.NoError(t, Denied(ns, naming.KindSvc, "sync#1", "store", "./store/remote", none))
+	assert.NoError(t, Denied(ns, naming.KindSvc, "sync#1", "store", "system/store/main", none))
+	assert.Error(t, Denied(ns, naming.KindSvc, "sync#1", "store", "main", none))
+}

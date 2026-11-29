@@ -41,6 +41,11 @@ const (
 	// its server and the credentials the pulls of the containers naming
 	// it log in with, encrypted as the keys of a sec
 	KindRegistry Kind = "registry"
+
+	// KindStore is the kind of objects describing a backup store, the
+	// one the sync.store resources of the objects naming it write their
+	// runs into, its keys encrypted as the ones of a sec
+	KindStore Kind = "store"
 )
 
 var (
@@ -53,6 +58,7 @@ var (
 		string(KindCcfg):     nil,
 		string(KindNscfg):    nil,
 		string(KindRegistry): nil,
+		string(KindStore):    nil,
 	}
 
 	KindDataStore = []Kind{
@@ -65,6 +71,7 @@ var (
 		KindSec,
 		KindUsr,
 		KindRegistry,
+		KindStore,
 	}
 
 	KindAll = []Kind{
@@ -76,6 +83,7 @@ var (
 		KindCcfg,
 		KindNscfg,
 		KindRegistry,
+		KindStore,
 	}
 
 	KindStrings = []string{
@@ -87,6 +95,7 @@ var (
 		string(KindCcfg),
 		string(KindNscfg),
 		string(KindRegistry),
+		string(KindStore),
 	}
 )
 

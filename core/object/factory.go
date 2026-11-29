@@ -121,6 +121,8 @@ func NewT(p naming.Path) any {
 		return &nscfg{}
 	case naming.KindRegistry:
 		return &registry{}
+	case naming.KindStore:
+		return &store{}
 	default:
 		return nil
 	}
@@ -145,6 +147,8 @@ func New(p naming.Path, opts ...funcopt.O) (any, error) {
 		return NewNscfg(p, opts...)
 	case naming.KindRegistry:
 		return NewRegistry(p, opts...)
+	case naming.KindStore:
+		return NewStore(p, opts...)
 	default:
 		return nil, fmt.Errorf("unsupported kind: %s", p.Kind)
 	}

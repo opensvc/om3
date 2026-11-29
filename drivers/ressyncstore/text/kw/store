@@ -1,6 +1,13 @@
-The store the runs of the object are written into, by the name of its
-`store#<name>` section in the cluster configuration.
+The store the runs of the object are written into:
 
-The section's `type` picks the tool keeping the backups. Every node the
+* a store object, by its path: `./store/<name>` for one of the namespace of
+  the object, `<namespace>/store/<name>` for one of another namespace whose
+  `share` names the namespace of the object, or `*`, as the ones the cluster
+  administrator offers from the system namespace, `system/store/main`;
+* a store of a sec, `from <sec> store#<name>`;
+* a store of the cluster configuration, by the name of its `store#<name>`
+  section.
+
+The `type` of the store picks the tool keeping the backups. Every node the
 object runs on reaches the store, so a run written on one node is
 restored on another.

@@ -39,6 +39,22 @@ func TestRegistryReferences(t *testing.T) {
 	}
 	assert.Empty(t, check(conf("prod/registry/corp"), conf("prod/registry/corp")), "written before")
 
+	// The store object of a sync is judged the same way.
+	registryShared = func(p naming.Path, namespace string) bool {
+		return p.String() == "system/store/main" && namespace == "test"
+	}
+	sync := func(store string) string {
+		return netNode + "[sync#1]\ntype = store\nstore = " + store + "\n"
+	}
+	assert.Empty(t, check("", sync("./store/remote")))
+	assert.Empty(t, check("", sync("system/store/main")))
+	assert.Empty(t, check("", sync("from ./sec/stores store#remote")), "a store of a sec is judged by the datastore rules")
+	errs = check("", sync("prod/store/remote"))
+	if assert.Len(t, errs, 1) {
+		assert.ErrorContains(t, errs[0], "the store prod/store/remote does not share with the test namespace")
+	}
+
+	assert.Error(t, systemRegistryRbac(naming.Path{Namespace: "system", Kind: naming.KindStore, Name: "main"}))
 	assert.Error(t, systemRegistryRbac(naming.Path{Namespace: "system", Kind: naming.KindRegistry, Name: "mirror"}))
 	assert.NoError(t, systemRegistryRbac(naming.Path{Namespace: "test", Kind: naming.KindRegistry, Name: "corp"}))
 	assert.NoError(t, systemRegistryRbac(naming.Path{Namespace: "system", Kind: naming.KindSec, Name: "x"}))

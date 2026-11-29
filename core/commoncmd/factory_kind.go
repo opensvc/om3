@@ -261,14 +261,18 @@ func NewCmdArrayList() *cobra.Command {
 // NewCmdStore returns the parent of the store commands.
 func NewCmdStore() *cobra.Command {
 	return &cobra.Command{
-		GroupID: GroupIDSubsystems,
+		GroupID: GroupIDObjectKinds,
 		Use:     "store",
 		Short:   "manage the backup stores",
 		Long: `A store keeps the backups the sync.store resources of the objects write
 into it, as runs: one sync update of an object, all of its heads and its
-configuration, under one snapshot id. Stores are declared as store#<name>
-sections of the cluster configuration, which every namespace may use, or of
-a sec, which its namespace and the ones it shares with may use.`,
+configuration, under one snapshot id.
+
+A store is an object of the store kind, <namespace>/store/<name>: the ones
+of a namespace are its administrator's, reached over the network, and the
+ones of the system namespace the cluster administrator's, offered to the
+namespaces their share keyword names. The keys reaching a store are
+encrypted as the keys of a sec.`,
 	}
 }
 
