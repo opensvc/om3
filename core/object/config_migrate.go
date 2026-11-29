@@ -91,6 +91,34 @@ var ObjectMigrationRules = MigrationRules{
 			"rather than with the other sync resources of the action, before the first transfer.",
 		apply: migrateDelaySnapTag,
 	},
+	{
+		Doc: "The registry_creds of a container or a task is reported and kept: it still works, and " +
+			"a registry object per server of the config.json of its sec, named with the registry keyword, replaces it. " +
+			"Creating those objects, with their username and password, is a decision the rule leaves to the administrator.",
+		apply: reportRegistryCreds,
+	},
+}
+
+// reportRegistryCreds reports the containers and the tasks pulling with the
+// config.json of a sec, which a registry object describes: its server, its
+// username and its password key. A config.json may hold several servers, and
+// the objects hold credentials: the rule writes none, and says what to make.
+func reportRegistryCreds(cfg *xconfig.T, m *Migration) {
+	for _, section := range cfg.SectionStrings() {
+		group, _, _ := strings.Cut(section, "#")
+		if group != "container" && group != "task" {
+			continue
+		}
+		for _, option := range cfg.Keys(section) {
+			if base, _ := cutScope(option); base != "registry_creds" {
+				continue
+			}
+			k := key.New(section, option)
+			m.Refusals = append(m.Refusals, fmt.Sprintf("%s = %s is kept: a registry object replaces it, "+
+				"om ./registry/<name> create --kw server=<host:port> --kw username=<user>, its password key added, "+
+				"then %s.registry = ./registry/<name> set and %s unset", k, rawValue(cfg, k), section, k))
+		}
+	}
 }
 
 // delaySnapTypes are the sync drivers reading the delay_snap keyword, the
