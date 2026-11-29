@@ -50,6 +50,7 @@ type prefetchExecuter struct {
 	pullErr  error
 	loadErr  error
 	pulls    int
+	auth     []byte
 	loads    []string
 	id       string
 
@@ -70,8 +71,9 @@ func (e *prefetchExecuter) HasImage(context.Context) (bool, string, error) {
 	return false, "", nil
 }
 
-func (e *prefetchExecuter) Pull(context.Context) error {
+func (e *prefetchExecuter) Pull(_ context.Context, auth []byte) error {
 	e.pulls++
+	e.auth = auth
 	if e.pullErr != nil {
 		return e.pullErr
 	}
@@ -382,10 +384,10 @@ func (a pullArgs) PullArgs() *args.T {
 // status of the resource shows after a failed prefetch.
 func TestAFailedPullSaysWhatTheEngineSaid(t *testing.T) {
 	e := NewExecutor("/bin/sh", pullArgs{script: "echo pulling; echo 'Error response from daemon: manifest unknown' >&2; exit 1"}, testLogger{})
-	err := e.Pull(context.Background())
+	err := e.Pull(context.Background(), nil)
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "Error response from daemon: manifest unknown")
-	require.NoError(t, NewExecutor("/bin/sh", pullArgs{script: "echo pulled >&2"}, testLogger{}).Pull(context.Background()))
+	require.NoError(t, NewExecutor("/bin/sh", pullArgs{script: "echo pulled >&2"}, testLogger{}).Pull(context.Background(), nil))
 }
 
 // Inspect answers there is no container, or the stopped one left: the
@@ -802,12 +804,15 @@ func TestPrefetchPrefersAPeerOfTheSameEngine(t *testing.T) {
 }
 
 // A copy is bound by the pull_timeout, as a pull is, and no credentials go
-// to the nodes: the key they are asked names none.
+// to the nodes: the key they are asked names none. The pull from the
+// registry logs in with them.
 func TestPrefetchAsksThePeersWithNoCredentialsWithinThePullTimeout(t *testing.T) {
 	var asked []resource.Pull
 	var deadline bool
 	e := &prefetchExecuter{}
 	bt := btToPrefetch(t, e)
+	setupRegistryEnv(t)
+	setupRegistryCreds(t, naming.Path{Namespace: "ns1", Kind: naming.KindSec, Name: "creds"}, map[string]string{"config.json": testRegistryAuth})
 	bt.RegistryCreds = "creds"
 	timeout := time.Minute
 	bt.PullTimeout = &timeout
@@ -824,6 +829,7 @@ func TestPrefetchAsksThePeersWithNoCredentialsWithinThePullTimeout(t *testing.T)
 	}
 	assert.True(t, deadline)
 	assert.Equal(t, "ns1/sec/creds", bt.pullKey().Creds, "the key of the outcome keeps them")
+	assert.Equal(t, testRegistryAuth, string(e.auth), "the pull logs in with them")
 }
 
 // sourceFunc is a node named n2 answering with a function.

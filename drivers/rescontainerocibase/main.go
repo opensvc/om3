@@ -152,7 +152,7 @@ type (
 	// image lifecycle.
 	ExecuteImager interface {
 		HasImage(context.Context) (bool, string, error)
-		Pull(context.Context) error
+		Pull(ctx context.Context, auth []byte) error
 
 		// LoadImage loads in the store the archive of an image, as
 		// the save of an engine wrote it.
@@ -1258,7 +1258,11 @@ func (t *BT) pull(ctx context.Context) error {
 			t.Log().Debugf("pull deadline in %s", deadline.Sub(time.Now()))
 		}
 	}
-	if err := t.executer.Pull(ctx); err != nil {
+	auth, err := t.registryAuth()
+	if err != nil {
+		return fmt.Errorf("can't pull image %s: %w", t.Image, err)
+	}
+	if err := t.executer.Pull(ctx, auth); err != nil {
 		if timedOutOn(parent, err) && t.PullTimeout != nil && *t.PullTimeout > 0 {
 			return fmt.Errorf("image %s was not pulled within pull_timeout (%s): %w", t.Image, *t.PullTimeout, err)
 		}

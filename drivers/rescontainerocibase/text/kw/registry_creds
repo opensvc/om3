@@ -1,4 +1,15 @@
-The name of a secret in the same namespace having a `config.json` key which
-value is used to login to the container image registry.
+The name of a sec of the namespace of the object whose `config.json` key
+holds the credentials the engine logs in to the registry with when it pulls
+the image: a docker `config.json`, as `docker login` writes it, which podman
+reads too.
 
-If not specified, the node-level registry credential store is used.
+    om ns1/sec/registry key add --name config.json --from ~/.docker/config.json
+
+The key is written for the pull alone, in a file only the engine command
+reads, and removed after it. Without `registry_creds`, the engine logs in
+with the credentials of the node, as `docker login` or `podman login` stored
+them.
+
+An image the store of the engine holds is not pulled again, whoever pulled
+it: the store is the node's, shared by the objects of its engine. The nodes
+copying an image to one another for a prefetch use no credentials.
