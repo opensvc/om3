@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 
 	"github.com/opensvc/om3/v3/core/rawconfig"
@@ -167,12 +166,12 @@ const maxRedirects = 5
 // checked as it comes. A host resolved again at dial time could answer with
 // another address than the one checked.
 //
-// A redirect is followed when enabled, by a GET or a HEAD only, at most
-// maxRedirects times, never from https to http, its target held to the cidr lists and not to the url
-// lists: the url lists judge the url a configuration names, and where that
-// source keeps its content, as the storage a release download redirects to,
-// is the source's to say.
-func pinnedClient(policy *httppolicy.T, rawURL string, ip net.IP, port string, enableRedirects bool) (*http.Client, error) {
+// A redirect is followed by a GET or a HEAD only, at most maxRedirects
+// times, never from https to http, its target held to the endpoint rules
+// and not to the source rules: the source rules judge the url a
+// configuration names, and where that source keeps its content, as the
+// storage a release download redirects to, is the source's to say.
+func pinnedClient(policy *httppolicy.T, rawURL string, ip net.IP, port string) (*http.Client, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil, err
@@ -197,9 +196,6 @@ func pinnedClient(policy *httppolicy.T, rawURL string, ip net.IP, port string, e
 	client := &http.Client{
 		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if !enableRedirects {
-				return http.ErrUseLastResponse
-			}
 			// A download follows a redirect. A request carrying data, as
 			// the calls of an array api, does not: a 307 or 308 would send
 			// its body again, to whatever host the redirect names.
@@ -225,35 +221,50 @@ func pinnedClient(policy *httppolicy.T, rawURL string, ip net.IP, port string, e
 	return client, nil
 }
 
-// ClusterSources returns the urls and the address ranges the cluster allows on
-// top of the policy of the node, which the object layer sets: a util knows
-// nothing of the configuration of a cluster. Left unset, as in a client with no
-// cluster, the policy of the node is the whole of it.
-var ClusterSources func() (urls, cidrs []string)
+// PolicyRules returns the values of node.source_rules and
+// node.endpoint_rules, the rules the cluster and the node write before the
+// default ones, which the object layer reads: a util knows nothing of the
+// configuration of a cluster. Left unset, as in a client with no cluster,
+// the default rules are the whole of the policy.
+var PolicyRules func() (sources, endpoints string)
 
-// ssrfPolicy returns the policy of this node, with the sources the cluster
-// allows on top.
-func ssrfPolicy() *httppolicy.T {
-	urls, cidrs := rawconfig.SSRFAllowedURL, rawconfig.SSRFAllowedCIDR
-	if ClusterSources != nil {
-		moreURLs, moreCIDRs := ClusterSources()
-		urls = append(slices.Clone(urls), moreURLs...)
-		cidrs = append(slices.Clone(cidrs), moreCIDRs...)
+// Policy returns the policy of the connections of this node to the hosts a
+// configuration names. Rules that do not parse are an error: the policy
+// refuses what it can not read.
+func Policy() (*httppolicy.T, error) {
+	var sourcesValue, endpointsValue string
+	if PolicyRules != nil {
+		sourcesValue, endpointsValue = PolicyRules()
 	}
-	return httppolicy.New(urls, rawconfig.SSRFBlockedURL, cidrs, rawconfig.SSRFBlockedCIDR)
+	sources, err := httppolicy.ParseSources(httppolicy.SourcesKeyword, sourcesValue)
+	if err != nil {
+		return nil, fmt.Errorf("ssrf policy: %w", err)
+	}
+	endpoints, err := httppolicy.ParseEndpoints(httppolicy.EndpointsKeyword, endpointsValue)
+	if err != nil {
+		return nil, fmt.Errorf("ssrf policy: %w", err)
+	}
+	return httppolicy.New(sources, endpoints), nil
 }
 
 func checkHttpUrl(s string) (net.IP, string, error) {
-	return ssrfPolicy().Check(s)
+	policy, err := Policy()
+	if err != nil {
+		return nil, "", err
+	}
+	return policy.Check(s)
 }
 
 func safeHttpClient(s string) (*http.Client, error) {
-	policy := ssrfPolicy()
+	policy, err := Policy()
+	if err != nil {
+		return nil, err
+	}
 	ip, port, err := policy.Check(s)
 	if err != nil {
 		return nil, err
 	}
-	return pinnedClient(policy, s, ip, port, rawconfig.SSRFEnableRedirects)
+	return pinnedClient(policy, s, ip, port)
 }
 
 func readAllFromStdin() (map[string][]byte, error) {

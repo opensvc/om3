@@ -30,12 +30,6 @@ var (
 	Color    *palette.ColorPalette
 	Paths    AgentPaths
 
-	SSRFAllowedURL      []string
-	SSRFBlockedURL      []string
-	SSRFAllowedCIDR     []string
-	SSRFBlockedCIDR     []string
-	SSRFEnableRedirects bool
-
 	// BoardLetters is true when the status board marks its notes beyond
 	// the ninth with the superscript letters, so a marker stays one glyph
 	// for longer, and false when it marks them with superscript numbers
@@ -54,10 +48,6 @@ func Load(env map[string]string) {
 		} else {
 			env = m
 		}
-	}
-
-	if env != nil {
-		setSSRF(env)
 	}
 
 	var root string

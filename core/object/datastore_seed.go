@@ -58,8 +58,8 @@ func HasDataStoreKey(p naming.Path, keyName string) bool {
 // datastore does not hold, for the object p, whose resource rid seeds it:
 // an empty rid is the object, seeding for all its resources.
 //
-// The source is an http or https url, fetched as the node.allowed_urls and
-// SSRF policies allow, "random", a password generated, or the path of a
+// The source is an http or https url, fetched as the node.source_rules and
+// node.endpoint_rules allow, "random", a password generated, or the path of a
 // regular file of the node. A template is seeded as it is written, and
 // rendered on each node at each install.
 //
@@ -118,7 +118,7 @@ func readSource(ctx context.Context, ds DataStore, source string) ([]byte, error
 }
 
 // seedHttpClient returns the client fetching the url a key is seeded from,
-// held to the node.allowed_urls and SSRF policies. The tests replace it.
+// held to the node.source_rules and node.endpoint_rules. The tests replace it.
 var seedHttpClient = uri.SafeHttpClient
 
 // fetchSource returns the body of the url, maxSize bytes at most, none for a

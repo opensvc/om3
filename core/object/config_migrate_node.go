@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/opensvc/om3/v3/core/xconfig"
+	"github.com/opensvc/om3/v3/util/httppolicy"
 	"github.com/opensvc/om3/v3/util/key"
 )
 
@@ -45,6 +46,12 @@ var NodeMigrationRules = MigrationRules{
 		Doc: "The schedule of the brocade section moves to the brocade switch sections that set none, " +
 			"as each switch is inventoried on its own schedule, and the brocade section is deleted.",
 		apply: migrateBrocadeSchedule,
+	},
+	{
+		Doc: "node.allowed_urls becomes node.source_rules, an allow url rule per pattern, " +
+			"and node.allowed_cidrs becomes node.endpoint_rules, an allow address rule per range for fetch, " +
+			"the only use they opened: the rules are read before the default ones, as the lists were added to them.",
+		apply: migrateSSRFLists,
 	},
 	{
 		Doc: "What om no longer reads is removed: the rotate_root_pw, stats_collection and dequeue_actions sections, " +
@@ -271,6 +278,53 @@ func migrateBrocadeSchedule(cfg *xconfig.T, m *Migration) {
 		}
 	}
 	m.Deletes = append(m.Deletes, "brocade")
+}
+
+// migrateSSRFLists writes the lists node.allowed_urls and
+// node.allowed_cidrs added to the policy as the rules read before the
+// default ones: an allow per entry, in the order of the list. A range opened
+// only downloads, the only connections the policy judged: its rule is for
+// fetch.
+func migrateSSRFLists(cfg *xconfig.T, m *Migration) {
+	migrateSSRFList(cfg, m, "allowed_urls", "source_rules", httppolicy.ParseSources, func(s string) string {
+		return "allow url " + s
+	})
+	migrateSSRFList(cfg, m, "allowed_cidrs", "endpoint_rules", httppolicy.ParseEndpoints, func(s string) string {
+		return "allow address " + s + " for " + httppolicy.UseFetch
+	})
+}
+
+func migrateSSRFList(cfg *xconfig.T, m *Migration, from, to string, parse func(keyword, value string) (httppolicy.Rules, error), rule func(string) string) {
+	for _, option := range cfg.Keys("node") {
+		base, scope := cutScope(option)
+		if base != from {
+			continue
+		}
+		k := key.New("node", option)
+		toKey := key.New("node", withScope(to, scope))
+		if cfg.HasKey(toKey) {
+			m.Refusals = append(m.Refusals, fmt.Sprintf("%s is kept: %s is set too: write its entries as rules there, and unset it", k, toKey))
+			continue
+		}
+		entries := strings.Fields(rawValue(cfg, k))
+		if len(entries) == 0 {
+			m.Unsets = append(m.Unsets, k)
+			m.Notes = append(m.Notes, fmt.Sprintf("%s is dropped: it is empty", k))
+			continue
+		}
+		rules := make([]string, len(entries))
+		for i, entry := range entries {
+			rules[i] = rule(entry)
+		}
+		value := strings.Join(rules, " ")
+		if _, err := parse(toKey.String(), value); err != nil {
+			m.Refusals = append(m.Refusals, fmt.Sprintf("%s is kept: its entries are no rules: %s", k, err))
+			continue
+		}
+		m.Sets = append(m.Sets, set("node", toKey.Option, value))
+		m.Unsets = append(m.Unsets, k)
+		m.Notes = append(m.Notes, fmt.Sprintf("%s is %s now: %s", k, toKey, value))
+	}
 }
 
 // migrateRemovedKeywords removes what om no longer reads, so that a

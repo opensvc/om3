@@ -3,58 +3,82 @@ package httppolicy
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/danwakefield/fnmatch"
 )
 
-type (
-	T struct {
-		// AllowedUrl defines the list of URL patterns that are explicitly
-		// permitted by the policy regardless BlockedUrl setting.
-		AllowedUrl []string
+// T is the policy of the connections a node makes to the hosts a
+// configuration names, against server side request forgery: two ordered
+// lists, each read to its first rule matching.
+//
+// The source rules judge the url a configuration names, once: which content
+// the node trusts. The endpoint rules judge the address of every
+// connection, each redirect followed included: where the node connects.
+// Each list ends with the rules of the package, DefaultSources and
+// DefaultEndpoints, which a rule written before them overrides.
+type T struct {
+	sources   Rules
+	endpoints Rules
+}
 
-		// BlockedURL define the URLs patterns that are explicitly disallowed by the policy.
-		// Empty value is treated the same as a []string{"*"} (all URLs are blocked
-		// unless explicitly allowed).
-		BlockedUrl []string
-
-		// AllowedCIDR defines CIDR blocks explicitly allowed by the policy,
-		// overriding any entries in BlockedCIDR.
-		AllowedCIDR []string
-
-		// BlockedCIDR defines a list of CIDR blocks that are explicitly disallowed
-		// by the policy for incoming requests.
-		BlockedCIDR []string
-	}
-)
-
-// New creates and returns a new instance of T initialized with the provided whitelist URLs and blocked CIDRs.
-func New(allowedURL, blockedURL, allowedCIDR, blockedCIDR []string) *T {
+// New returns the policy of the rules given, followed by the default ones.
+func New(sources, endpoints Rules) *T {
 	return &T{
-		AllowedUrl:  append([]string(nil), allowedURL...),
-		BlockedUrl:  append([]string(nil), blockedURL...),
-		AllowedCIDR: append([]string(nil), allowedCIDR...),
-		BlockedCIDR: append([]string(nil), blockedCIDR...),
+		sources:   append(slices.Clone(sources), DefaultSources...),
+		endpoints: append(slices.Clone(endpoints), DefaultEndpoints...),
 	}
 }
 
-// Check validates the given rawURL, resolves its IP, determines its port, and ensures it complies with set rules.
-// The accepted ip, port is returned to prevent TOCTOU bugs.
+// Check validates the url a configuration names, for a download: the source
+// rules judge the url, and the endpoint rules for UseFetch each address its
+// host resolves to. It returns the address to connect to, and the port, for
+// the connection to go nowhere else than where it was checked to.
 func (t *T) Check(rawURL string) (ip net.IP, port string, err error) {
 	return t.check(rawURL, true)
 }
 
 // CheckRedirect validates the target of a redirect served by a url Check
-// accepted: its addresses are held to the cidr lists, as every request is,
-// and its url is not held to the url lists. The url lists say which sources
-// an operator trusts, by the url a configuration names; where that source
-// keeps its content, as the storage a release download redirects to, is the
-// source's to say. An address blocked is refused whatever redirects to it.
+// accepted: its addresses are held to the endpoint rules, as every
+// connection is, and its url is not held to the source rules. The source
+// rules say which content the node trusts, by the url a configuration
+// names; where that source keeps its content, as the storage a release
+// download redirects to, is the source's to say. An address refused is
+// refused whatever redirects to it.
 func (t *T) CheckRedirect(rawURL string) (ip net.IP, port string, err error) {
 	return t.check(rawURL, false)
+}
+
+// CheckAddresses validates the addresses of a connection made for use, and
+// returns the one to connect to. Every address has to be allowed: a host
+// resolving to an address refused is refused, whatever else it resolves to.
+func (t *T) CheckAddresses(use string, ips []net.IP) (net.IP, error) {
+	if t == nil {
+		return nil, fmt.Errorf("unexpected validator")
+	}
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("empty ip list provided")
+	}
+	for _, ip := range ips {
+		addr, ok := netip.AddrFromSlice(ip)
+		if !ok {
+			return nil, fmt.Errorf("invalid address %s", ip)
+		}
+		for _, rule := range t.endpoints {
+			if !rule.isFor(use) || !rule.matchesAddress(addr) {
+				continue
+			}
+			if !rule.Allow {
+				return nil, fmt.Errorf("address %s refused by %s", ip, rule.describe(EndpointsKeyword))
+			}
+			break
+		}
+	}
+	return ips[0], nil
 }
 
 func (t *T) check(rawURL string, checkURL bool) (ip net.IP, port string, err error) {
@@ -78,15 +102,13 @@ func (t *T) check(rawURL string, checkURL bool) (ip net.IP, port string, err err
 	}
 
 	if checkURL {
-		if err := rejectURL(parsedURL, t.AllowedUrl, t.BlockedUrl); err != nil {
+		if err := t.checkSource(parsedURL); err != nil {
 			return nil, "", err
 		}
 	}
 
-	allowedNets := parseBlockedCIDRs(t.AllowedCIDR)
-	blockedNets := parseBlockedCIDRs(t.BlockedCIDR)
-	if ip, err = rejectIPs(ips, allowedNets, blockedNets); err != nil {
-		return nil, "", fmt.Errorf("reject url with host=%s ip=%s: %w", host, ip, err)
+	if ip, err = t.CheckAddresses(UseFetch, ips); err != nil {
+		return nil, "", fmt.Errorf("reject url with host=%s: %w", host, err)
 	}
 	port = parsedURL.Port()
 	if port == "" {
@@ -101,6 +123,24 @@ func (t *T) check(rawURL string, checkURL bool) (ip net.IP, port string, err err
 		}
 	}
 	return ip, port, nil
+}
+
+// checkSource judges the url by the first source rule matching it.
+func (t *T) checkSource(requestURL *url.URL) error {
+	normalizedURL := normalizeURL(requestURL)
+	if normalizedURL == "" {
+		return fmt.Errorf("invalid url scheme")
+	}
+	for _, rule := range t.sources {
+		if !rule.Any && !fnmatch.Match(normalizePattern(rule.URL), normalizedURL, 0) {
+			continue
+		}
+		if !rule.Allow {
+			return fmt.Errorf("reject url %s: refused by %s", normalizedURL, rule.describe(SourcesKeyword))
+		}
+		return nil
+	}
+	return fmt.Errorf("reject url %s: no source rule allows it", normalizedURL)
 }
 
 func parseRequestURL(rawURL string) (*url.URL, error) {
@@ -176,66 +216,4 @@ func normalizeURL(u *url.URL) string {
 	}
 
 	return fmt.Sprintf("%s://%s:%s%s", scheme, host, port, normalizedPath)
-}
-
-func rejectURL(requestURL *url.URL, allowed, blocked []string) error {
-	normalizedURL := normalizeURL(requestURL)
-	if normalizedURL == "" {
-		return fmt.Errorf("invalid url scheme")
-	}
-
-	// Verify exception from the allowed list
-	for _, pattern := range allowed {
-		if fnmatch.Match(normalizePattern(pattern), normalizedURL, 0) {
-			return nil
-		}
-	}
-
-	// verify if match blocked url
-	if len(blocked) == 0 {
-		blocked = []string{"*"}
-	}
-	for _, pattern := range blocked {
-		if fnmatch.Match(normalizePattern(pattern), normalizedURL, 0) {
-			return fmt.Errorf("reject url %s: pattern %s is blocked (see SSRF blocked/allowed url lists)", normalizedURL, pattern)
-		}
-	}
-
-	return nil
-}
-
-func parseBlockedCIDRs(blockedCIDRs []string) []*net.IPNet {
-	blockedNets := make([]*net.IPNet, 0, len(blockedCIDRs))
-
-	for _, cidrString := range blockedCIDRs {
-		_, cidr, err := net.ParseCIDR(cidrString)
-		if err != nil || cidr == nil {
-			continue
-		}
-
-		blockedNets = append(blockedNets, cidr)
-	}
-
-	return blockedNets
-}
-
-func rejectIPs(ips []net.IP, allowedNet, blockedNets []*net.IPNet) (ip net.IP, err error) {
-	if len(ips) == 0 {
-		return ip, fmt.Errorf("empty ip list provided")
-	}
-	for _, ip = range ips {
-		for _, blockedNet := range blockedNets {
-			if blockedNet.Contains(ip) {
-				// verify exceptions
-				for _, allowed := range allowedNet {
-					if allowed.Contains(ip) {
-						return ip, nil
-					}
-				}
-				return ip, fmt.Errorf("subnet %s is blocked (see SSRF blocked/allowed cidr lists)", blockedNet)
-			}
-		}
-	}
-	// ips are no blocked, return fist ip from ip list
-	return ips[0], nil
 }

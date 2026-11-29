@@ -66,7 +66,7 @@ Where:
     `source random` is refused in the datastores of a pattern, as `from ./sec/haproxy-*`, as a datastore made
     later would never have its key: add the key with each datastore. An `http://`, `https://` or file uri seeds
     the datastores the pattern matches, at each install.
-  * an `http://` or `https://` uri is fetched, as the `node.allowed_urls` and SSRF policies allow. Any other uri is
+  * an `http://` or `https://` uri is fetched, as the `node.source_rules` and `node.endpoint_rules` allow. Any other uri is
     the path of a regular file of the node, which requires the root grant. `/dev/urandom` is such a path, and
     refused as no regular file: `source random` is the generator.
   * a key two keywords of the object seed from two sources, an install line and an `environment` reference
@@ -79,7 +79,7 @@ Where:
   * fetches the file straight into the volume, with no datastore: a file too large for a key, as the web ui of an
     application, e.g. `/web/html/index.html.gz required source https://github.com/opensvc/oc3-frontend/releases/latest/download/index.html.gz`.
   * the url is an `https://` one, whatever the grants of the user: an `http://` url, a path or `random` are refused,
-    as they are the sources of a key, which a line names with `from`. The `node.allowed_urls` and SSRF policies apply.
+    as they are the sources of a key, which a line names with `from`. The `node.source_rules` and `node.endpoint_rules` apply.
   * `<path>` names the file, and is refused ending with a `/`. `key` and `template` are refused: the file is no key,
     and is installed as it is fetched.
   * the file is fetched at the start, the provision or the install of the resource when it is missing, or when the

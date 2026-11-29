@@ -67,7 +67,7 @@ type (
 
 var (
 	// fetchHTTP fetches the url of an install line, held to the
-	// node.allowed_urls and SSRF policies, as long as the action fetching
+	// node.source_rules and node.endpoint_rules, as long as the action fetching
 	// it lasts. The tests replace it.
 	fetchHTTP = func(ctx context.Context, u string) (*http.Response, error) {
 		client, err := uri.SafeHttpClient(u)

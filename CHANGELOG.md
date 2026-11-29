@@ -505,39 +505,54 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
         allow any
     ```
 
-* **SSRF protection for HTTP fetches**: 
+* **SSRF protection for HTTP fetches**:
 
-    All configuration, cfg, and secret 
-    values fetched from HTTP(S) URLs are now validated against SSRF policies. 
-    By default, only what the opensvc organization publishes is allowed,
-    `https://raw.githubusercontent.com/opensvc/*` and `https://github.com/opensvc/*/releases/*`,
-    while all other URLs and private/internal CIDR ranges 
-    (including loopback, RFC 1918, link-local, TEST-NET, and IPv6 ULA) are blocked. 
-    The `node.allowed_urls` and `node.allowed_cidrs` keywords add to what is allowed, for
-    all the nodes of a cluster.
+    The urls a node fetches from a configuration, as the sources of the keys
+    and the images of the virtual machines, are held to two ordered lists of
+    rules, the first rule matching deciding:
+
+    * `node.source_rules` judges the url a configuration names, once: which
+      content the node trusts. By default, only what the opensvc organization
+      publishes is allowed, `https://raw.githubusercontent.com/opensvc/*` and
+      `https://github.com/opensvc/*/releases/*`.
+    * `node.endpoint_rules` judges the address of every connection: where the
+      node connects. By default, the loopback, RFC 1918, link-local, shared
+      (RFC 6598), TEST-NET, IPv6 ULA and multicast ranges are refused, and any
+      other address allowed. A rule may be for some uses only, `for fetch`,
+      the downloads, and `for sftp`, `s3`, `iscsi`, `nvmet`, `ceph`,
+      `registry`, which the endpoints of the stores, arrays and registries a
+      namespace administrator declares are to be held to.
+
+    The rules written are read before the default ones, so they open what
+    the defaults refuse, refuse what they allow, and give a hole to what they
+    open:
+
+    ```
+    [node]
+    source_rules =
+        allow url https://cloud-images.ubuntu.com/*
+    endpoint_rules =
+        deny address 10.0.5.10
+        allow address 10.0.5.0/24 for fetch
+    ```
 
     A download follows a redirect, at most 5 times and never from https to
-    http, and a request carrying data, as the calls of an array api, never: the
-    url lists judge the url a configuration names, and the target of each
-    redirect is held to the cidr lists, its address checked and the
-    connection pinned to it. A release download is so trusted by its url,
+    http, and a request carrying data, as the calls of an array api, never.
+    The url of a redirect target is not held to the source rules, its
+    address is held to the endpoint rules, checked and the connection pinned
+    to it: a release download is so trusted by its url,
     `https://github.com/<owner>/<repo>/releases/*`, wherever its storage
-    redirects to. Administrators can override these defaults 
-    via environment variables in `/etc/default/opensvc` or `/etc/sysconfig/opensvc`,
-    `OSVC_SSRF_ENABLE_REDIRECTS=false` refusing the redirects. The url a
-    command is given, `om|ox <path> create --config <url>` and
-    `om|ox <path> key add|change --from <url>`, is fetched by the command
-    itself, with no SSRF policy: whoever runs it could fetch it with curl
-    and pass it on the standard input. The policy is for the urls a node
-    fetches from a configuration, as the sources of the keys and the images
-    of the virtual machines:
-  ```
-  OSVC_SSRF_ALLOWED_URL
-  OSVC_SSRF_BLOCKED_URL
-  OSVC_SSRF_ALLOWED_CIDR
-  OSVC_SSRF_BLOCKED_CIDR
-  OSVC_SSRF_ENABLE_REDIRECTS
-  ```
+    redirects to. The url a command is given, `om|ox <path> create --config
+    <url>` and `om|ox <path> key add|change --from <url>`, is fetched by the
+    command itself, with no SSRF policy: whoever runs it could fetch it with
+    curl and pass it on the standard input.
+
+    `om node config migrate` and `om cluster config migrate` write
+    `node.allowed_urls` as source rules and `node.allowed_cidrs` as endpoint
+    rules for fetch. The `OSVC_SSRF_ALLOWED_URL`, `OSVC_SSRF_BLOCKED_URL`,
+    `OSVC_SSRF_ALLOWED_CIDR`, `OSVC_SSRF_BLOCKED_CIDR` and
+    `OSVC_SSRF_ENABLE_REDIRECTS` variables are no longer read: write their
+    values as rules.
 
 * **Cluster certificate authority lifecycle**:
 

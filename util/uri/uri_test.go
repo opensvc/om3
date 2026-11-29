@@ -4,41 +4,35 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-
-	"github.com/opensvc/om3/v3/core/rawconfig"
 )
 
-// What the cluster configures is allowed on top of the policy of the node,
-// which refuses the rest as it did.
-func TestClusterSources(t *testing.T) {
-	saved := ClusterSources
-	savedURL := rawconfig.SSRFAllowedURL
-	defer func() { ClusterSources, rawconfig.SSRFAllowedURL = saved, savedURL }()
-	rawconfig.SSRFAllowedURL = nil
+// What the cluster configures is written before the default rules, which
+// refuse the rest as they did; rules that do not parse refuse everything.
+func TestPolicyRules(t *testing.T) {
+	saved := PolicyRules
+	defer func() { PolicyRules = saved }()
 
 	const local = "http://127.0.0.1/a.img"
 	for name, tc := range map[string]struct {
-		urls, cidrs []string
-		allowed     bool
+		sources, endpoints string
+		allowed            bool
 	}{
-		"nothing":          {nil, nil, false},
-		"the url alone":    {[]string{"http://127.0.0.1/*"}, nil, false},
-		"the range alone":  {nil, []string{"127.0.0.0/8"}, false},
-		"another url":      {[]string{"https://images.example.com/*"}, []string{"127.0.0.0/8"}, false},
-		"the url in range": {[]string{"http://127.0.0.1/*"}, []string{"127.0.0.0/8"}, true},
+		"nothing":          {"", "", false},
+		"the url alone":    {"allow url http://127.0.0.1/*", "", false},
+		"the range alone":  {"", "allow address 127.0.0.0/8", false},
+		"another url":      {"allow url https://images.example.com/*", "allow address 127.0.0.0/8", false},
+		"the url in range": {"allow url http://127.0.0.1/*", "allow address 127.0.0.0/8", true},
+		"another use":      {"allow url http://127.0.0.1/*", "allow address 127.0.0.0/8 for iscsi", false},
+		"unreadable":       {"allow url http://127.0.0.1/*", "allow address 127.0.0.0/33", false},
 	} {
-		ClusterSources = func() ([]string, []string) { return tc.urls, tc.cidrs }
+		PolicyRules = func() (string, string) { return tc.sources, tc.endpoints }
 		_, err := SafeHttpClient(local)
 		assert.Equal(t, tc.allowed, err == nil, "%s: %v", name, err)
 	}
 
-	ClusterSources = nil
+	PolicyRules = nil
 	_, err := SafeHttpClient(local)
-	assert.Error(t, err, "a client with no cluster keeps the policy of the node")
-}
-
-func TestSharedAddressSpaceIsBlocked(t *testing.T) {
-	assert.Contains(t, rawconfig.SSRFBlockedCIDR, "100.64.0.0/10")
+	assert.Error(t, err, "a client with no cluster keeps the default rules")
 }
 
 // "random" generates a password, as /dev/urandom still does, deprecated: the

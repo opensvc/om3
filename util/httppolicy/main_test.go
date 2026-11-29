@@ -1,12 +1,21 @@
 package httppolicy
 
 import (
+	"net"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-
-	"github.com/opensvc/om3/v3/core/rawconfig"
+	"github.com/stretchr/testify/require"
 )
+
+// rules returns the rules of a list, one per line.
+func rules(t *testing.T, kind listKind, lines ...string) Rules {
+	t.Helper()
+	l, err := parse("test", kind, strings.Join(lines, "\n"))
+	require.NoError(t, err)
+	return l
+}
 
 func TestCheck(t *testing.T) {
 	cases := []struct {
@@ -211,40 +220,35 @@ func TestCheck(t *testing.T) {
 		},
 	}
 
-	t.Run("raw config checker", func(t *testing.T) {
-		v := New(rawconfig.SSRFAllowedURL, rawconfig.SSRFBlockedURL, rawconfig.SSRFAllowedCIDR, rawconfig.SSRFBlockedCIDR)
-
-		v.AllowedUrl = append(v.AllowedUrl, "https://8.8.8.8", "https://github.com:8888/opensvc/om3", "https://github.com:8888/opensvc/om3/*", "https://www.github.com")
-
-		// to verify loopback ranges
-		v.AllowedUrl = append(v.AllowedUrl, "https://localhost", "https://[::1]")
-
-		// wildcard exception
-		v.AllowedUrl = append(v.AllowedUrl, "https://*.opensvc.com/foo/bar*")
-
-		v.AllowedUrl = append(v.AllowedUrl, "https://127.0.0.2/foo", "https://127.0.0.3/foo")
-		v.AllowedUrl = append(v.AllowedUrl, "https://[::ffff:127.0.0.2]/foo", "https://[::ffff:127.0.0.3]/foo")
-		v.AllowedCIDR = append(v.AllowedCIDR, "127.0.0.10/32", "127.0.0.2/32")
-
-		v.AllowedUrl = append(v.AllowedUrl,
-			"https://[fd7a:115c:a1e0:ab12:4843:cd96:626b:626b]", // should be rejected by ula rule
-			"https://[fd7a:115c:a1e0:ab12:4843:cd96:626b:430b]", // should be accepted in AllowedCIDR
+	t.Run("default rules and some written before them", func(t *testing.T) {
+		sources := rules(t, listSources,
+			"allow url https://8.8.8.8",
+			"allow url https://github.com:8888/opensvc/om3",
+			"allow url https://github.com:8888/opensvc/om3/*",
+			"allow url https://www.github.com",
+			// to verify loopback ranges
+			"allow url https://localhost",
+			"allow url https://[::1]",
+			// wildcard exception
+			"allow url https://*.opensvc.com/foo/bar*",
+			"allow url https://127.0.0.2/foo",
+			"allow url https://127.0.0.3/foo",
+			"allow url https://[::ffff:127.0.0.2]/foo",
+			"allow url https://[::ffff:127.0.0.3]/foo",
+			"allow url https://[fd7a:115c:a1e0:ab12:4843:cd96:626b:626b]", // should be rejected by ula rule
+			"allow url https://[fd7a:115c:a1e0:ab12:4843:cd96:626b:430b]", // should be accepted by an endpoint rule
 		)
-		v.AllowedCIDR = append(v.AllowedCIDR, "fd7a:115c:a1e0:ab12:4843:cd96:626b:430b/128")
-
-		t.Logf("policy AllowedUrl: %s", v.AllowedUrl)
-		t.Logf("policy BlockedUrl: %s", v.BlockedUrl)
-		t.Logf("policy AllowedCIDR: %s", v.AllowedCIDR)
-		t.Logf("policy BlockedCIDR: %s", v.BlockedCIDR)
+		endpoints := rules(t, listEndpoints,
+			"allow address 127.0.0.10/32",
+			"allow address 127.0.0.2/32",
+			"allow address fd7a:115c:a1e0:ab12:4843:cd96:626b:430b/128",
+		)
+		v := New(sources, endpoints)
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				t.Logf("Check url: %s", tc.inputURL)
 				ip, port, err := v.Check(tc.inputURL)
 				if tc.expectedErr {
 					assert.Errorf(t, err, "expected error for %s", tc.inputURL)
-					if err != nil {
-						t.Logf("Check url error: %s", err)
-					}
 				} else {
 					t.Logf("url detected ip %s, port %s", ip, port)
 					assert.NoError(t, err)
@@ -253,19 +257,96 @@ func TestCheck(t *testing.T) {
 		}
 	})
 
-	t.Run("zero checker must reject all urls", func(t *testing.T) {
-		v := New(nil, nil, nil, nil)
-
+	t.Run("a policy denying any source rejects all urls", func(t *testing.T) {
+		v := New(rules(t, listSources, "deny any"), nil)
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				t.Logf("Check url: %s", tc.inputURL)
-				ip, port, err := v.Check(tc.inputURL)
+				_, _, err := v.Check(tc.inputURL)
 				assert.Errorf(t, err, "Check url for %s", tc.inputURL)
-				t.Logf("url detected ip %s, port %s", ip, port)
-				if err != nil {
-					t.Logf("got expected error: %s", err)
-				}
 			})
 		}
 	})
+}
+
+// The first rule matching decides: a range opened can be given a hole, and
+// an endpoint rule is for the uses it names, all of them when it names none.
+func TestEndpointRulesAreReadInOrder(t *testing.T) {
+	v := New(nil, rules(t, listEndpoints,
+		"deny address 10.0.5.10",
+		"allow address 10.0.5.0/24 for fetch",
+		"allow address 10.20.0.0/24 for iscsi nvmet",
+		"deny address 8.8.8.8",
+	))
+	check := func(use, addr string) error {
+		_, err := v.CheckAddresses(use, []net.IP{net.ParseIP(addr)})
+		return err
+	}
+	assert.NoError(t, check(UseFetch, "10.0.5.11"))
+	assert.ErrorContains(t, check(UseFetch, "10.0.5.10"), `"deny address 10.0.5.10", node.endpoint_rules line 1`)
+	assert.ErrorContains(t, check(UseISCSI, "10.0.5.11"), "a rule ending every", "the opening is for fetches")
+	assert.NoError(t, check(UseISCSI, "10.20.0.3"))
+	assert.NoError(t, check(UseNVMeT, "10.20.0.3"))
+	assert.Error(t, check(UseFetch, "10.20.0.3"))
+	assert.Error(t, check(UseFetch, "8.8.8.8"), "a rule written before the defaults wins")
+	assert.NoError(t, check(UseFetch, "9.9.9.9"))
+	assert.Error(t, check(UseFetch, "::ffff:10.0.5.10"), "an ipv4 address mapped in ipv6 is the ipv4 address")
+	_, err := v.CheckAddresses(UseFetch, []net.IP{net.ParseIP("10.0.5.11"), net.ParseIP("10.0.5.10")})
+	assert.Error(t, err, "every address of a host has to be allowed")
+}
+
+// A source rule written before the defaults overrides them: what the
+// opensvc organization publishes can be refused.
+func TestSourceRulesOverrideTheDefaults(t *testing.T) {
+	u := "https://raw.githubusercontent.com/opensvc/opensvc_templates/refs/heads/main/relay-v3/relay-v3.conf"
+	_, _, err := New(nil, nil).Check(u)
+	assert.NoError(t, err)
+	_, _, err = New(rules(t, listSources, "deny url https://raw.githubusercontent.com/*"), nil).Check(u)
+	assert.ErrorContains(t, err, "node.source_rules line 1")
+}
+
+func TestParseRules(t *testing.T) {
+	l, err := ParseEndpoints("k", "allow address 10.0.0.0/8 for iscsi ceph deny address 10.0.0.1\n\nallow any")
+	require.NoError(t, err)
+	require.Len(t, l, 3)
+	assert.Equal(t, []string{UseISCSI, UseCeph}, l[0].For)
+	assert.Equal(t, "allow address 10.0.0.0/8 for iscsi ceph", l[0].Text)
+	assert.Equal(t, 1, l[1].Line)
+	assert.Equal(t, 2, l[2].Line, "empty lines are not counted")
+	assert.Equal(t, "10.0.0.1/32", l[1].Prefix.String())
+
+	l, err = ParseSources("k", "allow url https://a.example/* deny any")
+	require.NoError(t, err)
+	assert.Len(t, l, 2)
+
+	for value, msg := range map[string]string{
+		"allow url https://a/*":          "an endpoint rule names address",
+		"allow address 10.0.0.0/33":      "is no address and no range",
+		"allow address":                  "expected an address or a range",
+		"allow address 10.0.0.1 for":     "expected a use after for",
+		"allow address 10.0.0.1 for foo": "foo is no use",
+		"allow any 10.0.0.1":             "unexpected 10.0.0.1",
+		"permit any":                     "a rule starts with allow or deny",
+		"allow any\nallow address x":     "k line 2",
+	} {
+		_, err := ParseEndpoints("k", value)
+		assert.ErrorContains(t, err, msg, value)
+	}
+	for value, msg := range map[string]string{
+		"allow address 10.0.0.1":          "a source rule names url",
+		"allow url":                       "expected a url pattern",
+		"allow url https://a/* for fetch": "unexpected for",
+	} {
+		_, err := ParseSources("k", value)
+		assert.ErrorContains(t, err, msg, value)
+	}
+}
+
+// The default endpoint rules refuse the shared address space, internal at
+// some providers, and the metadata service of the clouds.
+func TestDefaultEndpointsRefuseTheInternalRanges(t *testing.T) {
+	v := New(nil, nil)
+	for _, addr := range []string{"100.64.0.1", "169.254.169.254", "10.1.2.3", "fd00::1"} {
+		_, err := v.CheckAddresses(UseFetch, []net.IP{net.ParseIP(addr)})
+		assert.Error(t, err, addr)
+	}
 }

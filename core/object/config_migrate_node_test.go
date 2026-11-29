@@ -104,6 +104,35 @@ secret = system/sec/pure1
 	assert.True(t, unset(m, "array#pure1.secret"))
 }
 
+// The lists added to the SSRF policy become the rules read before the
+// default ones, a range for the downloads it opened.
+func TestNodeMigrationSSRFLists(t *testing.T) {
+	m := clusterMigrationOf(t, `
+[node]
+allowed_urls = https://cloud-images.ubuntu.com/* https://images.example.com/*
+allowed_cidrs = 10.0.5.0/24 fd00::/8
+`)
+	v, ok := setOf(m, "node.source_rules")
+	require.True(t, ok)
+	assert.Equal(t, "allow url https://cloud-images.ubuntu.com/* allow url https://images.example.com/*", v)
+	v, ok = setOf(m, "node.endpoint_rules")
+	require.True(t, ok)
+	assert.Equal(t, "allow address 10.0.5.0/24 for fetch allow address fd00::/8 for fetch", v)
+	assert.True(t, unset(m, "node.allowed_urls"))
+	assert.True(t, unset(m, "node.allowed_cidrs"))
+
+	m = clusterMigrationOf(t, `
+[node]
+allowed_cidrs = 10.0.5.0/33
+allowed_urls = https://a.example/*
+source_rules = deny any
+`)
+	assert.True(t, refusedAbout(m, "node.allowed_cidrs is kept: its entries are no rules"))
+	assert.True(t, refusedAbout(m, "node.allowed_urls is kept: node.source_rules is set too"))
+	_, ok = setOf(m, "node.source_rules")
+	assert.False(t, ok)
+}
+
 // The subnet size of a routed_bridge network is written as a prefix length,
 // on the address family of its network, the default included.
 func TestNodeMigrationIPsPerNode(t *testing.T) {

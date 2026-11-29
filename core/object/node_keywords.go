@@ -484,21 +484,21 @@ var (
 		Default:   "1216",
 		Text:      keywords.NewText(fs, "text/kw/node/console.port"),
 	}
-	kwNodeAllowedURLs = keywords.Keyword{
-		Converter: converters.List,
-		Example:   "https://cloud-images.ubuntu.com/* https://images.example.com/*",
-		Option:    "allowed_urls",
-		Group:     nodeGroupFetch.ID,
-		Section:   "node",
-		Text:      keywords.NewText(fs, "text/kw/node/node.allowed_urls"),
+	kwNodeSourceRules = keywords.Keyword{
+		Example:  "allow url https://cloud-images.ubuntu.com/* allow url https://images.example.com/*",
+		Option:   "source_rules",
+		Group:    nodeGroupFetch.ID,
+		Section:  "node",
+		Text:     keywords.NewText(fs, "text/kw/node/node.source_rules"),
+		Validate: validSourceRules,
 	}
-	kwNodeAllowedCIDRs = keywords.Keyword{
-		Converter: converters.List,
-		Example:   "10.0.5.0/24",
-		Option:    "allowed_cidrs",
-		Group:     nodeGroupFetch.ID,
-		Section:   "node",
-		Text:      keywords.NewText(fs, "text/kw/node/node.allowed_cidrs"),
+	kwNodeEndpointRules = keywords.Keyword{
+		Example:  "deny address 10.0.5.10 allow address 10.0.5.0/24 for fetch",
+		Option:   "endpoint_rules",
+		Group:    nodeGroupFetch.ID,
+		Section:  "node",
+		Text:     keywords.NewText(fs, "text/kw/node/node.endpoint_rules"),
+		Validate: validEndpointRules,
 	}
 	kwNodeConsoleURL = keywords.Keyword{
 		Option:  "url",
@@ -2374,8 +2374,8 @@ var (
 		&kwNodeAIAgentURL,
 		&kwNodeConsolePort,
 		&kwNodeConsoleURL,
-		&kwNodeAllowedURLs,
-		&kwNodeAllowedCIDRs,
+		&kwNodeSourceRules,
+		&kwNodeEndpointRules,
 		&kwNodeMaxParallel,
 		&kwNodeMaxKeySize,
 		&kwNodeMaxInstallSize,
