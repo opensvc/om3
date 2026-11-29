@@ -279,6 +279,15 @@ var (
 			Text:     keywords.NewText(fs, "text/kw/registry_creds"),
 		},
 		{
+			Attr:     "Registry",
+			Example:  "./registry/corp",
+			Option:   "registry",
+			Group:    rescontainerocibase.GroupImage.ID,
+			Scopable: true,
+			Text:     keywords.NewText(fs, "text/kw/registry"),
+			Validate: rescontainerocibase.ValidRegistryRef,
+		},
+		{
 			Attr:      "PullTimeout",
 			Converter: converters.Duration,
 			Default:   "2m",

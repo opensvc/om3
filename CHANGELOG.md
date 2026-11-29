@@ -204,6 +204,15 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
     The `registry_creds` of a container or a task, a sec of its namespace holding a docker `config.json` key, are the credentials its pulls log in to the registry with, prefetches included. A node records which credentials a pull of an image was accepted with: an image pulled with the credentials of a sec is used as it is by the resources naming that sec, and pulled again by any other, with its own, before a start or a prefetch uses it, so the registry decides. An image pulled with the credentials of the node, or loaded by hand, is every resource's. A node copies an image to another only when it is granted there to the credentials of the resource, or to every resource, and the grant comes with the copy, in the `OM-Image-Grant` header of the image save response.
 
+* **Registry objects**: A new `registry` object kind describes an image registry, its `server`, and the credentials the pulls of the containers and the tasks naming it log in with, the `username` keyword and the `password` key, encrypted as the keys of a sec:
+
+    ```
+    om ns1/registry/corp create --kw server=registry.example.com:5000 --kw username=puller
+    om ns1/registry/corp key add --name password --value "$PASSWORD"
+    ```
+
+    A container or a task names it with `registry = ./registry/corp`, or `<namespace>/registry/<name>` for a registry of another namespace whose `share` names its namespace, or `*`. The cluster administrator offers registries to every namespace from the system namespace, `system/registry/mirror` with `share = *`: a registry of the system namespace, and its keys, are written by root alone. A write naming a registry of another namespace that does not share with the one of the object is refused, and the share is read again at each pull. The server of a registry of a namespace is held to the `node.endpoint_rules` for `registry`; the ones of the system namespace are not. A share gives the right to pull with the registry, never to read its keys, which the administrators and secret readers of its namespace read, as the ones of a sec. The images a registry brings are granted to it, as the ones of `registry_creds` to their sec, and a registry used by an object leaving its unprovision to the sysadmin is kept from a purge, as a datastore is. `registry` and `registry_creds` are not set together.
+
 * **The master reaches a kvm guest through vsock**:
 
     With a vsock device on the guest, and `listener.vsock_port` set in it, the

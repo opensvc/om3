@@ -1,0 +1,23 @@
+The registry object the pulls of the image log in to, by its path:
+`./registry/<name>` for one of the namespace of the object, and
+`<namespace>/registry/<name>` for one of another namespace, whose `share`
+names the namespace of the object, or `*`, as the ones the cluster
+administrator offers from the system namespace:
+
+    registry = ./registry/corp
+    registry = system/registry/mirror
+
+The engine logs in to the `server` of the registry with its `username` and
+its `password` key, written for the pull alone, in a file only the engine
+command reads, and removed after it. The server of a registry of a namespace
+is held to the `node.endpoint_rules` for `registry`; the ones of the system
+namespace are root's, and are not.
+
+The store of the engine is the node's, shared by the objects of the engine,
+so the node records which registry a pull of an image was accepted with. An
+image pulled through a registry is used as it is by the resources naming
+that registry, and pulled again by any other, with its own credentials,
+before it starts: the registry decides. An image pulled with the
+credentials of the node, or loaded by hand, is used by every resource.
+
+`registry` replaces `registry_creds`: set one of them.

@@ -121,6 +121,23 @@ Volumes and their subdirectories can be mounted inside containers.`,
 }
 
 // NewCmdNscfg creates the "nscfg" command
+// NewCmdRegistry creates the "registry" command
+func NewCmdRegistry() *cobra.Command {
+	return &cobra.Command{
+		GroupID: GroupIDObjectKinds,
+		Use:     "registry",
+		Short:   "manage image registries",
+		Long: `A registry describes an image registry: its server, and the
+credentials the pulls of the containers naming it log in with, the
+username keyword and the password key, encrypted as the keys of a sec.
+
+A container names it with registry = ./registry/<name>, or
+<namespace>/registry/<name> for one of another namespace whose share
+keyword names its namespace, as the ones the cluster administrator offers
+from the system namespace.`,
+	}
+}
+
 func NewCmdNscfg() *cobra.Command {
 	return &cobra.Command{
 		GroupID: GroupIDObjectKinds,

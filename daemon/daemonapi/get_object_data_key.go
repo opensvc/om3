@@ -16,8 +16,8 @@ import (
 func (a *DaemonAPI) GetObjectDataKey(ctx echo.Context, namespace string, kind naming.Kind, name string, params api.GetObjectDataKeyParams) error {
 	log := LogHandler(ctx, "GetObjectDataKey")
 
-	// A cfg key is readable by the guests of its namespace, a sec key by its
-	// administrators and its secret readers, each read logged at the debug level. A usr key is the password or the certificate private
+	// A cfg key is readable by the guests of its namespace, a sec or a
+	// registry key by its administrators and its secret readers, each read logged at the debug level. A usr key is the password or the certificate private
 	// key of a user, which authenticates as that user, whatever its grants:
 	// root alone reads it.
 	switch kind {
@@ -25,7 +25,7 @@ func (a *DaemonAPI) GetObjectDataKey(ctx echo.Context, namespace string, kind na
 		if v, err := assertRoot(ctx); !v {
 			return err
 		}
-	case naming.KindSec:
+	case naming.KindSec, naming.KindRegistry:
 		if v, err := assertSecReader(ctx, namespace); !v {
 			return err
 		}

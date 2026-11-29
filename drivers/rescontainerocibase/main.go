@@ -94,6 +94,7 @@ type (
 		UTSNS           string         `json:"utsns"`
 		ReadOnly        string         `json:"read_only"`
 		RegistryCreds   string         `json:"registry_creds"`
+		Registry        string         `json:"registry"`
 		PullTimeout     *time.Duration `json:"pull_timeout"`
 		StartTimeout    *time.Duration `json:"start_timeout"`
 		StopTimeout     *time.Duration `json:"stop_timeout"`

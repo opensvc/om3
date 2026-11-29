@@ -72,6 +72,7 @@ type (
 		Limit           ulimit.Config  `json:"limit"`
 		StopTimeout     *time.Duration `json:"stop_timeout"`
 		RegistryCreds   string         `json:"registry_creds"`
+		Registry        string         `json:"registry"`
 		PullTimeout     *time.Duration `json:"pull_timeout"`
 		Timeout         *time.Duration `json:"timeout"`
 

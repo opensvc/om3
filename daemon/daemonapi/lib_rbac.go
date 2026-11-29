@@ -73,7 +73,79 @@ func configRbacRefusals(ctx echo.Context, p naming.Path, body []byte) []error {
 		rootlessRbac(p, from, cfg),
 	)
 	l = append(l, netRuleRbac(grants, p, from, cfg)...)
+	l = append(l, registryRbac(p, from, cfg)...)
+	l = append(l, systemRegistryRbac(p))
 	return slices.DeleteFunc(l, func(err error) bool { return err == nil })
+}
+
+// systemRegistryRbac refuses a write of a registry of the system namespace to
+// whoever is not root, an administrator of that namespace included: the
+// registries offered to every namespace from there are root's, and their
+// server is not held to the node.endpoint_rules, as a registry of a
+// namespace is.
+func systemRegistryRbac(p naming.Path) error {
+	if p.Kind != naming.KindRegistry || p.Namespace != naming.NsSys {
+		return nil
+	}
+	return fmt.Errorf("%w: %s: a registry of the system namespace requires the root grant", ErrDenied, p)
+}
+
+// registryRbac refuses a write naming, in the registry keyword of a
+// container or a task, a registry of another namespace whose share does not
+// admit the namespace of the object: the share is the consent of the
+// administrator of the registry to the objects of that namespace pulling
+// with its credentials, see registryShared. The keyword is judged as it
+// evaluates on every node of the object, and only what the write changes is
+// refused. Root is not asked: it may write any.
+//
+// The pull reads the share again, so a share taken back after the write
+// stops the pulls: what is judged here is who may write the reference.
+func registryRbac(p naming.Path, from, to *xconfig.T) []error {
+	var errs []error
+	scopes := rbacScopes(from, to)
+	if len(scopes) == 0 {
+		scopes = []string{hostname.Hostname()}
+	}
+	for _, section := range to.SectionStrings() {
+		group, _, _ := strings.Cut(section, "#")
+		if group != "task" && group != "container" {
+			continue
+		}
+		k := key.New(section, "registry")
+		existed := from != nil && slices.Contains(from.SectionStrings(), section)
+		for _, nodename := range scopes {
+			after := evaluatedOrWrittenAs(to, k, nodename)
+			if after == "" || (existed && evaluatedOrWrittenAs(from, k, nodename) == after) {
+				continue
+			}
+			rp, err := naming.ParsePathRel(after, p.Namespace)
+			if err != nil || rp.Kind != naming.KindRegistry || rp.Namespace == p.Namespace {
+				// The validation refuses what names no registry.
+				continue
+			}
+			if registryShared(rp, p.Namespace) {
+				continue
+			}
+			errs = append(errs, refusalOf(k, fmt.Errorf("%w: %s: the registry %s does not share with the %s namespace", ErrDenied, k, rp, p.Namespace)))
+			break
+		}
+	}
+	return errs
+}
+
+// registryShared says a registry shares with a namespace, as the node holds
+// its configuration: its share keyword names the namespace, or every
+// namespace. A registry the node does not hold shares nothing. It is
+// replaced by the tests.
+var registryShared = func(registry naming.Path, namespace string) bool {
+	if !registry.Exists() {
+		return false
+	}
+	reg, err := object.NewRegistry(registry, object.WithVolatile(true))
+	if err != nil {
+		return false
+	}
+	return reg.Allow(namespace)
 }
 
 // keyRefusal is a refusal of a write naming the keyword it is about, or the
@@ -1195,7 +1267,13 @@ func hasRoleAdminOn(grants rbac.Grants, namespace string) bool {
 //
 // It reads the user configuration of this node, so it is asked on the node
 // that writes the key.
+//
+// A key of a registry of the system namespace is root's to write, as the
+// registry is: see systemRegistryRbac.
 func assertUsrKeyWrite(ctx echo.Context, p naming.Path) (bool, error) {
+	if p.Kind == naming.KindRegistry && p.Namespace == naming.NsSys {
+		return assertRoot(ctx)
+	}
 	if p.Kind != naming.KindUsr {
 		return true, nil
 	}

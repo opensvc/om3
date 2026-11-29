@@ -290,6 +290,15 @@ var (
 			Text:     keywords.NewText(fs, "text/kw/registry_creds"),
 		},
 		{
+			Option:   "registry",
+			Group:    GroupImage.ID,
+			Attr:     "Registry",
+			Scopable: true,
+			Example:  "./registry/corp",
+			Text:     keywords.NewText(fs, "text/kw/registry"),
+			Validate: ValidRegistryRef,
+		},
+		{
 			Option:    "pull_timeout",
 			Group:     GroupImage.ID,
 			Attr:      "PullTimeout",

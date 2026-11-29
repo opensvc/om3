@@ -2,6 +2,7 @@ package rescontainerocibase
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -112,4 +113,74 @@ func TestRegistryAuthOfAUserIsTheirs(t *testing.T) {
 
 	_, _, err = writeRegistryAuth([]byte(testRegistryAuth), &Credential{UID: 65534})
 	assert.ErrorContains(t, err, "no runtime directory")
+}
+
+// setupRegistry makes the registry object of the path given, with a
+// password, sharing with the namespaces given.
+func setupRegistry(t *testing.T, p naming.Path, share string) {
+	t.Helper()
+	conf := "[DEFAULT]\nserver = registry.example.com:5000\nusername = puller\n"
+	if share != "" {
+		conf += "share = " + share + "\n"
+	}
+	reg, err := object.NewRegistry(p, object.WithConfigData([]byte(conf)))
+	require.NoError(t, err)
+	require.NoError(t, reg.AddKey(object.RegistryPasswordKey, []byte("s3cr3t")))
+}
+
+// The registry keyword names a registry of the namespace of the object, or
+// of another one whose share admits it. The server of a registry of a
+// namespace is held to the endpoint rules, and the ones of the system
+// namespace are not.
+func TestRegistryAuthOfARegistryObject(t *testing.T) {
+	setupRegistryEnv(t)
+	var checked []string
+	saved := checkRegistryEndpoint
+	t.Cleanup(func() { checkRegistryEndpoint = saved })
+	checkRegistryEndpoint = func(server string) error {
+		checked = append(checked, server)
+		return nil
+	}
+	setupRegistry(t, naming.Path{Namespace: "ns1", Kind: naming.KindRegistry, Name: "corp"}, "")
+	setupRegistry(t, naming.Path{Namespace: "ns2", Kind: naming.KindRegistry, Name: "shared"}, "ns1")
+	setupRegistry(t, naming.Path{Namespace: "ns3", Kind: naming.KindRegistry, Name: "private"}, "")
+	setupRegistry(t, naming.Path{Namespace: "system", Kind: naming.KindRegistry, Name: "mirror"}, "*")
+	web := naming.Path{Namespace: "ns1", Kind: naming.KindSvc, Name: "web"}
+
+	b, err := (&BT{Path: web, Registry: "./registry/corp"}).registryAuth()
+	require.NoError(t, err)
+	assert.Contains(t, string(b), `"registry.example.com:5000":{"auth":"cHVsbGVyOnMzY3IzdA=="}`)
+	assert.Equal(t, []string{"registry.example.com:5000"}, checked)
+
+	_, err = (&BT{Path: web, Registry: "ns2/registry/shared"}).registryAuth()
+	assert.NoError(t, err, "shared with ns1")
+	_, err = (&BT{Path: web, Registry: "ns3/registry/private"}).registryAuth()
+	assert.ErrorContains(t, err, "does not share with the ns1 namespace")
+	_, err = (&BT{Path: web, Registry: "./registry/none"}).registryAuth()
+	assert.ErrorContains(t, err, "does not exist")
+	_, err = (&BT{Path: web, Registry: "./registry/corp", RegistryCreds: "creds"}).registryAuth()
+	assert.ErrorContains(t, err, "both set")
+
+	checked = nil
+	_, err = (&BT{Path: web, Registry: "system/registry/mirror"}).registryAuth()
+	assert.NoError(t, err)
+	assert.Empty(t, checked, "a registry of the system namespace is root's")
+
+	checkRegistryEndpoint = func(string) error { return errors.New("address 10.0.0.1 refused") }
+	_, err = (&BT{Path: web, Registry: "./registry/corp"}).registryAuth()
+	assert.ErrorContains(t, err, "refused")
+}
+
+// The identity of the credentials of a pull is the path of the registry,
+// or of the sec of registry_creds.
+func TestRegistryIdentity(t *testing.T) {
+	web := naming.Path{Namespace: "ns1", Kind: naming.KindSvc, Name: "web"}
+	assert.Equal(t, "ns1/registry/corp", registryIdentity("./registry/corp", "", web))
+	assert.Equal(t, "system/registry/mirror", registryIdentity("system/registry/mirror", "", web))
+	assert.Equal(t, "ns1/sec/creds", registryIdentity("", "creds", web))
+	assert.Equal(t, "", registryIdentity("", "", web))
+	assert.NoError(t, ValidRegistryRef("./registry/corp"))
+	assert.NoError(t, ValidRegistryRef("system/registry/mirror"))
+	assert.Error(t, ValidRegistryRef("./sec/corp"))
+	assert.Error(t, ValidRegistryRef("corp"))
 }

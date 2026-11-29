@@ -11,9 +11,10 @@ import (
 	"github.com/opensvc/om3/v3/util/key"
 )
 
-// getUses returns the cfg, sec and vol objects the resources of the object
-// use on this node, as it evaluates the configuration, sorted: the
-// datastores they read keys of, by name or by a pattern of their name, and
+// getUses returns the cfg, sec, registry and vol objects the resources of
+// the object use on this node, as it evaluates the configuration, sorted:
+// the datastores they read keys of, by name or by a pattern of their name,
+// the registries and the registry_creds secs their pulls log in with, and
 // the vol objects the volume resources are. A disabled resource uses
 // nothing, never being started.
 func (t *Manager) getUses(cf *xconfig.T) []string {
@@ -60,6 +61,20 @@ func (t *Manager) getSectionUses(cf *xconfig.T, section string) []string {
 		name := cf.GetString(key.New(section, "name"))
 		if p, err := naming.NewPath(t.path.Namespace, naming.KindVol, name); err == nil {
 			add(p.String())
+		}
+	}
+	if group == driver.GroupContainer || group == driver.GroupTask {
+		// The registry object a pull logs in with, or the sec of
+		// registry_creds, read at each pull.
+		if s := cf.GetString(key.New(section, "registry")); s != "" {
+			if p, err := naming.ParsePathRel(s, t.path.Namespace); err == nil && p.Kind == naming.KindRegistry {
+				add(p.String())
+			}
+		}
+		if name := cf.GetString(key.New(section, "registry_creds")); name != "" {
+			if p, err := naming.NewPath(t.path.Namespace, naming.KindSec, name); err == nil {
+				add(p.String())
+			}
 		}
 	}
 	slices.Sort(l)

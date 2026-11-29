@@ -161,25 +161,21 @@ func PullOf(engine, store string, src resource.HoldSource) (resource.Pull, bool)
 	if !ok || !isImageOperand(image) {
 		return resource.Pull{}, false
 	}
+	registry, _ := src.Get("registry")
 	creds, _ := src.Get("registry_creds")
-	return newPull(engine, store, image, creds, src.Path()), true
+	return newPull(engine, store, image, registry, creds, src.Path()), true
 }
 
 // newPull is the one maker of the Pull of a resource, from its configuration
 // as from its configured driver: the daemon prefetches the key the first
 // says, and the status reads the outcome of the key the second says.
-func newPull(engine, store, image, registryCreds string, p naming.Path) resource.Pull {
-	pull := resource.Pull{
+func newPull(engine, store, image, registry, registryCreds string, p naming.Path) resource.Pull {
+	return resource.Pull{
 		Engine: engine,
 		Store:  store,
 		Image:  normalizeImage(engine, image),
+		Creds:  registryIdentity(registry, registryCreds, p),
 	}
-	if registryCreds != "" {
-		// The secret is one of the namespace of the object: the same
-		// name in another namespace is another secret.
-		pull.Creds = naming.Path{Namespace: p.Namespace, Kind: naming.KindSec, Name: registryCreds}.String()
-	}
-	return pull
 }
 
 // enginePodman is podman, as resource.Pull names the engines.
@@ -209,7 +205,7 @@ func (t *BT) SetImageStore(engine, store string) {
 // pullKey is the Pull of the resource, as PullOf says it from the
 // configuration.
 func (t *BT) pullKey() resource.Pull {
-	return newPull(t.imageEngine, t.imageStore, t.Image, t.RegistryCreds, t.Path)
+	return newPull(t.imageEngine, t.imageStore, t.Image, t.Registry, t.RegistryCreds, t.Path)
 }
 
 // Prefetch implements resource.Prefetcher: it gets the image when the store

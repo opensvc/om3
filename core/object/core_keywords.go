@@ -438,7 +438,7 @@ var keywordStore = keywords.Store{
 		Converter: xconfig.NodesConverter,
 		Default:   "*",
 		Inherit:   keywords.InheritHead,
-		Kind:      naming.NewKinds(naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindNscfg),
+		Kind:      naming.NewKinds(naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindNscfg, naming.KindRegistry),
 		Option:    "nodes",
 		Group:     objectGroupNodes.ID,
 		Scopable:  true,
@@ -664,6 +664,37 @@ var keywordStore = keywords.Store{
 		Scopable:  false,
 		Section:   "DEFAULT",
 		Text:      keywords.NewText(fs, "text/kw/core/share"),
+	},
+
+	// Registries
+	{
+		Example:  "registry.example.com:5000",
+		Kind:     naming.NewKinds(naming.KindRegistry),
+		Option:   "server",
+		Group:    objectGroupRegistry.ID,
+		Required: true,
+		Section:  "DEFAULT",
+		Text:     keywords.NewText(fs, "text/kw/core/registry.server"),
+		Validate: validRegistryServer,
+	},
+	{
+		Example: "puller",
+		Kind:    naming.NewKinds(naming.KindRegistry),
+		Option:  "username",
+		Group:   objectGroupRegistry.ID,
+		Section: "DEFAULT",
+		Text:    keywords.NewText(fs, "text/kw/core/registry.username"),
+	},
+	{
+		Converter: converters.List,
+		Default:   "{namespace}",
+		Example:   "ns1 ns2",
+		Kind:      naming.NewKinds(naming.KindRegistry),
+		Option:    "share",
+		Group:     objectGroupSharing.ID,
+		Scopable:  false,
+		Section:   "DEFAULT",
+		Text:      keywords.NewText(fs, "text/kw/core/registry.share"),
 	},
 
 	// Secrets

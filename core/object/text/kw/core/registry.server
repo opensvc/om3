@@ -1,0 +1,7 @@
+The server of the registry, as an image reference names it: a host, and a
+port when not the one of https, with no scheme and no path:
+`registry.example.com:5000`.
+
+The pulls of the containers naming the registry log in to this server
+alone: an image of another server is pulled with no credentials of the
+registry.

@@ -1,0 +1,2 @@
+The image registry the containers naming the object pull their images from,
+and the credentials they log in with.

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/rawconfig"
+	"github.com/opensvc/om3/v3/util/httppolicy"
+	"github.com/opensvc/om3/v3/util/uri"
 )
 
 // registryAuthKey is the key of the sec registry_creds names: a docker
@@ -18,10 +21,17 @@ import (
 const registryAuthKey = "config.json"
 
 // registryAuth returns what the engine logs in to the registry with for the
-// pull of the image: the config.json key of the sec registry_creds names, in
-// the namespace of the object, and nil with no registry_creds, the engine
-// then logging in with the credentials of the node.
+// pull of the image: the auth config of the registry object the registry
+// keyword names, or the config.json key of the sec registry_creds names, in
+// the namespace of the object, and nil with neither, the engine then logging
+// in with the credentials of the node.
 func (t *BT) registryAuth() ([]byte, error) {
+	if t.Registry != "" {
+		if t.RegistryCreds != "" {
+			return nil, fmt.Errorf("registry and registry_creds are both set: the registry object names the credentials, unset registry_creds")
+		}
+		return t.registryObjectAuth()
+	}
 	if t.RegistryCreds == "" {
 		return nil, nil
 	}
@@ -41,6 +51,103 @@ func (t *BT) registryAuth() ([]byte, error) {
 		return nil, fmt.Errorf("registry_creds %s: the %s key is not json", p, registryAuthKey)
 	}
 	return b, nil
+}
+
+// registryObjectAuth returns the auth config of the registry object the
+// registry keyword names.
+//
+// A registry of another namespace is used when its share admits the
+// namespace of the object: the consent of its administrator, read at each
+// pull, so a share taken back stops the pulls. The server of a registry of
+// a namespace is held to the node.endpoint_rules for registry, as the
+// administrator of the namespace chose it, and the node connects to it: the
+// ones of the system namespace are root's, and are not.
+func (t *BT) registryObjectAuth() ([]byte, error) {
+	p, err := registryPath(t.Registry, t.Path.Namespace)
+	if err != nil {
+		return nil, fmt.Errorf("registry %s: %w", t.Registry, err)
+	}
+	if !p.Exists() {
+		return nil, fmt.Errorf("registry %s does not exist", p)
+	}
+	reg, err := object.NewRegistry(p, object.WithVolatile(true))
+	if err != nil {
+		return nil, fmt.Errorf("registry %s: %w", p, err)
+	}
+	if p.Namespace != t.Path.Namespace && !reg.Allow(t.Path.Namespace) {
+		return nil, fmt.Errorf("registry %s does not share with the %s namespace", p, t.Path.Namespace)
+	}
+	if p.Namespace != naming.NsSys {
+		if err := checkRegistryEndpoint(reg.Server()); err != nil {
+			return nil, fmt.Errorf("registry %s: %w", p, err)
+		}
+	}
+	return reg.AuthConfig()
+}
+
+// checkRegistryEndpoint holds the addresses the server of a registry
+// resolves to to the node.endpoint_rules for registry. The engine resolves
+// the name again when it pulls: the check is the one of the name as it
+// resolves now.
+var checkRegistryEndpoint = func(server string) error {
+	host := server
+	if h, _, err := net.SplitHostPort(server); err == nil {
+		host = h
+	}
+	ips, err := net.LookupIP(host)
+	if err != nil {
+		return err
+	}
+	policy, err := uri.Policy()
+	if err != nil {
+		return err
+	}
+	_, err = policy.CheckAddresses(httppolicy.UseRegistry, ips)
+	return err
+}
+
+// registryPath returns the path of the registry object a registry keyword
+// names for an object of the namespace ns: ./registry/<name> for one of its
+// namespace, <namespace>/registry/<name> for another.
+func registryPath(s, ns string) (naming.Path, error) {
+	p, err := naming.ParsePathRel(s, ns)
+	if err != nil {
+		return p, err
+	}
+	if p.Kind != naming.KindRegistry {
+		return p, fmt.Errorf("%s is no registry, as ./registry/corp or system/registry/mirror", s)
+	}
+	return p, nil
+}
+
+// ValidRegistryRef refuses a registry keyword value naming no registry
+// object.
+func ValidRegistryRef(s string) error {
+	if strings.Count(s, naming.Separator) != 2 {
+		return fmt.Errorf("%s is no registry path, as ./registry/corp or system/registry/mirror", s)
+	}
+	_, err := registryPath(s, "ns")
+	return err
+}
+
+// registryIdentity is the identity of the credentials the pulls of the
+// resource log in with, as resource.Pull.Creds says it: the path of the
+// registry object, or of the sec of registry_creds, and empty for the
+// credentials of the node. A value naming nothing is its own identity, as
+// written: the pull fails on it anyway.
+func registryIdentity(registry, registryCreds string, p naming.Path) string {
+	if registry != "" {
+		if rp, err := registryPath(registry, p.Namespace); err == nil {
+			return rp.String()
+		}
+		return registry
+	}
+	if registryCreds != "" {
+		// The secret is one of the namespace of the object: the same
+		// name in another namespace is another secret.
+		return naming.Path{Namespace: p.Namespace, Kind: naming.KindSec, Name: registryCreds}.String()
+	}
+	return ""
 }
 
 // writeRegistryAuth writes auth in a directory of its own, for the engine
