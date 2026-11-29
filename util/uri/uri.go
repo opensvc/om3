@@ -233,6 +233,18 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
+// TrustedHttpClient returns a client for a url root configured, as the api
+// of an array of the cluster configuration: it is held to no SSRF policy,
+// the node reaching what root asked it to, and follows the redirects
+// checkRedirect lets through only. A url a namespace administrator chose is
+// the SafeHttpClient's to fetch.
+func TrustedHttpClient() *http.Client {
+	return &http.Client{
+		Transport:     http.DefaultTransport.(*http.Transport).Clone(),
+		CheckRedirect: checkRedirect,
+	}
+}
+
 // PolicyRules returns the values of node.source_rules and
 // node.endpoint_rules, the rules the cluster and the node write before the
 // default ones, which the object layer reads: a util knows nothing of the

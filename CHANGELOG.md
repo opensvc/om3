@@ -554,7 +554,10 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     to it: a release download is so trusted by its url,
     `https://github.com/<owner>/<repo>/releases/*`, wherever its storage
     redirects to. A source rule qualified `noredirect`, `allow url
-    https://mirror.example.com/* noredirect`, follows no redirect. The url a command is given, `om|ox <path> create --config
+    https://mirror.example.com/* noredirect`, follows no redirect. The api
+    of an array of the cluster configuration is root's to name, and is held
+    to no rule: its client follows a redirect of a download only, as every
+    client. The url a command is given, `om|ox <path> create --config
     <url>` and `om|ox <path> key add|change --from <url>`, is fetched by the
     command itself, with no SSRF policy: whoever runs it could fetch it with
     curl and pass it on the standard input.
