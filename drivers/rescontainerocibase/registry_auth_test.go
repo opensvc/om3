@@ -137,7 +137,7 @@ func TestRegistryAuthOfARegistryObject(t *testing.T) {
 	var checked []string
 	saved := checkRegistryEndpoint
 	t.Cleanup(func() { checkRegistryEndpoint = saved })
-	checkRegistryEndpoint = func(server string) error {
+	checkRegistryEndpoint = func(server string, _ naming.Path, _ []string) error {
 		checked = append(checked, server)
 		return nil
 	}
@@ -166,7 +166,7 @@ func TestRegistryAuthOfARegistryObject(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Empty(t, checked, "a registry of the system namespace is root's")
 
-	checkRegistryEndpoint = func(string) error { return errors.New("address 10.0.0.1 refused") }
+	checkRegistryEndpoint = func(string, naming.Path, []string) error { return errors.New("address 10.0.0.1 refused") }
 	_, err = (&BT{Path: web, Registry: "./registry/corp"}).registryAuth()
 	assert.ErrorContains(t, err, "refused")
 }

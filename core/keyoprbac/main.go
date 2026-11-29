@@ -882,6 +882,9 @@ var rules = map[string]Group{
 				// so which ones are the namespace's is not its to say.
 				"rootless_users":  squatterRule,
 				"rootless_groups": squatterRule,
+				// The endpoints the stores and the registries of a
+				// namespace may reach are the cluster's to say.
+				"endpoint_rules": squatterRule,
 			},
 
 			// The size a volume is asked to hold is what the pool claim of

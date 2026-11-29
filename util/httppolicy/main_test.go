@@ -2,6 +2,8 @@ package httppolicy
 
 import (
 	"net"
+	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,7 +14,11 @@ import (
 // rules returns the rules of a list, one per line.
 func rules(t *testing.T, kind listKind, lines ...string) Rules {
 	t.Helper()
-	l, err := parse("test", kind, strings.Join(lines, "\n"))
+	keyword := EndpointsKeyword
+	if kind == listSources {
+		keyword = SourcesKeyword
+	}
+	l, err := parse(keyword, kind, strings.Join(lines, "\n"))
 	require.NoError(t, err)
 	return l
 }
@@ -353,4 +359,67 @@ func TestDefaultEndpointsRefuseTheInternalRanges(t *testing.T) {
 		_, err := v.CheckAddresses(UseFetch, []net.IP{net.ParseIP(addr)})
 		assert.Error(t, err, addr)
 	}
+}
+
+// fakeOwners knows the nodes and the objects of each namespace by address.
+type fakeOwners struct {
+	nodes   []string
+	objects map[string][]string
+}
+
+func (t fakeOwners) IsNode(addr netip.Addr) bool {
+	return slices.Contains(t.nodes, addr.String())
+}
+
+func (t fakeOwners) IsObjectOf(addr netip.Addr, namespace string) bool {
+	for ns, l := range t.objects {
+		if (namespace == "" || ns == namespace) && slices.Contains(l, addr.String()) {
+			return true
+		}
+	}
+	return false
+}
+
+// An endpoint a namespace chose may be any address the cluster does not
+// know of, a server of another cluster in a private range included, one of
+// the objects of its namespace or of a namespace its share names, but no
+// node, no object of another namespace, no loopback nor link-local address.
+// The rules of the namespace are read first, then the ones of the node.
+func TestNamespaceEndpoints(t *testing.T) {
+	owners := fakeOwners{
+		nodes:   []string{"10.0.0.1", "fd00::1"},
+		objects: map[string][]string{"ns1": {"10.1.0.5"}, "ns2": {"10.1.0.6"}, "ns3": {"10.1.0.7"}},
+	}
+	v := New(nil, rules(t, listEndpoints, "deny address 192.168.50.0/24"))
+	req := Requester{Namespace: "ns1", Share: []string{"ns2", "*"}, Owners: owners}
+	check := func(addr string, req Requester) error {
+		_, err := v.CheckNamespaceEndpoint(UseSFTP, []net.IP{net.ParseIP(addr)}, req)
+		return err
+	}
+	assert.NoError(t, check("10.200.0.9", req), "a private address the cluster does not know of")
+	assert.NoError(t, check("8.8.8.8", req))
+	assert.NoError(t, check("10.1.0.5", req), "an object of the namespace")
+	assert.NoError(t, check("10.1.0.6", req), "an object of a namespace the share names")
+	assert.ErrorContains(t, check("10.1.0.7", req), `"deny objects"`, "an object of another namespace, * not counted")
+	assert.ErrorContains(t, check("10.0.0.1", req), `"deny cluster"`)
+	assert.ErrorContains(t, check("fd00::1", req), `"deny cluster"`)
+	assert.ErrorContains(t, check("127.0.0.1", req), "127.0.0.0/8")
+	assert.ErrorContains(t, check("169.254.169.254", req), "169.254.0.0/16")
+	assert.ErrorContains(t, check("192.168.50.3", req), "node.endpoint_rules line 1", "a rule of the node")
+
+	confined := req
+	confined.Rules = rules(t, listEndpoints, "allow address 192.168.50.0/24", "deny any")
+	assert.NoError(t, check("192.168.50.3", confined), "the rules of the namespace are read first")
+	assert.Error(t, check("8.8.8.8", confined))
+
+	_, err := v.CheckNamespaceEndpoint(UseSFTP, []net.IP{net.ParseIP("10.200.0.9")}, Requester{Namespace: "ns1"})
+	assert.ErrorContains(t, err, "not known here", "the live nouns refuse what they can not resolve")
+
+	l, err := ParseEndpoints("k", "deny cluster allow namespace . allow namespace ns2 allow share deny objects")
+	require.NoError(t, err)
+	assert.Len(t, l, 5)
+	_, err = ParseEndpoints("k", "allow namespace")
+	assert.ErrorContains(t, err, "expected a namespace")
+	_, err = ParseSources("k", "deny cluster")
+	assert.ErrorContains(t, err, "a source rule names url")
 }

@@ -579,6 +579,20 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     command itself, with no SSRF policy: whoever runs it could fetch it with
     curl and pass it on the standard input.
 
+    The endpoints a namespace chooses, the server of a registry and the url of
+    a store of a namespace, are held to rules ending in another list, which
+    refuses the loopback, unspecified, link-local and multicast addresses, the
+    cluster nodes and the objects of the other namespaces, and allows the
+    objects of the namespace, of the namespaces its `share` names, and any
+    address the cluster does not know of, a server of another site or cluster
+    in a private range included. The endpoint rules name these addresses with
+    the live nouns `cluster`, `namespace <namespace>|.`, `share` and
+    `objects`, resolved at each check from the addresses the daemon knows, so
+    an object moving is followed. Root confines a namespace with the
+    `endpoint_rules` of its configuration, read before `node.endpoint_rules`:
+    `allow address 10.20.0.0/24 for sftp deny any`. The registries and the
+    stores of the system namespace, root's, are held to no rule.
+
     `om node config migrate` and `om cluster config migrate` write
     `node.allowed_urls` as source rules and `node.allowed_cidrs` as endpoint
     rules for fetch. The `OSVC_SSRF_ALLOWED_URL`, `OSVC_SSRF_BLOCKED_URL`,

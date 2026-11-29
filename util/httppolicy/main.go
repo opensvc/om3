@@ -62,6 +62,31 @@ func (t *T) CheckRedirect(rawURL string) (ip net.IP, port string, err error) {
 	return
 }
 
+// Owners tells the addresses the cluster knows of, which the live nouns of
+// the endpoint rules name. It is the object layer's to answer, from the
+// view of the daemon: a util knows nothing of a cluster.
+type Owners interface {
+	// IsNode says whether the address is one of a cluster node.
+	IsNode(addr netip.Addr) bool
+
+	// IsObjectOf says whether the address is one an object of the
+	// namespace publishes, one of any object when namespace is empty.
+	IsObjectOf(addr netip.Addr, namespace string) bool
+}
+
+// Requester is what an endpoint a namespace chose is checked for: the
+// namespace of the object naming it, a store or a registry, the namespaces
+// its share names, and the owners of the addresses of the cluster.
+type Requester struct {
+	Namespace string
+	Share     []string
+	Owners    Owners
+
+	// Rules are the endpoint rules of the namespace, which its
+	// configuration says, read before the ones of the node.
+	Rules Rules
+}
+
 // CheckAddresses validates the addresses of a connection made for use, and
 // returns the one to connect to. Every address has to be allowed: a host
 // resolving to an address refused is refused, whatever else it resolves to.
@@ -69,6 +94,25 @@ func (t *T) CheckAddresses(use string, ips []net.IP) (net.IP, error) {
 	if t == nil {
 		return nil, fmt.Errorf("unexpected validator")
 	}
+	return checkAddresses(use, ips, t.endpoints, nil)
+}
+
+// CheckNamespaceEndpoint validates the addresses of an endpoint a namespace
+// chose, as the server of a registry or the url of a store of a namespace,
+// connected to for use: by the rules of the namespace, then the endpoint
+// rules written for the node, then DefaultNamespaceEndpoints, which refuse
+// the nodes and the objects of the other namespaces, and allow what the
+// cluster does not know of.
+func (t *T) CheckNamespaceEndpoint(use string, ips []net.IP, req Requester) (net.IP, error) {
+	if t == nil {
+		return nil, fmt.Errorf("unexpected validator")
+	}
+	written := t.endpoints[:len(t.endpoints)-len(DefaultEndpoints)]
+	rules := append(append(slices.Clone(req.Rules), written...), DefaultNamespaceEndpoints...)
+	return checkAddresses(use, ips, rules, &req)
+}
+
+func checkAddresses(use string, ips []net.IP, rules Rules, req *Requester) (net.IP, error) {
 	if len(ips) == 0 {
 		return nil, fmt.Errorf("empty ip list provided")
 	}
@@ -77,8 +121,15 @@ func (t *T) CheckAddresses(use string, ips []net.IP) (net.IP, error) {
 		if !ok {
 			return nil, fmt.Errorf("invalid address %s", ip)
 		}
-		for _, rule := range t.endpoints {
-			if !rule.isFor(use) || !rule.matchesAddress(addr) {
+		for _, rule := range rules {
+			if !rule.isFor(use) {
+				continue
+			}
+			match, err := rule.matchesAddress(addr, req)
+			if err != nil {
+				return nil, fmt.Errorf("address %s: %w", ip, err)
+			}
+			if !match {
 				continue
 			}
 			if !rule.Allow {

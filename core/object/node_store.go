@@ -3,7 +3,6 @@ package object
 import (
 	"errors"
 	"fmt"
-	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -19,7 +18,6 @@ import (
 	"github.com/opensvc/om3/v3/util/httppolicy"
 	"github.com/opensvc/om3/v3/util/key"
 	"github.com/opensvc/om3/v3/util/sshnode"
-	"github.com/opensvc/om3/v3/util/uri"
 )
 
 // The keywords of a store section are the ones of the cluster configuration,
@@ -161,17 +159,16 @@ func (t *Node) objectStore(ref string, reader naming.Path) (backup.Driver, error
 	if l, ok := drv.(backup.Localer); ok && l.IsLocal() {
 		return nil, fmt.Errorf("store %q: a store of a namespace is reached over the network, as an sftp server: the daemon would read and write a directory of the node as root", ref)
 	}
-	if err := checkStoreEndpoint(config.GetString(key.New(backup.ObjectSection, "url"))); err != nil {
+	if err := checkStoreEndpoint(config.GetString(key.New(backup.ObjectSection, "url")), p, obj.Shares()); err != nil {
 		return nil, fmt.Errorf("store %q: %w", ref, err)
 	}
 	return drv, nil
 }
 
-// checkStoreEndpoint holds the host of the url of a store to the
-// node.endpoint_rules for its scheme, sftp or s3. The tools reaching the
-// store resolve the name again: the check is the one of the name as it
-// resolves now. It is replaced by the tests.
-var checkStoreEndpoint = func(s string) error {
+// checkStoreEndpoint holds the host of the url of a store of a namespace
+// to the rules of the endpoints a namespace chooses, for its scheme, sftp or
+// s3: see CheckNamespaceEndpoint. It is replaced by the tests.
+var checkStoreEndpoint = func(s string, owner naming.Path, share []string) error {
 	u, err := url.Parse(s)
 	if err != nil {
 		return fmt.Errorf("url %q: %w", s, err)
@@ -185,16 +182,10 @@ var checkStoreEndpoint = func(s string) error {
 	default:
 		return fmt.Errorf("url %q: a store of a namespace is reached at a sftp:// or s3:// url", s)
 	}
-	ips, err := net.LookupIP(u.Hostname())
-	if err != nil {
+	if err := CheckNamespaceEndpoint(use, u.Hostname(), owner, share); err != nil {
 		return fmt.Errorf("url %q: %w", s, err)
 	}
-	policy, err := uri.Policy()
-	if err != nil {
-		return err
-	}
-	_, err = policy.CheckAddresses(use, ips)
-	return err
+	return nil
 }
 
 // nodesStore spreads the store drv, a directory of each node, over the

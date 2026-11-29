@@ -32,6 +32,15 @@ type (
 		// address 10.0.5.0/24".
 		Prefix netip.Prefix
 
+		// Live is the noun of an endpoint rule naming addresses the
+		// cluster knows of, resolved at each check: LiveCluster,
+		// LiveNamespace, LiveShare or LiveObjects. See Owners.
+		Live string
+
+		// Namespace is the namespace of a LiveNamespace rule, "." for
+		// the one of the object the endpoint is checked for.
+		Namespace string
+
 		// For is the uses an endpoint rule is for, all of them when
 		// empty: "allow address 10.20.0.0/24 for iscsi nvmet".
 		For []string
@@ -42,6 +51,9 @@ type (
 		// Line is the line of the keyword value the rule is written on,
 		// 0 for a rule ending every list, which no keyword writes.
 		Line int
+
+		// Keyword is the keyword the rule is written in.
+		Keyword string
 	}
 
 	// Rules is an ordered list of rules.
@@ -66,6 +78,24 @@ const (
 
 	qualifierFor        = "for"
 	qualifierNoRedirect = "noredirect"
+)
+
+// The nouns of the endpoint rules naming addresses the cluster knows of.
+const (
+	// LiveCluster is the addresses of the cluster nodes.
+	LiveCluster = "cluster"
+
+	// LiveNamespace is the addresses of the objects of a namespace,
+	// "namespace ." the one of the object the endpoint is checked for.
+	LiveNamespace = "namespace"
+
+	// LiveShare is the addresses of the objects of the namespaces the
+	// share of the object the endpoint is checked for names, * left out:
+	// the consent already given between those namespaces.
+	LiveShare = "share"
+
+	// LiveObjects is the addresses of every object of the cluster.
+	LiveObjects = "objects"
 )
 
 // The uses an endpoint rule is for, what a connection of the node is made
@@ -130,6 +160,7 @@ func parse(keyword string, kind listKind, value string) (Rules, error) {
 				return nil, fmt.Errorf("%s line %d: %w", keyword, n, err)
 			}
 			rule.Line = n
+			rule.Keyword = keyword
 			rule.Text = strings.Join(words[:len(words)-len(rest)], " ")
 			rules = append(rules, rule)
 			words = rest
@@ -187,10 +218,18 @@ func parseRule(kind listKind, words []string) (Rule, []string, error) {
 			return refuse("%s is no address and no range, as 10.0.5.1, 10.0.5.0/24 or fd00::/8", s)
 		}
 		rule.Prefix = prefix
+	case kind == listEndpoints && (noun == LiveCluster || noun == LiveShare || noun == LiveObjects):
+		rule.Live = noun
+	case kind == listEndpoints && noun == LiveNamespace:
+		s, err := arg("a namespace, as namespace ns1, or namespace . for the one of the object")
+		if err != nil {
+			return Rule{}, nil, err
+		}
+		rule.Live, rule.Namespace = noun, s
 	case kind == listSources:
 		return refuse("a source rule names url <pattern> or any")
 	default:
-		return refuse("an endpoint rule names address <address or range> or any")
+		return refuse("an endpoint rule names address <address or range>, cluster, namespace <namespace>, share, objects or any")
 	}
 	if kind == listSources && len(rest) > 0 && rest[0] == qualifierNoRedirect {
 		if !rule.Allow {
@@ -241,18 +280,47 @@ func (t Rule) isFor(use string) bool {
 }
 
 // matchesAddress says whether the endpoint rule matches the address, an
-// ipv4 address mapped in ipv6 read as the ipv4 address it maps.
-func (t Rule) matchesAddress(addr netip.Addr) bool {
-	if t.Any {
-		return true
+// ipv4 address mapped in ipv6 read as the ipv4 address it maps, the live
+// nouns resolved for the requester. A live noun with no owners to resolve it
+// is an error: the rule is not judged unknown.
+func (t Rule) matchesAddress(addr netip.Addr, req *Requester) (bool, error) {
+	addr = addr.Unmap()
+	switch {
+	case t.Any:
+		return true, nil
+	case t.Live == "":
+		return t.Prefix.Contains(addr), nil
+	case req == nil || req.Owners == nil:
+		return false, fmt.Errorf("%q names addresses of the cluster, which are not known here", t.Text)
 	}
-	return t.Prefix.Contains(addr.Unmap())
+	switch t.Live {
+	case LiveCluster:
+		return req.Owners.IsNode(addr), nil
+	case LiveObjects:
+		return req.Owners.IsObjectOf(addr, ""), nil
+	case LiveShare:
+		for _, ns := range req.Share {
+			if ns != "*" && ns != req.Namespace && req.Owners.IsObjectOf(addr, ns) {
+				return true, nil
+			}
+		}
+		return false, nil
+	default:
+		ns := t.Namespace
+		if ns == "." {
+			ns = req.Namespace
+		}
+		return ns != "" && req.Owners.IsObjectOf(addr, ns), nil
+	}
 }
 
 // describe is the rule as an error names it.
 func (t Rule) describe(keyword string) string {
 	if t.Line == 0 {
 		return fmt.Sprintf("%q, a rule ending every %s list", t.Text, keyword)
+	}
+	if t.Keyword != "" {
+		keyword = t.Keyword
 	}
 	return fmt.Sprintf("%q, %s line %d", t.Text, keyword, t.Line)
 }
@@ -276,6 +344,29 @@ var DefaultSources = mustParse(listSources, `
 allow url https://raw.githubusercontent.com/opensvc/*
 allow url https://github.com/opensvc/*/releases/*
 deny any
+`)
+
+// DefaultNamespaceEndpoints is the endpoint rules ending the list of an
+// endpoint a namespace chose, a store or a registry of a namespace: the
+// loopback, unspecified, link-local and multicast addresses, the cluster
+// nodes and the objects of the other namespaces are refused, the objects of
+// the namespace and of the namespaces its share names allowed, and any
+// address the cluster does not know of allowed, a server of another site or
+// cluster included.
+var DefaultNamespaceEndpoints = mustParse(listEndpoints, `
+deny address 127.0.0.0/8
+deny address 0.0.0.0/8
+deny address 169.254.0.0/16
+deny address 224.0.0.0/4
+deny address ::1/128
+deny address ::/128
+deny address fe80::/10
+deny address ff00::/8
+deny cluster
+allow namespace .
+allow share
+deny objects
+allow any
 `)
 
 // DefaultEndpoints is the endpoint rules ending every list: the loopback,

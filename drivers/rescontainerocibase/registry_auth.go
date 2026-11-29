@@ -13,7 +13,6 @@ import (
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/util/httppolicy"
-	"github.com/opensvc/om3/v3/util/uri"
 )
 
 // registryAuthKey is the key of the sec registry_creds names: a docker
@@ -78,32 +77,23 @@ func (t *BT) registryObjectAuth() ([]byte, error) {
 		return nil, fmt.Errorf("registry %s does not share with the %s namespace", p, t.Path.Namespace)
 	}
 	if p.Namespace != naming.NsSys {
-		if err := checkRegistryEndpoint(reg.Server()); err != nil {
+		if err := checkRegistryEndpoint(reg.Server(), p, reg.Shares()); err != nil {
 			return nil, fmt.Errorf("registry %s: %w", p, err)
 		}
 	}
 	return reg.AuthConfig()
 }
 
-// checkRegistryEndpoint holds the addresses the server of a registry
-// resolves to to the node.endpoint_rules for registry. The engine resolves
-// the name again when it pulls: the check is the one of the name as it
-// resolves now.
-var checkRegistryEndpoint = func(server string) error {
+// checkRegistryEndpoint holds the server of a registry of a namespace to
+// the rules of the endpoints a namespace chooses, for registry: see
+// object.CheckNamespaceEndpoint. The engine resolves the name again when it
+// pulls: the check is the one of the name as it resolves now.
+var checkRegistryEndpoint = func(server string, owner naming.Path, share []string) error {
 	host := server
 	if h, _, err := net.SplitHostPort(server); err == nil {
 		host = h
 	}
-	ips, err := net.LookupIP(host)
-	if err != nil {
-		return err
-	}
-	policy, err := uri.Policy()
-	if err != nil {
-		return err
-	}
-	_, err = policy.CheckAddresses(httppolicy.UseRegistry, ips)
-	return err
+	return object.CheckNamespaceEndpoint(httppolicy.UseRegistry, host, owner, share)
 }
 
 // registryPath returns the path of the registry object a registry keyword

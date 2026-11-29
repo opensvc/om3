@@ -5,8 +5,11 @@ networks, the metadata service of a cloud, the other nodes: these rules say
 which ones a configuration can have it connect to.
 
 One rule per line, `allow` or `deny`, followed by `address <address or
-range>` or `any`, and optionally `for <use>...`, the uses the rule is for,
-all of them when it names none. The uses are `fetch`, a download of a url,
+range>`, `cluster`, `namespace <namespace>|.`, `share`, `objects` or `any`,
+and optionally `for <use>...`, the uses the rule is for, all of them when it
+names none. The live nouns name the addresses the daemon knows at each
+check: the nodes, the objects of a namespace, of the namespaces the share of
+the store or registry checked names, and of every namespace. The uses are `fetch`, a download of a url,
 and `sftp`, `s3`, `iscsi`, `nvmet`, `ceph` and `registry`, which the
 endpoints of the stores, arrays and registries a namespace administrator
 declares are to be held to.
@@ -30,6 +33,18 @@ any other address:
     deny address fe80::/10
     deny address fc00::/7
     deny address ff00::/8
+    allow any
+
+The endpoints a namespace chooses, the servers of its registries and the
+urls of its stores, are read with the `endpoint_rules` of its namespace
+configuration first, and end with other rules, which refuse the nodes and
+the objects of the other namespaces, and allow what the cluster does not
+know of, private ranges included:
+
+    deny cluster
+    allow namespace .
+    allow share
+    deny objects
     allow any
 
 A range opened can be given a hole, the rule refusing it written first:

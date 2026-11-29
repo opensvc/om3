@@ -666,6 +666,17 @@ var keywordStore = keywords.Store{
 		Text:      keywords.NewText(fs, "text/kw/core/share"),
 	},
 
+	// Namespaces
+	{
+		Example:  "allow address 10.20.0.0/24 for sftp deny any",
+		Kind:     naming.NewKinds(naming.KindNscfg),
+		Option:   "endpoint_rules",
+		Group:    objectGroupSharing.ID,
+		Section:  "DEFAULT",
+		Text:     keywords.NewText(fs, "text/kw/core/nscfg.endpoint_rules"),
+		Validate: validEndpointRules,
+	},
+
 	// Stores
 	{
 		Converter: converters.List,
