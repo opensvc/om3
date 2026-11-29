@@ -1,6 +1,7 @@
 package output
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -167,4 +168,24 @@ func TestTabRendersEmbeddedPointerFields(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "svc2\nsvc1\n", s)
 	})
+}
+
+// A column naming the size format prints a number of bytes in the compact
+// binary units, and a value that is no number as it is.
+func TestRenderTabSizeFormat(t *testing.T) {
+	data := []map[string]any{
+		{"name": "a", "size": int64(4294967296)},
+		{"name": "b", "size": "n/a"},
+		{"name": "c"},
+	}
+	s, err := Renderer{Output: "tab=NAME:name,SIZE:size|size", Data: data}.Sprint()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Log("\n" + s)
+	for _, want := range []string{"a     4gi", "b     n/a", "c     -"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("want %q in\n%s", want, s)
+		}
+	}
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/opensvc/om3/v3/util/flatten"
 	"github.com/opensvc/om3/v3/util/render"
 	"github.com/opensvc/om3/v3/util/render/palette"
+	"github.com/opensvc/om3/v3/util/sizeconv"
 )
 
 type (
@@ -345,6 +346,7 @@ func (t Renderer) renderTab(options string) (string, error) {
 	)
 	jsonPaths := make([]*jsonpath.JSONPath, 0)
 	headers := make([]string, 0)
+	formats := make([]string, 0)
 	for _, option := range strings.Split(options, ",") {
 		l := strings.Split(option, ":")
 		var header, jp string
@@ -357,6 +359,10 @@ func (t Renderer) renderTab(options string) (string, error) {
 		default:
 			continue
 		}
+		format := ""
+		if base, f, ok := strings.Cut(jp, "|"); ok && cellFormats[f] {
+			jp, format = base, f
+		}
 		if rjp, err := RelaxedJSONPathExpression(jp); err != nil {
 			return "", err
 		} else {
@@ -368,6 +374,7 @@ func (t Renderer) renderTab(options string) (string, error) {
 		}
 		headers = append(headers, header)
 		jsonPaths = append(jsonPaths, jsonPath)
+		formats = append(formats, format)
 		if header != "" {
 			hasHeader = true
 		}
@@ -444,6 +451,10 @@ func (t Renderer) renderTab(options string) (string, error) {
 					if !ok {
 						// An optional field the sender left out has
 						// nothing to print, as an absent key had.
+						continue
+					}
+					if s, ok := formatCell(formats[i], v); ok {
+						valueStrings = append(valueStrings, s)
 						continue
 					}
 					switch i := v.Interface().(type) {
@@ -526,4 +537,29 @@ func emptyNotNull(data any) any {
 		}
 	}
 	return data
+}
+
+// cellFormats are the formats a column of a tab render may name after its
+// path, as SIZE:data.size|size.
+var cellFormats = map[string]bool{
+	"size": true,
+}
+
+// formatCell returns the value of a cell in the format its column names,
+// and false for a column naming none, or a value the format does not take,
+// which is then printed as it is: "size" prints a number of bytes in the
+// compact binary units, 4gi for 4294967296.
+func formatCell(format string, v reflect.Value) (string, bool) {
+	if format != "size" {
+		return "", false
+	}
+	switch v.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return sizeconv.BSizeCompact(float64(v.Int())), true
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return sizeconv.BSizeCompact(float64(v.Uint())), true
+	case reflect.Float32, reflect.Float64:
+		return sizeconv.BSizeCompact(v.Float()), true
+	}
+	return "", false
 }
