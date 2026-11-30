@@ -56,6 +56,10 @@ func (a *DaemonAPI) writeObjectConfigFile(ctx echo.Context, check *configCheck, 
 		return JSONProblemf(ctx, http.StatusBadRequest, "Invalid parameters", "%s", err)
 	}
 	defer cancel()
+	// The certificate of the nodes names them, written whole as by a set.
+	if !check.certNames(body) {
+		return check.answer()
+	}
 	// A dry run writes nothing, not even the lock of the object, which a
 	// validation takes, nor its files.
 	vctx := ctx.Request().Context()

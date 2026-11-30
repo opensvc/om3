@@ -2,6 +2,7 @@ package commoncmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -56,6 +57,12 @@ func (t *CmdObjectConfigMigrate) Run(kind string) error {
 				return err
 			}
 			if err := t.migrateStores(c, b); err != nil {
+				return err
+			}
+			if b, err = configFile(c, p); err != nil {
+				return err
+			}
+			if err := t.migrateListenerCertV2(c, p, b); err != nil {
 				return err
 			}
 		}
@@ -129,6 +136,10 @@ func (t *CmdObjectConfigMigrate) migrate(c *client.T, p naming.Path, prefixed bo
 	return nil
 }
 
+// errConfigNotFound is the error of configFile for an object the node has
+// no configuration of.
+var errConfigNotFound = errors.New("no such object")
+
 // configFile is the configuration of an object, as the node holding it has
 // it.
 func configFile(c *client.T, p naming.Path) ([]byte, error) {
@@ -137,10 +148,14 @@ func configFile(c *client.T, p naming.Path) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", p, err)
 	}
-	if resp.StatusCode() != 200 {
+	switch resp.StatusCode() {
+	case 200:
+		return resp.Body, nil
+	case 404:
+		return nil, fmt.Errorf("%s: read the configuration: %w: %s", p, errConfigNotFound, strings.TrimSpace(string(resp.Body)))
+	default:
 		return nil, fmt.Errorf("%s: read the configuration: %s: %s", p, resp.Status(), strings.TrimSpace(string(resp.Body)))
 	}
-	return resp.Body, nil
 }
 
 // showMigration prints what a migration changes, and what it refuses, and

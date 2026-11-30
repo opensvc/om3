@@ -1,1 +1,6 @@
 Certificate Signing Request Alternative Domain Names.
+
+In system/sec/cert, they hold the names of the cluster nodes, which the peers
+verify: `{clusternodes}`, the default, or the name of every node. A write
+naming neither is refused. The other names of the cluster, as the one of its
+virtual address, are the ones of a sec of `listener.tls_secs`.

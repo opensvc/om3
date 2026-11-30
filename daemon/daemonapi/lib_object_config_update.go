@@ -88,7 +88,7 @@ func planConfigUpdate(check *configCheck, log *plog.Logger, deletes []string, un
 		log.Tracef("configuration dump for object %s: %s", p, err)
 		return nil, fmt.Errorf("configuration dump for object %s: %w", p, err)
 	}
-	if !check.rbac(b) || !check.stopToChange(b, force) {
+	if !check.rbac(b) || !check.stopToChange(b, force) || !check.certNames(b) {
 		return nil, nil
 	}
 	if ok, err := check.holds(b, configScope(p, oc), force); err != nil || !ok {

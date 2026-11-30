@@ -124,7 +124,7 @@ func (t *Manager) certIssue(now time.Time) string {
 		return fmt.Sprintf("%s certificate_chain: %s", naming.SecCert, err)
 	}
 	if err := cert.VerifyHostname(t.localhost); err != nil {
-		return fmt.Sprintf("%s does not name %s, so the peers refuse its certificate: it names %s, set alt_names to hold {clusternodes}, or install one naming %s",
+		return fmt.Sprintf("%s does not name %s, so the peers refuse its certificate: it names %s, set alt_names to hold {clusternodes}, the other names in a sec of listener.tls_secs, or install one naming %s",
 			naming.SecCert, t.localhost, certNames(cert), t.localhost)
 	}
 	return expiryIssue(naming.SecCert, cert, now, certExpiryWarning,

@@ -623,6 +623,26 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     former ca stays trusted, through the cluster `ca` keyword, until the
     certificates it signed are renewed.
 
+    `system/sec/cert` names the cluster nodes, which the peers verify: a
+    write setting its `alt_names` to a value naming neither `{clusternodes}`
+    nor every node is refused, and the other names of the cluster, as the
+    one of its virtual address, are the ones of a sec of
+    `listener.tls_secs`, presented to the clients asking them. The speaker
+    renews the certificates those secs generate, self-signed or signed by a
+    ca of their own namespace, as it does `system/sec/cert`; the ones a ca
+    of another namespace signs, and the acme ones, stay renewed by
+    `om <sec> certificate renew`, which asks for an admin of the namespace
+    of the ca.
+
+    The listener certificate of a v2 cluster, `system/sec/cert-<cluster>`,
+    is kept as it is: its `alt_names` are the names its clients asked, not
+    the nodes. A node of v3 makes `system/sec/cert` for the nodes, and
+    `om cluster config migrate` lists the v2 sec in `listener.tls_secs`, its
+    `ca` set to `system/sec/ca`, so its names get their certificate again,
+    the speaker issuing it for them. Earlier v3 releases renamed it
+    `system/sec/cert`, whose renewed certificate then named the virtual
+    address alone, and the nodes refused each other.
+
 * **User socket**:
 
     The local accounts of the members of the `listener.ux_owner_group`

@@ -9,9 +9,11 @@ import (
 
 	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/keyop"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/daemon/daemonauth"
+	"github.com/opensvc/om3/v3/daemon/listener/tlssecs"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/util/hostname"
 	"github.com/opensvc/om3/v3/util/key"
@@ -19,7 +21,8 @@ import (
 )
 
 // certRenewInterval is the interval the speaker checks the expiry of the
-// certificates of system/sec/ca and system/sec/cert at, besides the events.
+// certificates of system/sec/ca, system/sec/cert and the secs of
+// listener.tls_secs at, besides the events.
 const certRenewInterval = 24 * time.Hour
 
 // startCertWatch keeps the certificates of system/sec/ca and system/sec/cert
@@ -36,6 +39,13 @@ const certRenewInterval = 24 * time.Hour
 // are verified by the renewed one. A single node renews, as the
 // certificates are the ones of all the nodes, and the others receive them
 // as any configuration.
+//
+// The speaker renews the same way the certificates the secs of
+// listener.tls_secs generate, self-signed or signed by a ca of their own
+// namespace, when one changes, when the list changes, and daily: the
+// listener presents them to the clients asking one of their names. The ones
+// a ca of another namespace signs, which only an admin of that namespace
+// issues, and the acme ones, are renewed by om <sec> certificate renew.
 //
 // Every node installs the certificate files again when system/sec/cert
 // changes, renewed here or anywhere else: the inet listener presents them,
@@ -85,6 +95,7 @@ func (t *T) startCertWatch(ctx context.Context) {
 			return true
 		}
 		caSecPaths := clusterCASecPaths()
+		tlsSecs := clusterTLSSecs()
 		// The speaker may have been elected before the subscription.
 		isSpeaker := false
 		if isLeader() {
@@ -92,6 +103,7 @@ func (t *T) startCertWatch(ctx context.Context) {
 			if speaker() {
 				t.renewCA(ctx)
 				t.renewCert(ctx)
+				t.renewTLSSecs(ctx)
 			}
 		}
 		for {
@@ -102,6 +114,7 @@ func (t *T) startCertWatch(ctx context.Context) {
 				if speaker() {
 					t.renewCA(ctx)
 					t.renewCert(ctx)
+					t.renewTLSSecs(ctx)
 				}
 			case i := <-sub.C:
 				switch m := i.(type) {
@@ -122,14 +135,35 @@ func (t *T) startCertWatch(ctx context.Context) {
 						// certificate of the ca.
 						if speaker() {
 							t.renewCert(ctx)
+							t.renewTLSSecs(ctx)
 						}
 					case slices.Contains(caSecPaths, m.Path.String()):
 						t.reinstallCaFiles()
+						// A sec may be an authority and a
+						// certificate of listener.tls_secs both.
+						if slices.Contains(tlssecs.Paths(), m.Path) && speaker() {
+							t.renewTLSSec(ctx, m.Path)
+						}
+					case slices.Contains(tlssecs.Paths(), m.Path):
+						// alt_names may have changed, as for
+						// system/sec/cert.
+						if speaker() {
+							t.renewTLSSec(ctx, m.Path)
+						}
 					}
 				case *msgbus.ClusterConfigUpdated:
 					if l := m.Value.CASecPaths; !slices.Equal(l, caSecPaths) {
 						caSecPaths = slices.Clone(l)
 						t.reinstallCaFiles()
+					}
+					if l := m.Value.Listener.TLSSecs; !slices.Equal(l, tlsSecs) {
+						// A sec listed, as om cluster config
+						// migrate lists the listener certificate
+						// of v2, is renewed when due.
+						tlsSecs = slices.Clone(l)
+						if speaker() {
+							t.renewTLSSecs(ctx)
+						}
 					}
 					if len(m.NodesAdded) == 0 && len(m.NodesRemoved) == 0 {
 						continue
@@ -141,6 +175,7 @@ func (t *T) startCertWatch(ctx context.Context) {
 					if m.Value.IsLeader && !isSpeaker && speaker() {
 						t.renewCA(ctx)
 						t.renewCert(ctx)
+						t.renewTLSSecs(ctx)
 					}
 					isSpeaker = m.Value.IsLeader
 					if !isSpeaker {
@@ -151,6 +186,7 @@ func (t *T) startCertWatch(ctx context.Context) {
 						renewPending = false
 						t.renewCA(ctx)
 						t.renewCert(ctx)
+						t.renewTLSSecs(ctx)
 					}
 				}
 			}
@@ -220,6 +256,67 @@ func clusterCASecPaths() []string {
 		return slices.Clone(cfg.CASecPaths)
 	}
 	return nil
+}
+
+// clusterTLSSecs returns the listener.tls_secs, as the cluster config cache
+// says.
+func clusterTLSSecs() []string {
+	if cfg := cluster.ConfigData.Get(); cfg != nil {
+		return slices.Clone(cfg.Listener.TLSSecs)
+	}
+	return nil
+}
+
+// renewTLSSecs renews the certificates the secs of listener.tls_secs
+// generate, as renewCert does the one of system/sec/cert: see renewTLSSec.
+func (t *T) renewTLSSecs(ctx context.Context) {
+	for _, p := range tlssecs.Paths() {
+		t.renewTLSSec(ctx, p)
+	}
+}
+
+// renewTLSSec renews the certificate of the sec p of listener.tls_secs when
+// it expires or its names are not the ones its alt_names evaluates to, as
+// the listener certificate of a v2 cluster, issued naming none of them. A
+// certificate the sec did not issue, as one installed from elsewhere, is
+// kept. The acme ones are renewed by om <sec> certificate renew, through the
+// listener, which a node renewing them on its own would race.
+//
+// A certificate signed by a ca of another namespace is renewed by om <sec>
+// certificate renew too, which asks the requester to be admin of the
+// namespace of the ca, as an issue: the speaker, renewing with no
+// requester, would sign for the admin of the namespace of the sec, who
+// sets its ca and its alt_names, a certificate of a ca they may not use,
+// as the cluster ca naming a node.
+func (t *T) renewTLSSec(ctx context.Context, p naming.Path) {
+	if p == certPath || !p.Exists() {
+		return
+	}
+	sec, err := object.NewSec(p, object.WithVolatile(false))
+	if err != nil {
+		t.log.Warnf("cert watch: %s: %s", p, err)
+		return
+	}
+	if sec.Config().GetString(key.Parse("acme.directory")) != "" {
+		return
+	}
+	if s := sec.Config().GetString(key.Parse("ca")); s != "" {
+		if caPath, err := naming.ParsePath(s); err != nil || caPath.Namespace != p.Namespace {
+			t.log.Infof("cert watch: %s: signed by %s, of another namespace: renewed by om %s certificate renew", p, s, p)
+			return
+		}
+	}
+	result, err := sec.RenewCertificate(ctx, object.CertificateRenewOptions{})
+	switch {
+	case errors.Is(err, object.ErrCertificateNotIssued):
+		t.log.Infof("cert watch: %s: %s", p, err)
+	case err != nil:
+		t.log.Warnf("cert watch: %s: renew: %s", p, err)
+	case result.Renewed:
+		t.log.Infof("cert watch: %s: renewed for %v: %s", p, result.Domains, result.Reason)
+	default:
+		t.log.Debugf("cert watch: %s: not renewed: %s", p, result.Reason)
+	}
 }
 
 // reinstallCertFiles installs the certificate files of system/sec/cert again.
