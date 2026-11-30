@@ -15,6 +15,7 @@ import (
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/testhelper"
+	"github.com/opensvc/om3/v3/util/args"
 )
 
 const testRegistryAuth = `{"auths":{"registry.example.com":{"auth":"dXNlcjpwYXNz"}}}`
@@ -250,4 +251,46 @@ func TestCheckImageEndpoint(t *testing.T) {
 	sys := naming.Path{Namespace: "system", Kind: naming.KindSvc, Name: "web"}
 	assert.NoError(t, (&BT{Path: sys, Image: "127.0.0.1:5000/x"}).checkImageEndpoint())
 	assert.Empty(t, checked, "root's")
+}
+
+type runArgs struct {
+	ExecutorArgser
+	script  string
+	environ map[string]string
+}
+
+func (a runArgs) RunArgsBase(context.Context) (*args.T, error) {
+	return args.New("-c", a.script, "sh"), nil
+}
+
+func (a runArgs) RunCmdEnv() (map[string]string, error) { return a.environ, nil }
+
+func (a runArgs) RunArgsImage() (*args.T, error) { return args.New("img"), nil }
+
+func (a runArgs) RunArgsCommand() (*args.T, error) { return args.New(), nil }
+
+// The variables whose values are secrets are given to the engine in an env
+// file of the run alone, readable by its owner, and removed after it: the
+// engine command does not have them in its environment, where it, or the
+// loader, would read DOCKER_HOST or LD_PRELOAD. A value of a line break,
+// which an env file can not hold, is refused.
+func TestRunGivesTheSecretsInAnEnvFile(t *testing.T) {
+	setupRegistryEnv(t)
+	out := filepath.Join(t.TempDir(), "out")
+	script := `test "$1" = --env-file || exit 3
+{ echo "$2"; stat -c %a "$(dirname "$2")" "$2"; cat "$2"; echo "host=${DOCKER_HOST:-none}"; } >` + out
+	environ := map[string]string{"DOCKER_HOST": "tcp://10.0.0.1:2375", "PASSWORD": "s3cr3t=x"}
+	e := NewExecutor("/bin/sh", runArgs{script: script, environ: environ}, testLogger{})
+	require.NoError(t, e.Run(context.Background()))
+	b, err := os.ReadFile(out)
+	require.NoError(t, err)
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	require.Len(t, lines, 6)
+	assert.Equal(t, []string{"700", "600", "DOCKER_HOST=tcp://10.0.0.1:2375", "PASSWORD=s3cr3t=x", "host=none"}, lines[1:])
+	_, err = os.Stat(filepath.Dir(lines[0]))
+	assert.ErrorIs(t, err, os.ErrNotExist, "removed after the run")
+
+	e = NewExecutor("/bin/sh", runArgs{script: "exit 0", environ: map[string]string{"KEY": "line1\nline2"}}, testLogger{})
+	assert.ErrorContains(t, e.Run(context.Background()), "KEY holds a line break")
+	require.NoError(t, NewExecutor("/bin/sh", runArgs{script: `test "$1" = img`}, testLogger{}).Run(context.Background()), "no secret, no env file")
 }

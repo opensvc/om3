@@ -30,8 +30,10 @@ type (
 		// that user, and the var dir is one only root can enter.
 		WriteResolvConf func(rescontainer.ResolvConf) (string, error)
 
-		// runArgsEnvM is internal store for the environment variables that
-		// must be added to the exec.Cmd Env, during the Executor.Run() call.
+		// runArgsEnvM is the environment variables of the container whose
+		// values are secrets: they are given to the engine in an env file
+		// of the run alone, by Executor.Run, never in the environment of
+		// the engine command, whose names would be the engine's to read.
 		// It is returned by ExecutorArg.RunCmdEnv() calls.
 		// Its value is computed during ExecutorArg.RunArgs() from the BT.GenEnv()
 		// results.
@@ -247,6 +249,10 @@ func (ea *ExecutorArg) RunArgsBase(ctx context.Context) (*args.T, error) {
 	} else {
 		for _, v := range mounts {
 			runArgs.DropOptionAndExactValue("-e", v)
+			if _, ok := ea.runArgsEnvM[v]; ok {
+				// A secret: given in the env file of the run.
+				continue
+			}
 			a.Append("-e", v)
 		}
 	}

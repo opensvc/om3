@@ -211,7 +211,7 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     om ns1/registry/corp key add --name password --value "$PASSWORD"
     ```
 
-    A container or a task names it with `registry = ./registry/corp`, or `<namespace>/registry/<name>` for a registry of another namespace whose `share` names its namespace, or `*`. The cluster administrator offers registries to every namespace from the system namespace, `system/registry/mirror` with `share = *`: a registry of the system namespace, and its keys, are written by root alone. A write naming a registry of another namespace that does not share with the one of the object is refused, and the share is read again at each pull. The registry the image of a container or a task of a namespace names is held to the `node.endpoint_rules` for `registry` at each pull, whatever the credentials, and so is the server of a registry of a namespace: `image = 127.0.0.1:5000/app` is refused there by the rules ending the list of the endpoints of a namespace. An image naming no registry, as `nginx`, is resolved by the engine as root configured it, and is not held, nor the image of a resource of the system namespace, nor one of the server of a registry of the system namespace the resource names; a reference of a podman transport other than `docker://`, reading files of the node, is refused to the objects of a namespace. A registry on a node, or on loopback, is offered to namespaces by a registry of the system namespace, or opened with a rule. A share gives the right to pull with the registry, never to read its keys, which the administrators and secret readers of its namespace read, as the ones of a sec. The images a registry brings are granted to it, as the ones of `registry_creds` to their sec, and a registry used by an object leaving its unprovision to the sysadmin is kept from a purge, as a datastore is. `registry` and `registry_creds` are not set together, and `registry_creds` is deprecated, still read: `om <path> config migrate` reports each, with the registry object to create.
+    A container or a task names it with `registry = ./registry/corp`, or `<namespace>/registry/<name>` for a registry of another namespace whose `share` names its namespace, or `*`. The cluster administrator offers registries to every namespace from the system namespace, `system/registry/mirror` with `share = *`: a registry of the system namespace, and its keys, are written by root alone. A write naming a registry of another namespace that does not share with the one of the object is refused, and the share is read again at each pull. The registry the image of a container or a task of a namespace names is held to the `node.endpoint_rules` for `registry` at each pull, whatever the credentials, and so is the server of a registry of a namespace: `image = 127.0.0.1:5000/app` is refused there by the rules ending the list of the endpoints of a namespace. An image naming no registry, as `nginx`, is resolved by the engine with its configuration, root's, or the one of the rootless user of a podman resource, which only that account writes, and is not held, nor the image of a resource of the system namespace, nor one of the server of a registry of the system namespace the resource names; a reference of a podman transport other than `docker://`, reading files of the node, is refused to the objects of a namespace. A registry on a node, or on loopback, is offered to namespaces by a registry of the system namespace, or opened with a rule. A share gives the right to pull with the registry, never to read its keys, which the administrators and secret readers of its namespace read, as the ones of a sec. The images a registry brings are granted to it, as the ones of `registry_creds` to their sec, and a registry used by an object leaving its unprovision to the sysadmin is kept from a purge, as a datastore is. `registry` and `registry_creds` are not set together, and `registry_creds` is deprecated, still read: `om <path> config migrate` reports each, with the registry object to create.
 
 * **Store objects**: A new `store` object kind describes a backup store, with the keywords of a `store#<name>` section in its DEFAULT section, its keys encrypted as the ones of a sec:
 
@@ -1612,6 +1612,20 @@ writable.
 These changes apply to the `container.docker`, `container.podman` and
 `container.oci` drivers, and to the `task.docker` and `task.podman` drivers,
 which share the same executor.
+
+* **The secret environment variables of a container or a task are given in an env file:**
+    The variables an `environment` entry reads from a sec, and the
+    `secrets_environment` ones, were set in the environment of the docker
+    or podman command, which passed them on with `-e <name>`: a name chosen
+    by a namespace administrator, as `DOCKER_HOST`, `CONTAINERS_CONF` or
+    `LD_PRELOAD`, was read by the engine command, or the loader, as root.
+    They are now written in an env file of the run alone, readable by the
+    account the engine runs as, named with `--env-file` and removed after
+    the run, so they are in no command line and no environment of the
+    engine. An env file holds a value per line: a secret value holding a line
+    break, as a pem key, is refused, the error saying so. Install such a key
+    as a file of a volume, with the `install` keyword, and give the
+    container the path of the file.
 
 * **Changed behaviour, the resolver of a container:**
     om writes the `/etc/resolv.conf` of the container and bind mounts it, in

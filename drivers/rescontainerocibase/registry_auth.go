@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/distribution/reference"
@@ -102,8 +103,16 @@ var checkRegistryEndpoint = func(server string, owner naming.Path, share []strin
 
 // imageRegistry returns the registry the engine pulls image from, as
 // host[:port], and empty for a reference naming none, which the engine
-// resolves with the configuration of the node: the docker hub for docker,
-// the search registries of registries.conf for podman, both root's.
+// resolves with its configuration: the docker hub, or the mirrors of the
+// daemon.json of root, for docker, and the search registries of the
+// registries.conf of the account pulling for podman, root's, or the one of
+// the rootless user a resource runs as.
+//
+// A rootless podman reads the registries.conf of the account, in its home,
+// which may also redirect a reference naming a registry to another. The
+// account is root's to give to a namespace, and nothing a namespace
+// administrator sets writes in its home: who writes there holds the
+// account, and connects from the node anyway.
 //
 // The docker:// transport of podman names a registry as a reference with
 // none does. A reference of another transport, as oci-archive: or dir:,
@@ -208,47 +217,92 @@ func registryIdentity(registry, registryCreds string, p naming.Path) string {
 // reads its config.json from, and REGISTRY_AUTH_FILE the file podman reads
 // first, in the same format.
 func writeRegistryAuth(auth []byte, cred *Credential) (map[string]string, func(), error) {
-	base := rawconfig.Paths.Tmp
-	uid, gid := -1, -1
-	if cred != nil {
-		base = credentialEnv(cred, "XDG_RUNTIME_DIR")
-		if base == "" {
-			return nil, nil, fmt.Errorf("no runtime directory for uid %d", cred.UID)
-		}
-		uid, gid = int(cred.UID), int(cred.GID)
-	} else if err := rawconfig.MkdirTmp(base); err != nil {
-		return nil, nil, err
-	}
-	root, err := os.OpenRoot(base)
+	dir, cleanup, err := writeCommandFile("registry-auth-", registryAuthKey, auth, cred)
 	if err != nil {
 		return nil, nil, err
 	}
-	name := "registry-auth-" + strings.ToLower(rand.Text())
-	if err := root.Mkdir(name, 0o700); err != nil {
-		_ = root.Close()
-		return nil, nil, err
-	}
-	cleanup := func() {
-		_ = root.RemoveAll(name)
-		_ = root.Close()
-	}
-	file := filepath.Join(name, registryAuthKey)
-	if err := writeOwnedFile(root, file, auth, uid, gid); err != nil {
-		cleanup()
-		return nil, nil, err
-	}
-	if uid >= 0 {
-		if err := root.Lchown(name, uid, gid); err != nil {
-			cleanup()
-			return nil, nil, err
-		}
-	}
-	dir := filepath.Join(base, name)
 	env := map[string]string{
 		"DOCKER_CONFIG":      dir,
 		"REGISTRY_AUTH_FILE": filepath.Join(dir, registryAuthKey),
 	}
 	return env, cleanup, nil
+}
+
+// writeCommandFile writes b in the file named file of a directory of its
+// own, prefixed by prefix, for the engine command run as cred to read, and
+// returns the path of the directory, with the function removing it.
+func writeCommandFile(prefix, file string, b []byte, cred *Credential) (string, func(), error) {
+	base := rawconfig.Paths.Tmp
+	uid, gid := -1, -1
+	if cred != nil {
+		base = credentialEnv(cred, "XDG_RUNTIME_DIR")
+		if base == "" {
+			return "", nil, fmt.Errorf("no runtime directory for uid %d", cred.UID)
+		}
+		uid, gid = int(cred.UID), int(cred.GID)
+	} else if err := rawconfig.MkdirTmp(base); err != nil {
+		return "", nil, err
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		return "", nil, err
+	}
+	name := prefix + strings.ToLower(rand.Text())
+	if err := root.Mkdir(name, 0o700); err != nil {
+		_ = root.Close()
+		return "", nil, err
+	}
+	cleanup := func() {
+		_ = root.RemoveAll(name)
+		_ = root.Close()
+	}
+	if err := writeOwnedFile(root, filepath.Join(name, file), b, uid, gid); err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	if uid >= 0 {
+		if err := root.Lchown(name, uid, gid); err != nil {
+			cleanup()
+			return "", nil, err
+		}
+	}
+	return filepath.Join(base, name), cleanup, nil
+}
+
+// envFileName is the name of the env file of a run, in its directory.
+const envFileName = "env"
+
+// writeEnvFile writes the environment variables of the container whose
+// values are secrets in an env file of the run, for the engine command run
+// as cred, and returns its path, with the function removing it.
+//
+// The variables are not given in the environment of the engine command:
+// their names are chosen by the configuration, and DOCKER_HOST, LD_PRELOAD
+// or CONTAINERS_CONF would be read by the engine, or the loader, as root.
+// An env file holds a value per line: a value of a line break can not be
+// given, and is refused.
+func writeEnvFile(environ map[string]string, cred *Credential) (string, func(), error) {
+	names := make([]string, 0, len(environ))
+	for name := range environ {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	var buf strings.Builder
+	for _, name := range names {
+		value := environ[name]
+		if name == "" || strings.ContainsAny(name, "=\r\n") {
+			return "", nil, fmt.Errorf("the environment variable %q is not a name", name)
+		}
+		if strings.ContainsAny(value, "\r\n") {
+			return "", nil, fmt.Errorf("the environment variable %s holds a line break, which the engine is not given: install the key as a file of a volume, with the install keyword, and name the file", name)
+		}
+		fmt.Fprintf(&buf, "%s=%s\n", name, value)
+	}
+	dir, cleanup, err := writeCommandFile("run-env-", envFileName, []byte(buf.String()), cred)
+	if err != nil {
+		return "", nil, err
+	}
+	return filepath.Join(dir, envFileName), cleanup, nil
 }
 
 // writeOwnedFile creates the file name under root with b, readable by its

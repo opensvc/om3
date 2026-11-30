@@ -7,7 +7,12 @@ A shell expression splitter is applied, so double quotes can be around
 
 The path of a datastore is the one of an install line: `./sec/oc3` is the sec
 named oc3 in the namespace of the object, `other/cfg/oc3` a cfg of another
-namespace, which has to allow it. A variable read from a sec is a secret.
+namespace, which has to allow it. A variable read from a sec is a secret,
+given to the engine in an env file of the run alone, readable by the account
+the engine runs as, and removed after it: in no command line, and not in the
+environment of the engine command. An env file holds a value per line, so a
+secret holding a line break, as a pem key, is refused: install the key as a
+file of a volume, with the `install` keyword, and name the file.
 
 A `*` in `<var>` stands for the key, and a key pattern names a variable per key
 matching: `* from ./sec/oc3 key db_*` sets a variable named after each key

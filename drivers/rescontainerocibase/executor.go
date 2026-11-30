@@ -280,9 +280,17 @@ func (e *Executor) Run(ctx context.Context) error {
 		} else if commandArgs, err := e.args.RunArgsCommand(); err != nil {
 			return fmt.Errorf("can't prepare command args for run command: %s", err)
 		} else {
+			if len(environ) > 0 {
+				path, cleanup, err := e.writeEnvFile(environ)
+				if err != nil {
+					return fmt.Errorf("can't prepare run command environ: %w", err)
+				}
+				defer cleanup()
+				a.Append("--env-file", path)
+			}
 			a.Append(imageArgs.Get()...)
 			a.Append(commandArgs.Get()...)
-			return e.doExecRunLog(ctx, !e.quietRun(), environ, a.Get()...)
+			return e.doExecRunLog(ctx, !e.quietRun(), nil, a.Get()...)
 		}
 	}
 }
@@ -627,4 +635,14 @@ func (e *Executor) doExecRunLogs(ctx context.Context, a ...string) (<-chan []byt
 	}()
 
 	return logChan, nil
+}
+
+// writeEnvFile writes the environment variables whose values are secrets in
+// an env file of the run, for the engine command: see writeEnvFile.
+func (e *Executor) writeEnvFile(environ map[string]string) (string, func(), error) {
+	cred, err := e.credential()
+	if err != nil {
+		return "", nil, err
+	}
+	return writeEnvFile(environ, cred)
 }
