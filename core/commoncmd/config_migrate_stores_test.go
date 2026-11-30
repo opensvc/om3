@@ -89,3 +89,21 @@ store = other
 
 	assert.Contains(t, storeReferenceSets(cfg, naming.Path{Namespace: "tbk", Kind: naming.KindSvc, Name: "c1"}, migrated), "sync#1.store=system/store/tar1")
 }
+
+// A store object is the store of a section when it is the one the migration
+// makes of it, its id aside: one shared otherwise, or of another option, is
+// not, and the section is kept.
+func TestSameStoreOptions(t *testing.T) {
+	src := sourcesOf(t, naming.Path{}, "[store#tar1]\ntype = tar\nurl = /srv/backups\n")[0]
+	for conf, want := range map[string]bool{
+		"[DEFAULT]\nid = 3b5ba0a1-4d0e-4c1b-9c1f-0b7f6c3f2c11\ntype = tar\nurl = /srv/backups\nshare = *\n": true,
+		"[DEFAULT]\ntype = tar\nurl = /srv/backups\n":                                                       false,
+		"[DEFAULT]\ntype = tar\nurl = /srv/backups\nshare = ns1\n":                                          false,
+		"[DEFAULT]\ntype = tar\nurl = /srv/backups\nurl@n2 = /srv/b2\nshare = *\n":                          false,
+		"[DEFAULT]\ntype = tar\nurl = /srv/other\nshare = *\n":                                              false,
+	} {
+		cfg, err := xconfig.NewObject("", []byte(conf))
+		require.NoError(t, err)
+		assert.Equal(t, want, sameStoreOptions(cfg, src), conf)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -323,17 +324,28 @@ func (t *CmdObjectConfigMigrate) copyStoreKeys(c *client.T, src storeSource, exi
 	return nil
 }
 
-// sameStoreOptions says whether the store object configuration holds the
-// options of the section of the source, with the same values.
+// sameStoreOptions says whether the store object configuration is the one
+// the migration makes of the source: the same options with the same values,
+// share included, and no other, but the id of the object. A store object
+// shared narrower, or of an option the section does not have, is not the
+// store of the section, which is kept.
 func sameStoreOptions(cfg *xconfig.T, src storeSource) bool {
-	for _, option := range src.cfg.Keys(src.section) {
-		want, _ := src.cfg.GetStrict(key.New(src.section, option))
-		got, _ := cfg.GetStrict(key.New("DEFAULT", option))
-		if got != want {
-			return false
-		}
+	want, err := xconfig.NewObject("", storeObjectConfig(src))
+	if err != nil {
+		return false
 	}
-	return true
+	options := func(c *xconfig.T) map[string]string {
+		m := make(map[string]string)
+		for _, option := range c.Keys("DEFAULT") {
+			if option == "id" {
+				continue
+			}
+			v, _ := c.GetStrict(key.New("DEFAULT", option))
+			m[option] = v
+		}
+		return m
+	}
+	return maps.Equal(options(cfg), options(want))
 }
 
 // rewriteStoreReferences writes, in the configuration of the object, the
