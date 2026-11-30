@@ -285,3 +285,26 @@ func TestNoRestartOfABlockedInstanceDown(t *testing.T) {
 	assert.NotNil(t, m.standbyResourceOrchestrate.scheduler, "blocked and up: its restarts stay")
 	m.standbyResourceOrchestrate.cancelSchedule()
 }
+
+// A resource whose own provisioned state is false, as one a provision rolled
+// back, is not restarted, the instance read provisioned: a start would not
+// find what it names. Its provision makes it.
+func TestAResourceNotProvisionedIsNotRestarted(t *testing.T) {
+	m := newRestartTestManager(status.Down, status.Down)
+	m.regularResourceOrchestrate.log = m.log
+	m.standbyResourceOrchestrate.log = m.log
+	m.regularResourceOrchestrate.scheduled = make(map[string]bool)
+	m.standbyResourceOrchestrate.scheduled = make(map[string]bool)
+	rcfg := &instance.ResourceConfig{IsMonitored: true, IsStandby: true, Restart: 2}
+	rmon := &instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 2}}
+	down := resource.Status{Status: status.StandbyDown, IsProvisioned: resource.ProvisionStatus{State: provisioned.False}}
+	needRestart, needMonitorAction, err := m.orchestrateResourcePlan("disk#1", rcfg, rmon, down, false)
+	assert.NoError(t, err)
+	assert.False(t, needRestart)
+	assert.False(t, needMonitorAction)
+
+	down.IsProvisioned.State = provisioned.True
+	needRestart, _, err = m.orchestrateResourcePlan("disk#1", rcfg, rmon, down, false)
+	assert.NoError(t, err)
+	assert.True(t, needRestart, "provisioned")
+}

@@ -636,7 +636,7 @@ func (t *T) ProvisionAsLeader(ctx context.Context) error {
 		if err := t.createDevice(ctx); err != nil {
 			return err
 		}
-		actionrollback.Register(ctx, func(ctx context.Context) error {
+		resource.RegisterProvisionUndo(ctx, t, func(ctx context.Context) error {
 			return t.removeDevice(ctx)
 		})
 	} else {

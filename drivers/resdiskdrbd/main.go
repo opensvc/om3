@@ -1057,7 +1057,7 @@ func (t *T) connectPeer(ctx context.Context, nodename, peerNodeID string) error 
 // of a peer, adding this node to it when it is not a member yet, as a node
 // added to the volume: see join.
 func (t *T) ProvisionAsFollower(ctx context.Context) error {
-	actionrollback.Register(ctx, func(ctx context.Context) error {
+	resource.RegisterProvisionUndo(ctx, t, func(ctx context.Context) error {
 		return t.UnprovisionAsFollower(ctx)
 	})
 	if err := t.lockedJoin(ctx, nil); err != nil {
@@ -1079,7 +1079,7 @@ func (t *T) ProvisionAsLeader(ctx context.Context) error {
 	if !file.Exists(drbd.ResConfigFile(t.Res)) {
 		if peer, b := t.peerConfig(lockCtx); b != nil {
 			t.Log().Infof("drbd %s is a resource of node %s already: join it", t.Res, peer)
-			actionrollback.Register(ctx, func(ctx context.Context) error {
+			resource.RegisterProvisionUndo(ctx, t, func(ctx context.Context) error {
 				return t.UnprovisionAsFollower(ctx)
 			})
 			err := t.lockedJoin(lockCtx, b)
@@ -1090,7 +1090,7 @@ func (t *T) ProvisionAsLeader(ctx context.Context) error {
 			return t.provisionJoined(ctx)
 		}
 	}
-	actionrollback.Register(ctx, func(ctx context.Context) error {
+	resource.RegisterProvisionUndo(ctx, t, func(ctx context.Context) error {
 		return t.UnprovisionAsLeader(ctx)
 	})
 	err = t.writeConfig(lockCtx)
