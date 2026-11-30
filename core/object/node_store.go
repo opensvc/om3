@@ -76,7 +76,10 @@ func (t *Node) Store(ref string, reader naming.Path) (backup.Driver, error) {
 	if strings.Contains(ref, "/") {
 		return t.objectStore(ref, reader)
 	}
-	section := backup.SectionName(ref)
+	// A bare name is a section of its own, DEFAULT included: the DEFAULT
+	// section of the configuration of a store object is not one of the
+	// cluster configuration.
+	section := backup.SectionPrefix + strings.TrimPrefix(ref, backup.SectionPrefix)
 	config := t.MergedConfig()
 	if !config.HasSectionString(section) {
 		if migrated := (naming.Path{Namespace: naming.NsSys, Kind: naming.KindStore, Name: ref}); migrated.Exists() {

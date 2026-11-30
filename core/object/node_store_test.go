@@ -72,6 +72,8 @@ url = /srv/backups
 
 	_, err = n.Store("remote", reader("backup"))
 	assert.ErrorContains(t, err, "no store#remote section in the cluster configuration", "a bare name is a store of the cluster configuration")
+	_, err = n.Store("DEFAULT", reader("backup"))
+	assert.ErrorContains(t, err, "no store#DEFAULT section in the cluster configuration", "the DEFAULT section is no store")
 
 	items := n.ListStores()
 	refs := make([]string, len(items))
