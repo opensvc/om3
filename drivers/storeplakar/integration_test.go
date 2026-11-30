@@ -36,7 +36,6 @@ import (
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/xconfig"
-	"github.com/opensvc/om3/v3/util/capabilities"
 	"github.com/opensvc/om3/v3/util/executable"
 	"github.com/opensvc/om3/v3/util/plog"
 )
@@ -55,7 +54,7 @@ func TestWithTheRealPlakar(t *testing.T) {
 	disableSecurityCheck = runDisableSecurityCheck
 	warmUp = runWarmUp
 	getPath = func(string) string { return bin }
-	t.Cleanup(func() { getPath = capabilities.GetPath })
+	t.Cleanup(func() { getPath = defaultGetPath })
 	// plakar reads the passphrase from om, which the test does not build.
 	om := filepath.Join(t.TempDir(), "om")
 	require.NoError(t, os.WriteFile(om, []byte("#!/bin/sh\necho "+passphrase+"\n"), 0755))
@@ -224,7 +223,7 @@ func TestWithTheRealPlakarOnAPlainHTTPS3Endpoint(t *testing.T) {
 	disableSecurityCheck = runDisableSecurityCheck
 	warmUp = runWarmUp
 	getPath = func(string) string { return bin }
-	t.Cleanup(func() { getPath = capabilities.GetPath })
+	t.Cleanup(func() { getPath = defaultGetPath })
 	om := filepath.Join(t.TempDir(), "om")
 	require.NoError(t, os.WriteFile(om, []byte("#!/bin/sh\necho "+passphrase+"\n"), 0755))
 	t.Setenv(executable.ExecutableKey, om)
@@ -291,7 +290,7 @@ func TestWithTheRealPlakarOverSFTP(t *testing.T) {
 	disableSecurityCheck = runDisableSecurityCheck
 	warmUp = runWarmUp
 	getPath = func(string) string { return bin }
-	t.Cleanup(func() { getPath = capabilities.GetPath })
+	t.Cleanup(func() { getPath = defaultGetPath })
 	sshPath = func() (string, error) { return exec.LookPath("ssh") }
 	om := filepath.Join(t.TempDir(), "om")
 	require.NoError(t, os.WriteFile(om, []byte("#!/bin/sh\necho "+passphrase+"\n"), 0755))
@@ -684,7 +683,7 @@ func TestWithTheRealPlakarOverS3(t *testing.T) {
 	disableSecurityCheck = runDisableSecurityCheck
 	warmUp = runWarmUp
 	getPath = func(string) string { return bin }
-	t.Cleanup(func() { getPath = capabilities.GetPath })
+	t.Cleanup(func() { getPath = defaultGetPath })
 	om := filepath.Join(t.TempDir(), "om")
 	require.NoError(t, os.WriteFile(om, []byte("#!/bin/sh\necho "+passphrase+"\n"), 0755))
 	t.Setenv(executable.ExecutableKey, om)

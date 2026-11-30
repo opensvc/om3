@@ -11,16 +11,11 @@ func init() {
 	capabilities.Register(capabilitiesScanner)
 }
 
-// capabilitiesScanner publishes the driver capability and the path of the
-// plakar binary when one is in the PATH. Without it, the store is not
-// usable on this node.
+// capabilitiesScanner publishes the driver capability when a plakar binary is
+// in the PATH. Without it, the store is not usable on this node.
 func capabilitiesScanner(ctx context.Context) ([]string, error) {
-	p, err := exec.LookPath("plakar")
-	if err != nil {
+	if _, err := exec.LookPath("plakar"); err != nil {
 		return []string{}, nil
 	}
-	return []string{
-		drvID.Cap(),
-		capabilities.MakePath("plakar", p),
-	}, nil
+	return []string{drvID.Cap()}, nil
 }

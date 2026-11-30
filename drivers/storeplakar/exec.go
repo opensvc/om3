@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os/exec"
 	"strings"
 
 	"github.com/rs/zerolog"
 
-	"github.com/opensvc/om3/v3/util/capabilities"
 	"github.com/opensvc/om3/v3/util/command"
 	"github.com/opensvc/om3/v3/util/funcopt"
 )
@@ -31,12 +31,21 @@ const (
 )
 
 var (
-	errPlakarNotInstalled = errors.New("plakar is not installed (rescan capabilities after install)")
+	errPlakarNotInstalled = errors.New("plakar is not installed")
 
-	// getPath is the capabilities lookup of the plakar binary, replaced by
-	// the tests.
-	getPath = capabilities.GetPath
+	// getPath returns the path of the binary, empty when the PATH has none,
+	// looked up at each call: a binary a package moved is found where it
+	// is. Replaced by the tests.
+	getPath = lookPath
 )
+
+func lookPath(base string) string {
+	p, err := exec.LookPath(base)
+	if err != nil {
+		return ""
+	}
+	return p
+}
 
 // commandAt builds one plakar call against the store alias, resolved
 // through stores.yml with its passphrase_cmd and the options of its

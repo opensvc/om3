@@ -12,18 +12,21 @@ func init() {
 }
 
 func capabilitiesScanner(ctx context.Context) ([]string, error) {
-	exportfsPath, err := exec.LookPath("exportfs")
-	if err != nil {
+	if _, err := exec.LookPath("exportfs"); err != nil {
 		return []string{}, nil
 	}
-	showmountPath, err := exec.LookPath("showmount")
-	if err != nil {
+	if _, err := exec.LookPath("showmount"); err != nil {
 		return []string{}, nil
 	}
-	caps := []string{
-		capabilities.MakePath("exportfs", exportfsPath),
-		capabilities.MakePath("showmount", showmountPath),
-		drvID.Cap(),
+	return []string{drvID.Cap()}, nil
+}
+
+// getPath returns the path of the binary, looked up at each call, the base
+// name when the PATH has none, for the command to say so. Replaced by the
+// tests.
+var getPath = func(base string) string {
+	if p, err := exec.LookPath(base); err == nil {
+		return p
 	}
-	return caps, nil
+	return base
 }

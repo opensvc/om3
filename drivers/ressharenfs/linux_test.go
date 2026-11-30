@@ -69,9 +69,8 @@ func TestMain(m *testing.M) {
 			panic(err)
 		}
 	}
+	getPath = func(base string) string { return filepath.Join(dir, base) }
 	caps, _ := json.Marshal([]string{
-		capabilities.MakePath("exportfs", filepath.Join(dir, "exportfs")),
-		capabilities.MakePath("showmount", filepath.Join(dir, "showmount")),
 		drvID.Cap(),
 	})
 	if err := os.WriteFile(filepath.Join(dir, "capabilities.json"), caps, 0644); err != nil {
