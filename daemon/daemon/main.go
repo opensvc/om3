@@ -22,6 +22,7 @@ import (
 	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/hbsecobject"
 	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/daemon/cachesweep"
 	"github.com/opensvc/om3/v3/daemon/ccfg"
 	"github.com/opensvc/om3/v3/daemon/collector"
 	"github.com/opensvc/om3/v3/daemon/cstat"
@@ -326,6 +327,7 @@ func (t *T) Start(ctx context.Context) error {
 		collector.New(t.ctx, qsHuge),
 		scheduler.New(qsHuge),
 		session.NewManager(qsMedium),
+		cachesweep.New(),
 		runner.NewDefault(qsSmall),
 	} {
 		if err := t.startComponent(t.ctx, s); err != nil {

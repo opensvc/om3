@@ -187,7 +187,7 @@ func PurgeCache() error {
 	// to use the cache meanwhile makes a new one, rather than one being
 	// removed, and one waiting on the users file of this one finds it no
 	// longer at its path, and makes a new one too.
-	purged := cacheDir + ".purge." + strconv.Itoa(os.Getpid())
+	purged := cacheDir + purgeInfix + strconv.Itoa(os.Getpid())
 	if err := os.Rename(cacheDir, purged); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
