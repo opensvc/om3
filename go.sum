@@ -223,8 +223,8 @@ github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8
 github.com/opencontainers/go-digest v1.0.0/go.mod h1:0JzlMkj0TRzQZfJkVvzbP0HBR3IKzErnv2BNG4W4MAM=
 github.com/opencontainers/runtime-spec v1.3.0 h1:YZupQUdctfhpZy3TM39nN9Ika5CBWT5diQ8ibYCRkxg=
 github.com/opencontainers/runtime-spec v1.3.0/go.mod h1:jwyrGlmzljRJv/Fgzds9SsS/C5hL+LL3ko9hs6T5lQ0=
-github.com/opensvc/fcache v1.1.0 h1:PWNWLcdCNMbR9Jp7bNEWql8ZLUTKV8C8WQFjp/UfMuE=
-github.com/opensvc/fcache v1.1.0/go.mod h1:eNcv+UT8rl14Su1mWL8qghJEu5L9PNOOpv0DDk7bVKo=
+github.com/opensvc/fcache v1.1.1 h1:Cmbc/33rX6w4Jk7Et+gq/cz+uDPkp5iX0xXbGs4rE/4=
+github.com/opensvc/fcache v1.1.1/go.mod h1:eNcv+UT8rl14Su1mWL8qghJEu5L9PNOOpv0DDk7bVKo=
 github.com/opensvc/fcntllock v1.0.4 h1:WsV7SElx91qOZxwKuiuyc2y2spJ4FLITBH6HJfXBRb4=
 github.com/opensvc/fcntllock v1.0.4/go.mod h1:iKMuf/o5DvmcfOD4RsVsNAybL62mbnnFwDv7fs/CWts=
 github.com/opensvc/flock v1.1.1 h1:SDfNoKCvTxtP8qBHv5DCC+LUyFncCiBq27WKvi8oSXk=
