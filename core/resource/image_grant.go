@@ -3,6 +3,7 @@ package resource
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -58,35 +59,46 @@ func imageGrantFile(pull Pull) string {
 }
 
 // ReadImageGrant returns the grant of the image of pull recorded on the node,
-// and false when none is.
-func ReadImageGrant(pull Pull) (ImageGrant, bool) {
+// and false when none is. A grant file that can not be read, or is not the
+// grant of the image, is an error: what it granted is not known.
+func ReadImageGrant(pull Pull) (ImageGrant, bool, error) {
 	var grant ImageGrant
 	b, err := os.ReadFile(imageGrantFile(pull))
-	if err != nil {
-		return grant, false
+	if errors.Is(err, os.ErrNotExist) {
+		return grant, false, nil
+	} else if err != nil {
+		return grant, false, fmt.Errorf("the grant of the image %s: %w", pull.Image, err)
 	}
-	if err := json.Unmarshal(b, &grant); err != nil || grant.Key != imageGrantKey(pull) {
-		return ImageGrant{}, false
+	if err := json.Unmarshal(b, &grant); err != nil {
+		return ImageGrant{}, false, fmt.Errorf("the grant of the image %s: %w", pull.Image, err)
 	}
-	return grant, true
+	if grant.Key != imageGrantKey(pull) {
+		return ImageGrant{}, false, fmt.Errorf("the grant of the image %s is the one of %s", pull.Image, grant.Key.Image)
+	}
+	return grant, true, nil
 }
 
 // ImageGrantsOf returns the identities the image of pull, of the id given, is
-// granted to on the node, and nil when every resource may use it.
-func ImageGrantsOf(pull Pull, id string) []string {
-	grant, ok := ReadImageGrant(pull)
-	if !ok || grant.ImageID != id || len(grant.Creds) == 0 {
-		return nil
+// granted to on the node, and nil when every resource may use it, the image
+// having no grant. A grant that can not be read is an error, which grants
+// the image to no one.
+func ImageGrantsOf(pull Pull, id string) ([]string, error) {
+	grant, ok, err := ReadImageGrant(pull)
+	if err != nil || !ok || grant.ImageID != id || len(grant.Creds) == 0 {
+		return nil, err
 	}
-	return grant.Creds
+	return grant.Creds, nil
 }
 
 // ImageAllowed says whether a resource pulling with the credentials pull
 // names may use the image of its store, of the id given, as it is: the image
 // is granted to no one in particular, or to them.
+//
+// An image whose grant can not be read is no one's: a resource pulls it
+// again, with its own credentials, and the pull records the grant anew.
 func ImageAllowed(pull Pull, id string) bool {
-	creds := ImageGrantsOf(pull, id)
-	return creds == nil || slices.Contains(creds, pull.Creds)
+	creds, err := ImageGrantsOf(pull, id)
+	return err == nil && (creds == nil || slices.Contains(creds, pull.Creds))
 }
 
 // RecordImagePulled records that a pull of the image of pull, now of the id
@@ -101,7 +113,8 @@ func RecordImagePulled(pull Pull, id string) error {
 		return removeImageGrant(pull)
 	}
 	creds := []string{pull.Creds}
-	if grant, ok := ReadImageGrant(pull); ok && grant.ImageID == id && len(grant.Creds) > 0 {
+	// A grant that can not be read is replaced by the one of this pull.
+	if grant, ok, err := ReadImageGrant(pull); err == nil && ok && grant.ImageID == id && len(grant.Creds) > 0 {
 		if slices.Contains(grant.Creds, pull.Creds) {
 			return nil
 		}

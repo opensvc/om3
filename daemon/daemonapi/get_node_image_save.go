@@ -93,6 +93,13 @@ func (a *DaemonAPI) getLocalNodeImageSave(ctx echo.Context, params api.GetNodeIm
 		log.Debugf("save %s: %s", pull, err)
 	}
 
+	// An image whose grant can not be read is not given: the grant would
+	// be lost on the requester, the image every resource's there.
+	grants, err := resource.ImageGrantsOf(pull, id)
+	if err != nil {
+		return JSONProblemf(ctx, http.StatusConflict, "Image grant", "%s: %s", pull, err)
+	}
+
 	w := ctx.Response()
 	w.Header().Set(echo.HeaderContentType, echo.MIMEOctetStream)
 	w.Header().Set(api.HeaderImageID, id)
@@ -100,7 +107,7 @@ func (a *DaemonAPI) getLocalNodeImageSave(ctx echo.Context, params api.GetNodeIm
 		w.Header().Set(api.HeaderImageIDKind, idKind)
 	}
 	w.Header().Set(api.HeaderPlatform, resource.NodePlatform())
-	if grants := resource.ImageGrantsOf(pull, id); len(grants) > 0 {
+	if len(grants) > 0 {
 		w.Header().Set(api.HeaderImageGrant, strings.Join(grants, " "))
 	}
 	w.WriteHeader(http.StatusOK)

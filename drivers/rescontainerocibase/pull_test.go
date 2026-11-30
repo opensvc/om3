@@ -860,7 +860,7 @@ func TestPrefetchPullsAnImageGrantedToOtherCredentials(t *testing.T) {
 	assert.Equal(t, resource.PrefetchSourceRegistry, report.Source)
 	assert.Equal(t, 1, e.pulls)
 	assert.Empty(t, asked, "no node is asked")
-	assert.Nil(t, resource.ImageGrantsOf(other, "sha256:private"), "pulled with the credentials of the node: every resource's")
+	assert.Nil(t, must(resource.ImageGrantsOf(other, "sha256:private")), "pulled with the credentials of the node: every resource's")
 
 	// Granted to the credentials of the resource, it is used as it is.
 	require.NoError(t, resource.RecordImageGrants(other, "sha256:private", []string{"ns9/sec/other", ""}))
@@ -893,7 +893,7 @@ func TestPrefetchCopiesAGrantedImageToItsCredentialsAlone(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "peer n2", report.Source)
 	assert.Zero(t, e.pulls)
-	assert.Equal(t, []string{"ns9/sec/other", ""}, resource.ImageGrantsOf(bt.pullKey(), "sha256:private"), "the grant of the node comes with the copy")
+	assert.Equal(t, []string{"ns9/sec/other", ""}, must(resource.ImageGrantsOf(bt.pullKey(), "sha256:private")), "the grant of the node comes with the copy")
 }
 
 // A start finding the image granted to other credentials pulls it with the
@@ -907,4 +907,12 @@ func TestStartPullsAnImageGrantedToOtherCredentials(t *testing.T) {
 	assert.False(t, bt.imageAllowed("sha256:private"))
 	require.NoError(t, bt.pull(context.Background()))
 	assert.True(t, bt.imageAllowed("sha256:private"), "the pull grants it")
+}
+
+// must returns v, the test failing on err.
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }
