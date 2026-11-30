@@ -681,10 +681,16 @@ var rules = map[string]Group{
 			Grant:  rbac.GrantRoot,
 			Reason: reasonRoot,
 		},
-		// The environment of the creation of a lxc container, whose type
-		// requires the root grant already, is held to the same rule as
-		// the environment of the other types.
-		"create_environment": environmentSourceRule,
+		// The environment of the creation of a lxc container is the one
+		// of lxc-create and of its template, run as root on the node, not
+		// the one of the container: a name the loader, a shell or an
+		// interpreter reads, as LD_PRELOAD, PATH or BASH_ENV, would run
+		// code of the namespace as root. The type requires the root grant
+		// already, and a section root made stays editable by the
+		// namespace administrator: its environment does not.
+		"create_environment":         rootRule,
+		"create_secrets_environment": rootRule,
+		"create_configs_environment": rootRule,
 		// The limits of the processes of the container, see limitRootRule.
 		"limit_as":      {},
 		"limit_core":    limitRootRule,
