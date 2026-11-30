@@ -51,18 +51,39 @@ const usersFileName = ".users"
 // Output manage output session function cache
 //
 // A cache file removed while it is read or written, as by a process of the
-// session purging it, is a cache miss: the output is the one of the command.
+// session purging it, is a cache miss: the output is the one of the command,
+// run once. A command run already, its output not cached, is not run again:
+// its output, or its error, is the answer.
 func Output(o fcache.Outputter, sig string) (out []byte, err error) {
 	if err := use(); err != nil {
 		return o.Output()
 	}
 	mu := lockKey(sig)
 	defer mu.Unlock()
-	out, err = fcache.Output(o, sig, cacheDir(), maxLockDuration, outputLockP)
+	r := &onceOutputter{Outputter: o}
+	out, err = fcache.Output(r, sig, cacheDir(), maxLockDuration, outputLockP)
 	if errors.Is(err, fs.ErrNotExist) {
+		if r.ran {
+			return r.out, r.err
+		}
 		return o.Output()
 	}
 	return out, err
+}
+
+// onceOutputter is an Outputter keeping the output and the error of its run,
+// telling whether it ran.
+type onceOutputter struct {
+	fcache.Outputter
+	ran bool
+	out []byte
+	err error
+}
+
+func (t *onceOutputter) Output() ([]byte, error) {
+	t.ran = true
+	t.out, t.err = t.Outputter.Output()
+	return t.out, t.err
 }
 
 // Clear removes the current cached output

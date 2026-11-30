@@ -237,3 +237,34 @@ func TestOutputConcurrentGoroutines(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// A command run, its cache directory removed before its output is written, is
+// not run again: its output is the answer. A command failing with a file not
+// found is not run again either: its error is the answer.
+func TestOutputRunsTheCommandOnce(t *testing.T) {
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	defer func() { _ = PurgeCache() }()
+
+	var calls int
+	purging := outputterFunc(func() ([]byte, error) {
+		calls++
+		// The session purged meanwhile, by another process.
+		assert.Nil(t, os.RemoveAll(cacheDir()))
+		return []byte("out"), nil
+	})
+	out, err := Output(purging, "sig1")
+	assert.Nil(t, err)
+	assert.Equal(t, []byte("out"), out)
+	assert.Equal(t, 1, calls, "the command run once, its output not cached")
+
+	calls = 0
+	failing := outputterFunc(func() ([]byte, error) {
+		calls++
+		return nil, os.ErrNotExist
+	})
+	_, err = Output(failing, "sig2")
+	assert.ErrorIs(t, err, os.ErrNotExist)
+	assert.Equal(t, 1, calls, "a command failing is not run again")
+}
