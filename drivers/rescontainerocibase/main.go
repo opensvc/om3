@@ -94,6 +94,7 @@ type (
 		UTSNS           string         `json:"utsns"`
 		ReadOnly        string         `json:"read_only"`
 		RegistryCreds   string         `json:"registry_creds"`
+		Registry        string         `json:"registry"`
 		PullTimeout     *time.Duration `json:"pull_timeout"`
 		StartTimeout    *time.Duration `json:"start_timeout"`
 		StopTimeout     *time.Duration `json:"stop_timeout"`
@@ -152,7 +153,7 @@ type (
 	// image lifecycle.
 	ExecuteImager interface {
 		HasImage(context.Context) (bool, string, error)
-		Pull(context.Context) error
+		Pull(ctx context.Context, auth []byte) error
 
 		// LoadImage loads in the store the archive of an image, as
 		// the save of an engine wrote it.
@@ -1258,13 +1259,64 @@ func (t *BT) pull(ctx context.Context) error {
 			t.Log().Debugf("pull deadline in %s", deadline.Sub(time.Now()))
 		}
 	}
-	if err := t.executer.Pull(ctx); err != nil {
+	if err := t.checkImageEndpoint(); err != nil {
+		return fmt.Errorf("can't pull image %s: %w", t.Image, err)
+	}
+	auth, err := t.registryAuth()
+	if err != nil {
+		return fmt.Errorf("can't pull image %s: %w", t.Image, err)
+	}
+	if err := t.executer.Pull(ctx, auth); err != nil {
 		if timedOutOn(parent, err) && t.PullTimeout != nil && *t.PullTimeout > 0 {
 			return fmt.Errorf("image %s was not pulled within pull_timeout (%s): %w", t.Image, *t.PullTimeout, err)
 		}
 		return fmt.Errorf("can't pull image %s: %s", t.Image, err)
 	}
-	return nil
+	return t.recordImagePulled(ctx)
+}
+
+// recordImagePulled records the credentials of the resource as granted the
+// image its pull brought: the registry accepted them.
+//
+// An image with no grant is every resource's: one pulled with the
+// credentials of a resource, whose grant is not recorded, is removed, and
+// the pull fails. One pulled with the credentials of the node is every
+// resource's anyway, and a grant left to it is a warning: the resources of
+// other credentials pull it again before they use it.
+func (t *BT) recordImagePulled(ctx context.Context) error {
+	if t.imageEngine == "" {
+		return nil
+	}
+	key := t.pullKey()
+	_, id, err := t.executer.HasImage(ctx)
+	if err == nil && id == "" {
+		err = fmt.Errorf("the store tells no id of the image")
+	}
+	if err == nil {
+		err = resource.RecordImagePulled(key, id)
+	}
+	switch {
+	case err == nil:
+		return nil
+	case key.Creds == "":
+		t.Log().Warnf("image %s pulled with the credentials of the node, and a former grant of it not removed: %s", t.Image, err)
+		return nil
+	}
+	if rmErr := t.executer.RemoveImage(ctx); rmErr != nil {
+		return fmt.Errorf("image %s pulled, its grant to %s not recorded (%s), and its removal failed: %w", t.Image, key.Creds, err, rmErr)
+	}
+	return fmt.Errorf("image %s pulled, and removed: its grant to %s not recorded: %w", t.Image, key.Creds, err)
+}
+
+// imageAllowed says whether the resource may run the image the store holds,
+// of the id given, as it is: the image is granted to no credentials in
+// particular, or to the ones of the resource. Another resource pulls it with
+// its own first, and the registry decides.
+func (t *BT) imageAllowed(id string) bool {
+	if t.imageEngine == "" {
+		return true
+	}
+	return resource.ImageAllowed(t.pullKey(), id)
 }
 
 func (t *BT) pullAndRun(ctx context.Context) error {
@@ -1279,9 +1331,12 @@ func (t *BT) pullAndRun(ctx context.Context) error {
 			return err
 		}
 		pulled = true
-	} else if hasImage, _, err := t.executer.HasImage(ctx); err != nil {
+	} else if hasImage, id, err := t.executer.HasImage(ctx); err != nil {
 		return fmt.Errorf("unable to detect if image %s exists locally: %s", t.Image, err)
-	} else if !hasImage {
+	} else if !hasImage || !t.imageAllowed(id) {
+		if hasImage {
+			log.Infof("image %s is granted to other credentials on this node: pull it with the ones of the resource", t.Image)
+		}
 		if err := t.pull(ctx); err != nil {
 			return err
 		}

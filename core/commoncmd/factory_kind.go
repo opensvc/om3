@@ -121,6 +121,23 @@ Volumes and their subdirectories can be mounted inside containers.`,
 }
 
 // NewCmdNscfg creates the "nscfg" command
+// NewCmdRegistry creates the "registry" command
+func NewCmdRegistry() *cobra.Command {
+	return &cobra.Command{
+		GroupID: GroupIDObjectKinds,
+		Use:     "registry",
+		Short:   "manage image registries",
+		Long: `A registry describes an image registry: its server, and the
+credentials the pulls of the containers naming it log in with, the
+username keyword and the password key, encrypted as the keys of a sec.
+
+A container names it with registry = ./registry/<name>, or
+<namespace>/registry/<name> for one of another namespace whose share
+keyword names its namespace, as the ones the cluster administrator offers
+from the system namespace.`,
+	}
+}
+
 func NewCmdNscfg() *cobra.Command {
 	return &cobra.Command{
 		GroupID: GroupIDObjectKinds,
@@ -244,14 +261,18 @@ func NewCmdArrayList() *cobra.Command {
 // NewCmdStore returns the parent of the store commands.
 func NewCmdStore() *cobra.Command {
 	return &cobra.Command{
-		GroupID: GroupIDSubsystems,
+		GroupID: GroupIDObjectKinds,
 		Use:     "store",
 		Short:   "manage the backup stores",
 		Long: `A store keeps the backups the sync.store resources of the objects write
 into it, as runs: one sync update of an object, all of its heads and its
-configuration, under one snapshot id. Stores are declared as store#<name>
-sections of the cluster configuration, which every namespace may use, or of
-a sec, which its namespace and the ones it shares with may use.`,
+configuration, under one snapshot id.
+
+A store is an object of the store kind, <namespace>/store/<name>: the ones
+of a namespace are its administrator's, reached over the network, and the
+ones of the system namespace the cluster administrator's, offered to the
+namespaces their share keyword names. The keys reaching a store are
+encrypted as the keys of a sec.`,
 	}
 }
 
@@ -259,7 +280,7 @@ a sec, which its namespace and the ones it shares with may use.`,
 func NewCmdStoreList() *cobra.Command {
 	return &cobra.Command{
 		Use:     "list",
-		Short:   "list the stores declared in the cluster configuration and in the secs",
+		Short:   "list the store objects",
 		Aliases: []string{"ls"},
 		GroupID: GroupIDQuery,
 	}

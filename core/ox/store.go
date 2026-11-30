@@ -11,17 +11,61 @@ func init() {
 	root.AddCommand(newCmdStore())
 }
 
+// newCmdStore is the command tree of the stores: the listing of the stores
+// and of their snapshots, and the commands of the store objects, the ones
+// of a registry, a store object being named by its path.
 func newCmdStore() *cobra.Command {
+	kind := "store"
 	cmd := commoncmd.NewCmdStore()
-	cmd.AddGroup(commoncmd.NewGroupQuery())
+	commoncmd.FlagSelectorNamespace(cmd.PersistentFlags())
+	cmd.AddGroup(
+		commoncmd.NewGroupOrchestrated(),
+		commoncmd.NewGroupQuery(),
+		commoncmd.NewGroupSubsystems(),
+	)
 	snapshot := commoncmd.NewCmdStoreSnapshot()
 	snapshot.AddCommand(
 		newCmdStoreSnapshotList(),
 		newCmdStoreSnapshotRm(),
 	)
+	cmdObjectConfig := commoncmd.NewCmdObjectConfig(kind)
+	cmdObjectInstance := commoncmd.NewCmdObjectInstance(kind)
+	cmdObjectPrint := commoncmd.NewCmdObjectPrint(kind)
+	cmdObjectPrintConfig := newCmdObjectPrintConfig(kind)
+	cmdObjectValidate := newCmdObjectValidate(kind)
 	cmd.AddCommand(
 		newCmdStoreList(),
 		snapshot,
+		cmdObjectConfig,
+		cmdObjectInstance,
+		cmdObjectPrint,
+		cmdObjectValidate,
+		newCmdRegistryKey(kind),
+		newCmdObjectCreate(kind),
+		newCmdObjectDelete(kind),
+		newCmdObjectLogs(kind),
+		commoncmd.NewCmdObjectMonitor("", kind),
+		newCmdObjectPurge(kind),
+		newCmdTUI(kind),
+	)
+	cmdObjectConfig.AddCommand(
+		commoncmd.NewCmdObjectConfigDoc(kind),
+		newCmdObjectConfigEdit(kind),
+		newCmdObjectConfigEval(kind),
+		newCmdObjectConfigGet(kind),
+		newCmdObjectConfigShow(kind),
+		newCmdObjectConfigUpdate(kind),
+		newCmdObjectConfigValidate(kind),
+	)
+	cmdObjectInstance.AddCommand(
+		newCmdObjectInstanceList(kind),
+		newCmdObjectInstanceDelete(kind),
+	)
+	cmdObjectPrint.AddCommand(
+		cmdObjectPrintConfig,
+	)
+	cmdObjectValidate.AddCommand(
+		newCmdObjectValidateConfig(kind),
 	)
 	return cmd
 }

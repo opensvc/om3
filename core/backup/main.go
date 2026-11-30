@@ -231,10 +231,13 @@ func GetDriver(storeType string) Driver {
 	return nil
 }
 
+// ObjectSection is the section declaring the store of a store object.
+const ObjectSection = "DEFAULT"
+
 // SectionName returns the section declaring the store named name, with or
-// without its prefix.
+// without its prefix, and ObjectSection for the one of a store object.
 func SectionName(name string) string {
-	if strings.HasPrefix(name, SectionPrefix) {
+	if name == ObjectSection || strings.HasPrefix(name, SectionPrefix) {
 		return name
 	}
 	return SectionPrefix + name
@@ -253,15 +256,27 @@ type T struct {
 
 // Ref returns the reference to the store, as a store keyword names it: its
 // name, the section without its prefix, for a store of the cluster
-// configuration, and from <sec> store#<name> for a store of a sec.
+// configuration, the path of a store object, and from <sec> store#<name>
+// for a store of a sec.
 func (t *T) Ref() string {
-	if !t.owner.IsZero() {
+	switch {
+	case t.owner.Kind == naming.KindStore:
+		return t.owner.String()
+	case !t.owner.IsZero():
 		return fmt.Sprintf("from %s %s", t.owner, t.name)
 	}
 	return strings.TrimPrefix(t.name, SectionPrefix)
 }
 
-// SetOwner sets the sec declaring the store.
+// RootKeys says whether the keys of the store are read as root: the ones
+// of a store of the cluster configuration, and of a store object of the
+// system namespace, which root alone writes. The keys of the other stores
+// are read as the object using the store.
+func (t *T) RootKeys() bool {
+	return t.reader == "" || t.owner.IsZero() || (t.owner.Kind == naming.KindStore && t.owner.Namespace == naming.NsSys)
+}
+
+// SetOwner sets the sec, or the store object, declaring the store.
 func (t *T) SetOwner(p naming.Path) {
 	t.owner = p
 }

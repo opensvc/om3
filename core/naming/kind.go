@@ -36,17 +36,29 @@ const (
 
 	// KindNscfg is the kind of objects containing a namespace configuration
 	KindNscfg Kind = "nscfg"
+
+	// KindRegistry is the kind of objects describing an image registry,
+	// its server and the credentials the pulls of the containers naming
+	// it log in with, encrypted as the keys of a sec
+	KindRegistry Kind = "registry"
+
+	// KindStore is the kind of objects describing a backup store, the
+	// one the sync.store resources of the objects naming it write their
+	// runs into, its keys encrypted as the ones of a sec
+	KindStore Kind = "store"
 )
 
 var (
 	kindMap = map[string]any{
-		string(KindSvc):   nil,
-		string(KindVol):   nil,
-		string(KindCfg):   nil,
-		string(KindSec):   nil,
-		string(KindUsr):   nil,
-		string(KindCcfg):  nil,
-		string(KindNscfg): nil,
+		string(KindSvc):      nil,
+		string(KindVol):      nil,
+		string(KindCfg):      nil,
+		string(KindSec):      nil,
+		string(KindUsr):      nil,
+		string(KindCcfg):     nil,
+		string(KindNscfg):    nil,
+		string(KindRegistry): nil,
+		string(KindStore):    nil,
 	}
 
 	KindDataStore = []Kind{
@@ -58,6 +70,8 @@ var (
 	KindKeyStore = []Kind{
 		KindSec,
 		KindUsr,
+		KindRegistry,
+		KindStore,
 	}
 
 	KindAll = []Kind{
@@ -68,6 +82,8 @@ var (
 		KindUsr,
 		KindCcfg,
 		KindNscfg,
+		KindRegistry,
+		KindStore,
 	}
 
 	KindStrings = []string{
@@ -78,6 +94,8 @@ var (
 		string(KindUsr),
 		string(KindCcfg),
 		string(KindNscfg),
+		string(KindRegistry),
+		string(KindStore),
 	}
 )
 

@@ -8,6 +8,7 @@ import (
 	"github.com/opensvc/om3/v3/core/commoncmd"
 	"github.com/opensvc/om3/v3/core/output"
 	"github.com/opensvc/om3/v3/core/rawconfig"
+	"github.com/opensvc/om3/v3/daemon/api"
 )
 
 type (
@@ -27,6 +28,11 @@ func (t *CmdStoreList) Run() error {
 	}
 	switch resp.StatusCode() {
 	case 200:
+		items, err := commoncmd.SelectStores(resp.JSON200.Items, func(item api.StoreItem) string { return item.Store }, t.ObjectSelector)
+		if err != nil {
+			return err
+		}
+		resp.JSON200.Items = items
 		return output.Renderer{
 			DefaultOutput: "tab=STORE:store,TYPE:type,URL:url,SHARE:share[*]",
 			Output:        t.Output,

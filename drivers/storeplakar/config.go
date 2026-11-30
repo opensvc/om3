@@ -59,7 +59,8 @@ func validName(s string) error {
 
 // dirs returns the directories of the store: node/<name> for a store of the
 // cluster configuration, sec/<namespace>/<sec>/<name> for a store of a sec,
-// so two stores of the same name never share their configuration and cache.
+// and object/<namespace>/<name> for a store object, so two stores of the
+// same name never share their configuration and cache.
 // The data directory, where plakar finds its plugins, is the one plakar
 // installs them in for the user om runs as: shared by the stores, so the
 // backends an operator installed, as sftp or s3, are the stores' too.
@@ -69,7 +70,10 @@ func (t *T) dirs() (dirs, error) {
 		return dirs{}, err
 	}
 	rel := filepath.Join("node", name)
-	if owner := t.Owner(); !owner.IsZero() {
+	switch owner := t.Owner(); {
+	case owner.Kind == naming.KindStore:
+		rel = filepath.Join("object", owner.Namespace, owner.Name)
+	case !owner.IsZero():
 		rel = filepath.Join("sec", owner.Namespace, owner.Name, name)
 	}
 	return dirs{
@@ -142,14 +146,15 @@ func (t *T) keyMeta(option string) (datarecv.KeyMeta, error) {
 }
 
 // decodeKey returns the content of the key. The key of a store declared in
-// a sec is read as the object reading the store, whose namespace the
-// datastore must share with. The key of a store of the cluster configuration
-// is read as root.
+// a sec, or of a store object of a namespace, is read as the object reading
+// the store, whose namespace the datastore must share with. The key of a
+// store of the cluster configuration, or of the system namespace, is read
+// as root.
 func (t *T) decodeKey(option string, km datarecv.KeyMeta) ([]byte, error) {
 	var b []byte
 	var err error
-	if reader := t.Reader(); reader != "" {
-		km.From = reader
+	if !t.RootKeys() {
+		km.From = t.Reader()
 		b, err = km.Decode()
 	} else {
 		b, err = km.RootDecode()

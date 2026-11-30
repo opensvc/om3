@@ -62,7 +62,7 @@ func FlagsAsync(flags *pflag.FlagSet, p *OptsAsync) {
 
 func FlagsLogs(flags *pflag.FlagSet, p *OptsLogs) {
 	flags.BoolVarP(&p.Follow, "follow", "f", false, "follow the log feed")
-	flags.IntVarP(&p.Lines, "lines", "n", 50, "report the last n log entries")
+	flags.IntVar(&p.Lines, "lines", 50, "report the last n log entries")
 	flags.StringArrayVar(&p.Filter, "filter", []string{}, "report only log entries matching labels (OBJ_PATH=test/svc/svc1)")
 	p.Grep = flags.String("grep", "", "report only log entries matching message patterns")
 }
@@ -807,6 +807,13 @@ func FlagOutput(flags *pflag.FlagSet, p *string) {
 	flags.StringVarP(p, "output", "o", "auto", "output format auto|json|jsonline|yaml|flat|tab=<header>:<jsonpath>,...|template=<go template>")
 	flags.StringVar(p, "format", "auto", "output format auto|json|jsonline|yaml|flat|tab=<header>:<jsonpath>,...|template=<go template>")
 	flags.MarkHidden("format")
+}
+
+// FlagSelectorNamespace adds the -n/--namespace flag of a kind command, the
+// namespace of the names its selector writes alone, and of the objects of
+// the kind it selects with no selector.
+func FlagSelectorNamespace(flags *pflag.FlagSet) {
+	flags.StringVarP(&SelectorNamespace, "namespace", "n", "", "the namespace of the objects selected: the names the selector writes alone are of it, and with no selector, the objects of the kind of the namespace are")
 }
 
 func FlagObjectSelector(flags *pflag.FlagSet, p *string) {

@@ -202,6 +202,34 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
     `GET /api/node/name/{nodename}/image/save` sends the archive of an image of a store of an engine of a node, for these copies. It requires the root grant.
 
+    The `registry_creds` of a container or a task, a sec of its namespace holding a docker `config.json` key, are the credentials its pulls log in to the registry with, prefetches included. A node records which credentials a pull of an image was accepted with: an image pulled with the credentials of a sec is used as it is by the resources naming that sec, and pulled again by any other, with its own, before a start or a prefetch uses it, so the registry decides. An image pulled with the credentials of the node, or loaded by hand, is every resource's. An image whose grant file can not be read is no one's: a resource pulls it again, which records the grant anew, and a node does not give it to another. A node copies an image to another only when it is granted there to the credentials of the resource, or to every resource, and the grant comes with the copy, in the `OM-Image-Grant` header of the image save response.
+
+* **Registry objects**: A new `registry` object kind describes an image registry, its `server`, and the credentials the pulls of the containers and the tasks naming it log in with, the `username` keyword and the `password` key, encrypted as the keys of a sec:
+
+    ```
+    om ns1/registry/corp create --kw server=registry.example.com:5000 --kw username=puller
+    om ns1/registry/corp key add --name password --value "$PASSWORD"
+    ```
+
+    A container or a task names it with `registry = ./registry/corp`, or `<namespace>/registry/<name>` for a registry of another namespace whose `share` names its namespace, or `*`. The cluster administrator offers registries to every namespace from the system namespace, `system/registry/mirror` with `share = *`: a registry of the system namespace, and its keys, are written by root alone. A write naming a registry of another namespace that does not share with the one of the object is refused, and the share is read again at each pull. The registry the image of a container or a task of a namespace names is held to the `node.endpoint_rules` for `registry` at each pull, whatever the credentials, and so is the server of a registry of a namespace: `image = 127.0.0.1:5000/app` is refused there by the rules ending the list of the endpoints of a namespace. An image naming no registry, as `nginx`, is resolved by the engine with its configuration, root's, or the one of the rootless user of a podman resource, which only that account writes, and is not held, nor the image of a resource of the system namespace, nor one of the server of a registry of the system namespace the resource names; a reference of a podman transport other than `docker://`, reading files of the node, is refused to the objects of a namespace. A registry on a node, or on loopback, is offered to namespaces by a registry of the system namespace, or opened with a rule. A share gives the right to pull with the registry, never to read its keys, which the administrators and secret readers of its namespace read, as the ones of a sec. The images a registry brings are granted to it, as the ones of `registry_creds` to their sec, and a registry used by an object leaving its unprovision to the sysadmin is kept from a purge, as a datastore is. `registry` and `registry_creds` are not set together, and `registry_creds` is deprecated, still read: `om <path> config migrate` reports each, with the registry object to create.
+
+* **Store objects**: A new `store` object kind describes a backup store, with the keywords of a `store#<name>` section in its DEFAULT section, its keys encrypted as the ones of a sec:
+
+    ```
+    om backup/store/remote create --kw type=plakar --kw url=sftp://backup@sftp.example/srv/plakar --kw "passphrase=from . key passphrase" --kw "ssh_private_key=from . key ssh_private_key"
+    om backup/store/remote key add --name passphrase --value "$PASSPHRASE"
+    ```
+
+    A `sync.store` names it with `store = ./store/remote`, or `<namespace>/store/<name>` for a store object of another namespace whose `share` names its namespace, or `*`. The store objects of a namespace are its administrator's, reached over the network at a `sftp://` url, or `s3://` for a plakar store, held to the `node.endpoint_rules` for `sftp` or `s3`, and their keys read as the object using them. The cluster administrator offers stores to every namespace from the system namespace, `system/store/main` with `share = *`: a store object of the system namespace, and its keys, are written by root alone, its keys read as root, and it may be a directory of each node, as a store of the cluster configuration. A write naming a store object of another namespace that does not share with the one of the object is refused, and each sync reads the share again. `om store list` lists the store objects with the other stores, and a store object used by an object leaving its unprovision to the sysadmin is kept from a purge.
+
+    `om cluster config migrate` makes the `system/store/<name>` object of each `store#<name>` section of the cluster configuration, its keywords in the DEFAULT section and `share = *` added, writes the `store` of the sync resources and the `restore_from` naming it bare as `system/store/<name>` in every object, and deletes the section. A `store#<name>` section of a sec becomes the store object `<namespace>/store/<name>` of the namespace of the sec, its keywords in the DEFAULT section, the share of the sec, and the keys of the sec its keywords read `from . key <key>` copied into it, the references `from <sec> store#<name>` written `./store/<name>`. It waits for every node to run an agent knowing the store kind, which the nodes say in the `compat` of their status, 1 from this version: until then, the sections stay where every node reads them, and the status board says the nodes are not compatible. A section making a store object that exists with other keywords, or the same one as another section, is reported and kept.
+
+    `om store list` and `om store snapshot list` take the selector and the `-n/--namespace` of the store commands, `om store snapshot list -s 'pl*'`: a store of a sec is selected as the store object of its namespace it migrates to, one of the cluster configuration as one of the system namespace.
+
+* **Lists of the objects holding keys**: `om sec|cfg|usr ls` show the keys of each object, their size as stored and its share, and `om registry ls` its server and username, in place of an availability these objects do not have. `om vol ls` shows the topology, the pool, the size and what each volume holds, the most an instance measured, which `GET /api/object` serves as the `used` of the volumes. The daemon publishes this summary with the instance configuration, never the names nor the values of the keys, and `GET /api/object` serves it in a block per subject: the `datastore` of each object holding keys, its keys, their size and its share, the `registry` of a registry, its server and username, and the `store` of a store, its type and url.
+
+* **Names alone in the selector of a kind command**: `om vol -s 'tb*' ls` selects the volumes named `tb*` of every namespace, a name alone in the selector of a kind command being a name of the kind, where it selected nothing. `-n/--namespace` names the namespace of those names, `om vol -n tbk -s 'c2*' ls`, and alone selects the objects of the kind of the namespace, `om vol -n tbk ls`. A path, a filter and the `,`, `+` and `!` operators are kept as written. A name alone of a svc stays the svc of the root namespace, as `om <name>` reads it, unless a namespace is named. The logs commands take their number of lines with `--lines`, no longer `-n`, which is the namespace in every command of a kind.
+
 * **The master reaches a kvm guest through vsock**:
 
     With a vsock device on the guest, and `listener.vsock_port` set in it, the
@@ -305,6 +333,8 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     The collector attachments of an object, held by the collector rather than by an instance, are served by `/api/object/path/{namespace}/{kind}/{name}`, which the node receiving the request asks the collector for: `GET .../compliance/module`, `.../compliance/moduleset`, `.../compliance/moduleset/tree` and `.../compliance/ruleset` for the guest role, `POST` and `DELETE` on `.../compliance/moduleset/attachment` and `.../compliance/ruleset/attachment` for the admin role, `GET .../collector/tag/attachment` for the guest role, `POST` and `DELETE` on `.../collector/tag/name/{tag}/attachment` for the admin role. `GET /api/cluster/collector/tag` lists the tags of the collector for a cluster-wide guest, and `POST` creates one for a cluster-wide admin. The `ox <path> compliance attach|detach|list|show moduleset`, `ox <path> collector tag attach|detach|show` and `ox node collector tag list|create` commands, which did nothing, run through them.
 
 ### Security
+
+* **The creation environment of a lxc container requires the root grant**: `create_environment`, and the deprecated `create_secrets_environment` and `create_configs_environment`, are the environment of `lxc-create` and of its template, run as root on the node, not the one of the container: a name the loader, a shell or an interpreter reads, as `LD_PRELOAD`, `PATH` or `BASH_ENV`, ran code of the namespace as root. The `lxc` type requires the root grant already, and a section root made stayed editable by the namespace administrator, its creation environment included: a write setting one of these keywords is now refused to a user holding no root grant.
 
 * **Joining a layer 2 bridge requires the root grant**: an `ip.netns` resource naming a `l2_bridge` network plugs its container into a segment om neither addresses nor filters, where it speaks from any address and can answer for the dhcp server or the router of the segment. A write giving a resource such a network, or moving one to it, on any node, is refused to a user holding no root grant, where the type of the network is known, as the network of an `ip.host` is judged. A section root made stays the namespace administrator's to edit, its network left alone.
 
@@ -505,39 +535,78 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
         allow any
     ```
 
-* **SSRF protection for HTTP fetches**: 
+* **SSRF protection for HTTP fetches**:
 
-    All configuration, cfg, and secret 
-    values fetched from HTTP(S) URLs are now validated against SSRF policies. 
-    By default, only what the opensvc organization publishes is allowed,
-    `https://raw.githubusercontent.com/opensvc/*` and `https://github.com/opensvc/*/releases/*`,
-    while all other URLs and private/internal CIDR ranges 
-    (including loopback, RFC 1918, link-local, TEST-NET, and IPv6 ULA) are blocked. 
-    The `node.allowed_urls` and `node.allowed_cidrs` keywords add to what is allowed, for
-    all the nodes of a cluster.
+    The urls a node fetches from a configuration, as the sources of the keys
+    and the images of the virtual machines, are held to two ordered lists of
+    rules, the first rule matching deciding:
+
+    * `node.source_rules` judges the url a configuration names, once: which
+      content the node trusts. By default, only what the opensvc organization
+      publishes is allowed, `https://raw.githubusercontent.com/opensvc/*` and
+      `https://github.com/opensvc/*/releases/*`.
+    * `node.endpoint_rules` judges the address of every connection: where the
+      node connects. By default, the loopback, RFC 1918, link-local, shared
+      (RFC 6598), TEST-NET, IPv6 ULA and multicast ranges are refused, and any
+      other address allowed. A rule may be for some uses only, `for fetch`,
+      the downloads, and `for sftp`, `s3`, `iscsi`, `nvmet`, `ceph`,
+      `registry`, which the endpoints of the stores, arrays and registries a
+      namespace administrator declares are to be held to.
+
+    The rules written are read before the default ones, so they open what
+    the defaults refuse, refuse what they allow, and give a hole to what they
+    open:
+
+    ```
+    [node]
+    source_rules =
+        allow url https://cloud-images.ubuntu.com/*
+    endpoint_rules =
+        deny address 10.0.5.10
+        allow address 10.0.5.0/24 for fetch
+    ```
 
     A download follows a redirect, at most 5 times and never from https to
-    http, and a request carrying data, as the calls of an array api, never: the
-    url lists judge the url a configuration names, and the target of each
-    redirect is held to the cidr lists, its address checked and the
-    connection pinned to it. A release download is so trusted by its url,
+    http, and a request carrying data, as the calls of an array api, never.
+    The url of a redirect target is not held to the source rules, its
+    address is held to the endpoint rules, checked and the connection pinned
+    to it: a release download is so trusted by its url,
     `https://github.com/<owner>/<repo>/releases/*`, wherever its storage
-    redirects to. Administrators can override these defaults 
-    via environment variables in `/etc/default/opensvc` or `/etc/sysconfig/opensvc`,
-    `OSVC_SSRF_ENABLE_REDIRECTS=false` refusing the redirects. The url a
-    command is given, `om|ox <path> create --config <url>` and
-    `om|ox <path> key add|change --from <url>`, is fetched by the command
-    itself, with no SSRF policy: whoever runs it could fetch it with curl
-    and pass it on the standard input. The policy is for the urls a node
-    fetches from a configuration, as the sources of the keys and the images
-    of the virtual machines:
-  ```
-  OSVC_SSRF_ALLOWED_URL
-  OSVC_SSRF_BLOCKED_URL
-  OSVC_SSRF_ALLOWED_CIDR
-  OSVC_SSRF_BLOCKED_CIDR
-  OSVC_SSRF_ENABLE_REDIRECTS
-  ```
+    redirects to. A source rule qualified `noredirect`, `allow url
+    https://mirror.example.com/* noredirect`, follows no redirect. The api
+    of an array of the cluster configuration is root's to name, and is held
+    to no rule: its client follows a redirect of a download only, as every
+    client. The url a command is given, `om|ox <path> create --config
+    <url>` and `om|ox <path> key add|change --from <url>`, is fetched by the
+    command itself, with no SSRF policy: whoever runs it could fetch it with
+    curl and pass it on the standard input.
+
+    The endpoints a namespace chooses, the server of a registry and the url of
+    a store of a namespace, are held to rules ending in another list, which
+    refuses the loopback, unspecified, link-local and multicast addresses, the
+    cluster nodes and the objects of the other namespaces, and allows the
+    objects of the namespace, of the namespaces its `share` names, and any
+    address the cluster does not know of, a server of another site or cluster
+    in a private range included. The endpoint rules name these addresses with
+    the live nouns `cluster`, `namespace <namespace>|.`, `share` and
+    `objects`, resolved at each check from the addresses the daemon knows, so
+    an object moving is followed. They are resolved only when a check reaches
+    a rule naming them, and each resolution is kept on the node: while the
+    daemon does not answer, a rule deciding first needs nothing of it, and the
+    others use the addresses known from before, a warning saying their age,
+    so the syncs and the pulls of a namespace go on. With nothing known from
+    before, they refuse. Root confines a namespace with the
+    `endpoint_rules` of its configuration, read before `node.endpoint_rules`:
+    `allow address 10.20.0.0/24 for sftp deny any`. The registries and the
+    stores of the system namespace, root's, are held to no rule.
+
+    `om node config migrate` and `om cluster config migrate` write
+    `node.allowed_urls` as source rules and `node.allowed_cidrs` as endpoint
+    rules for fetch. The `OSVC_SSRF_ALLOWED_URL`, `OSVC_SSRF_BLOCKED_URL`,
+    `OSVC_SSRF_ALLOWED_CIDR`, `OSVC_SSRF_BLOCKED_CIDR` and
+    `OSVC_SSRF_ENABLE_REDIRECTS` variables are no longer read: write their
+    values as rules, `noredirect` on the source rules for the redirects
+    refused.
 
 * **Cluster certificate authority lifecycle**:
 
@@ -1545,6 +1614,20 @@ writable.
 These changes apply to the `container.docker`, `container.podman` and
 `container.oci` drivers, and to the `task.docker` and `task.podman` drivers,
 which share the same executor.
+
+* **The secret environment variables of a container or a task are given in an env file:**
+    The variables an `environment` entry reads from a sec, and the
+    `secrets_environment` ones, were set in the environment of the docker
+    or podman command, which passed them on with `-e <name>`: a name chosen
+    by a namespace administrator, as `DOCKER_HOST`, `CONTAINERS_CONF` or
+    `LD_PRELOAD`, was read by the engine command, or the loader, as root.
+    They are now written in an env file of the run alone, readable by the
+    account the engine runs as, named with `--env-file` and removed after
+    the run, so they are in no command line and no environment of the
+    engine. An env file holds a value per line: a secret value holding a line
+    break, as a pem key, is refused, the error saying so. Install such a key
+    as a file of a volume, with the `install` keyword, and give the
+    container the path of the file.
 
 * **Changed behaviour, the resolver of a container:**
     om writes the `/etc/resolv.conf` of the container and bind mounts it, in

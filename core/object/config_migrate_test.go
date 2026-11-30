@@ -624,3 +624,12 @@ tags = delay_snap
 	_, ok = setOf(m, "app#1.delay_snap")
 	assert.False(t, ok, "a resource other than a sync keeps its tags")
 }
+
+// A registry_creds is reported and kept: the registry object replacing it
+// holds credentials no rule writes.
+func TestObjectMigrationReportsRegistryCreds(t *testing.T) {
+	m := migrationOf(t, "[container#1]\ntype = docker\nimage = alpine\nregistry_creds = creds\n")
+	require.Len(t, m.Refusals, 1)
+	assert.Contains(t, m.Refusals[0], "container#1.registry_creds = creds is kept: a registry object replaces it")
+	assert.Empty(t, m.Unsets)
+}

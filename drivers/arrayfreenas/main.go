@@ -1247,23 +1247,18 @@ func (t Array) addISCSIPortal(ctx context.Context, params CreateISCSIPortalParam
 	return &data, nil
 }
 
+// safeClient returns the client of the api of the array. The array is one
+// of the cluster configuration, root's: the client is held to no SSRF
+// policy, and follows a redirect of a download only.
 func (t *Array) safeClient(u *url.URL) (*http.Client, error) {
-	c, err := uri.SafeHttpClient(u.String())
-	if err != nil {
-		return nil, err
-	}
+	c := uri.TrustedHttpClient()
 	c.Timeout = t.timeout()
 	if u.Scheme == "https" {
 		if transport, ok := c.Transport.(*http.Transport); ok {
-			// The transport of the ssrf-safe client carries no tls
-			// configuration: it sets a DialContext and nothing else. Writing
-			// InsecureSkipVerify through the nil one panicked, which is every
-			// call to an https array api.
 			if transport.TLSClientConfig == nil {
 				transport.TLSClientConfig = &tls.Config{}
 			}
 			transport.TLSClientConfig.InsecureSkipVerify = t.insecure()
-			c.Transport = transport
 		}
 	}
 	return c, nil
@@ -1276,10 +1271,6 @@ func basicAuth(username, password string) string {
 
 func (t *Array) newRequest(ctx context.Context, method string, path string, params map[string]string, data interface{}) (*http.Request, error) {
 	fpath := t.api() + Head + path
-	// Verify URL
-	if _, _, err := uri.CheckHttpUrl(fpath); err != nil {
-		return nil, err
-	}
 	baseURL, err := url.Parse(fpath)
 	if err != nil {
 		return nil, err

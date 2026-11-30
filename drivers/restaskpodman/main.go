@@ -99,6 +99,7 @@ func (t *T) container() *rescontainerpodman.T {
 			Limit:                     t.Limit,
 			StopTimeout:               t.StopTimeout,
 			RegistryCreds:             t.RegistryCreds,
+			Registry:                  t.Registry,
 			PullTimeout:               t.PullTimeout,
 			StartTimeout:              startTimeout,
 			LogOutputs:                t.LogOutputs,

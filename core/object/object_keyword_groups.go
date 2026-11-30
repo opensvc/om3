@@ -161,6 +161,13 @@ var (
 		Order: 70,
 	}
 
+	objectGroupRegistry = keywords.Group{
+		ID:    "registry",
+		Name:  "Registry",
+		Text:  keywords.NewText(fs, "text/group/registry"),
+		Order: 70,
+	}
+
 	objectGroupTimeouts = keywords.Group{
 		ID:    "timeouts",
 		Name:  "Timeouts",
@@ -189,6 +196,7 @@ var (
 		objectGroupClaim,
 		objectGroupACME,
 		objectGroupStore,
+		objectGroupRegistry,
 		objectGroupTimeouts,
 	}
 )

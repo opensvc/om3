@@ -13,15 +13,20 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/util/plog"
+	"github.com/opensvc/om3/v3/util/uri"
 )
 
 // allowLocalURLs opens the node policy to the test servers.
 func allowLocalURLs(t *testing.T) {
-	url, cidr := rawconfig.SSRFAllowedURL, rawconfig.SSRFAllowedCIDR
-	rawconfig.SSRFAllowedURL, rawconfig.SSRFAllowedCIDR = []string{"*"}, []string{"127.0.0.0/8"}
-	t.Cleanup(func() { rawconfig.SSRFAllowedURL, rawconfig.SSRFAllowedCIDR = url, cidr })
+	setPolicyRules(t, "allow any", "allow address 127.0.0.0/8")
+}
+
+// setPolicyRules sets the rules of the node policy for the test.
+func setPolicyRules(t *testing.T, sources, endpoints string) {
+	rules := uri.PolicyRules
+	t.Cleanup(func() { uri.PolicyRules = rules })
+	uri.PolicyRules = func() (string, string) { return sources, endpoints }
 }
 
 func TestDownloadImage(t *testing.T) {
@@ -53,9 +58,7 @@ func TestDownloadImage(t *testing.T) {
 }
 
 func TestDownloadImageObeysThePolicy(t *testing.T) {
-	url := rawconfig.SSRFAllowedURL
-	rawconfig.SSRFAllowedURL = nil
-	defer func() { rawconfig.SSRFAllowedURL = url }()
+	setPolicyRules(t, "", "")
 	_, err := downloadImage(context.Background(), "http://127.0.0.1:1/image", t.TempDir(), 1)
 	assert.ErrorContains(t, err, "reject url")
 }

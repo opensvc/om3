@@ -566,8 +566,11 @@ var rules = map[string]Group{
 			},
 			"store": {
 				Grant:  rbac.GrantRoot,
-				Reason: "a store of the cluster configuration, named bare, requires the root grant: name a store of a sec, from <sec> store#<name>",
-				Denies: valueOnly(func(value string) bool { return !strings.HasPrefix(strings.TrimSpace(value), "from ") }),
+				Reason: "a store of the cluster configuration, named bare, requires the root grant: name a store object by its path, ./store/<name> or system/store/<name>, or a store of a sec, from <sec> store#<name>",
+				Denies: valueOnly(func(value string) bool {
+					value = strings.TrimSpace(value)
+					return !strings.HasPrefix(value, "from ") && !strings.Contains(value, "/")
+				}),
 			},
 			"exclude":      {},
 			"include_refs": {},
@@ -678,10 +681,16 @@ var rules = map[string]Group{
 			Grant:  rbac.GrantRoot,
 			Reason: reasonRoot,
 		},
-		// The environment of the creation of a lxc container, whose type
-		// requires the root grant already, is held to the same rule as
-		// the environment of the other types.
-		"create_environment": environmentSourceRule,
+		// The environment of the creation of a lxc container is the one
+		// of lxc-create and of its template, run as root on the node, not
+		// the one of the container: a name the loader, a shell or an
+		// interpreter reads, as LD_PRELOAD, PATH or BASH_ENV, would run
+		// code of the namespace as root. The type requires the root grant
+		// already, and a section root made stays editable by the
+		// namespace administrator: its environment does not.
+		"create_environment":         rootRule,
+		"create_secrets_environment": rootRule,
+		"create_configs_environment": rootRule,
 		// The limits of the processes of the container, see limitRootRule.
 		"limit_as":      {},
 		"limit_core":    limitRootRule,
@@ -879,6 +888,9 @@ var rules = map[string]Group{
 				// so which ones are the namespace's is not its to say.
 				"rootless_users":  squatterRule,
 				"rootless_groups": squatterRule,
+				// The endpoints the stores and the registries of a
+				// namespace may reach are the cluster's to say.
+				"endpoint_rules": squatterRule,
 			},
 
 			// The size a volume is asked to hold is what the pool claim of
@@ -1452,7 +1464,7 @@ func DeniedByDriver(grants rbac.Grants, kind naming.Kind, section, option, value
 	}
 	// The url of a store is held to the schemes of its type: the rule of
 	// the keyword knows the ones of every type, not which the section runs.
-	if group, _, _ := strings.Cut(section, "#"); group == "store" && option == "url" && !hasStoreScheme(value, typ) && !grants.HasGrant(rbac.GrantRoot) {
+	if group, _, _ := strings.Cut(section, "#"); (group == "store" || (kind == naming.KindStore && section == "DEFAULT")) && option == "url" && !hasStoreScheme(value, typ) && !grants.HasGrant(rbac.GrantRoot) {
 		return fmt.Errorf("a url of a %s store other than %s://, as a directory of the node, %s", typ, strings.Join(storeSchemes[typ], ":// or "), reasonRoot)
 	}
 	if typ == "kvm" && deniesKVMKeyword(option, value) && !grants.HasGrant(rbac.GrantRoot) {

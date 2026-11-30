@@ -45,6 +45,13 @@ func (t *CmdStoreSnapshotList) Run() error {
 		// The api answers newest first, for a page to show the latest:
 		// listed whole, oldest first, as om lists them.
 		slices.Reverse(resp.JSON200.Items)
+		// The snapshots of the stores the selector and the namespace of
+		// the store commands select, as store objects.
+		items, err := commoncmd.SelectStores(resp.JSON200.Items, func(item api.StoreSnapshot) string { return item.Store }, t.ObjectSelector)
+		if err != nil {
+			return err
+		}
+		resp.JSON200.Items = items
 		commoncmd.LocalStoreSnapshots(resp.JSON200.Items)
 		return output.Renderer{
 			DefaultOutput: "tab=STORE:store,PATH:path,CREATED_AT:created_at,SNAPSHOT:id,CLUSTER:cluster_name,NODE:node,MEMBERS:members[*],PROTECTED:protected,NOTE:note",

@@ -53,7 +53,7 @@ jobs:
           dir="keywords-$version"
           mkdir -p "$dir"
           echo "$version" >"$dir/version"
-          for kind in node cluster svc vol sec cfg usr; do
+          for kind in node cluster svc vol sec cfg usr registry; do
             ./bin/om "$kind" config doc >"$dir/$kind.md"
             ./bin/om "$kind" config doc -o json >"$dir/$kind.json"
           done

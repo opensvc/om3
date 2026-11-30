@@ -59,6 +59,8 @@ esac
 // image is none of its business.
 func TestPrefetch(t *testing.T) {
 	env := testhelper.Setup(t)
+	// registry.example.com is no name of the DNS.
+	t.Cleanup(object.SetCheckNamespaceEndpoint(func(string, string) error { return nil }))
 	dir := fakeDocker(t)
 	nodesInfo := fmt.Sprintf(`{%q: {"labels": {}}}`, hostname.Hostname())
 	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "var", "nodes_info.json"), []byte(nodesInfo), 0o644))
@@ -178,6 +180,8 @@ func TestOrderImageSourceNodes(t *testing.T) {
 // holds the image, nor this one.
 func TestPrefetchCopiesFromTheNodesOfTheObject(t *testing.T) {
 	env := testhelper.Setup(t)
+	// registry.example.com is no name of the DNS.
+	t.Cleanup(object.SetCheckNamespaceEndpoint(func(string, string) error { return nil }))
 	dir := fakeDocker(t)
 	localhost := hostname.Hostname()
 	nodesInfo := fmt.Sprintf(`{%q: {"labels": {}}, "n2": {"labels": {}}, "n3": {"labels": {}}, "n4": {"labels": {}}}`, localhost)

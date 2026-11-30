@@ -72,6 +72,8 @@ url = /srv/backups
 
 	_, err = n.Store("remote", reader("backup"))
 	assert.ErrorContains(t, err, "no store#remote section in the cluster configuration", "a bare name is a store of the cluster configuration")
+	_, err = n.Store("DEFAULT", reader("backup"))
+	assert.ErrorContains(t, err, "no store#DEFAULT section in the cluster configuration", "the DEFAULT section is no store")
 
 	items := n.ListStores()
 	refs := make([]string, len(items))
@@ -79,4 +81,67 @@ url = /srv/backups
 		refs[i] = item.Store
 	}
 	assert.Contains(t, refs, "from backup/sec/stores store#remote")
+}
+
+// A store object is named by its path, ./store/<name> for one of the
+// namespace of the object using it, and is used by the namespaces its share
+// admits. One of a namespace is reached over the network, its url held to
+// the endpoint rules. One of the system namespace is root's: it may be a
+// directory of each node, and its url is not held to the rules.
+func TestStoreObject(t *testing.T) {
+	env := testhelper.Setup(t)
+	env.InstallFile("../../testdata/nodes_info.json", "var/nodes_info.json")
+	env.InstallFile("../../testdata/cluster.conf", "etc/cluster.conf")
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+	var checked []string
+	t.Cleanup(object.SetCheckStoreEndpoint(func(url string) error {
+		checked = append(checked, url)
+		return nil
+	}))
+	mk := func(p naming.Path, conf string) {
+		t.Helper()
+		s, err := object.NewStore(p, object.WithConfigData([]byte(conf)))
+		require.NoError(t, err)
+		require.NoError(t, s.Config().Commit())
+	}
+	mk(naming.Path{Namespace: "backup", Kind: naming.KindStore, Name: "remote"}, "[DEFAULT]\ntype = tar\nurl = sftp://backup@sftp.example/srv/backups\nshare = prd1\n")
+	mk(naming.Path{Namespace: "backup", Kind: naming.KindStore, Name: "local"}, "[DEFAULT]\ntype = tar\nurl = /srv/backups\n")
+	mk(naming.Path{Namespace: "system", Kind: naming.KindStore, Name: "main"}, "[DEFAULT]\ntype = tar\nurl = /srv/backups\nshared = true\nshare = *\n")
+
+	n, err := object.NewNode(object.WithVolatile(true))
+	require.NoError(t, err)
+	reader := func(ns string) naming.Path { return naming.Path{Namespace: ns, Kind: naming.KindSvc, Name: "web"} }
+
+	s, err := n.Store("./store/remote", reader("backup"))
+	require.NoError(t, err)
+	assert.Equal(t, "backup/store/remote", s.Ref())
+	assert.Equal(t, []string{"sftp://backup@sftp.example/srv/backups"}, checked)
+
+	_, err = n.Store("backup/store/remote", reader("prd1"))
+	assert.NoError(t, err, "a namespace the store shares with")
+	_, err = n.Store("backup/store/remote", reader("prd2"))
+	assert.EqualError(t, err, `store "backup/store/remote": not usable from the prd2 namespace`)
+	_, err = n.Store("backup/store/nope", reader("prd2"))
+	assert.EqualError(t, err, `store "backup/store/nope": not usable from the prd2 namespace`, "a store that does not exist")
+	_, err = n.Store("./store/nope", reader("backup"))
+	assert.ErrorContains(t, err, "does not exist")
+	_, err = n.Store("./store/local", reader("backup"))
+	assert.ErrorContains(t, err, "reached over the network")
+	_, err = n.Store("./sec/remote", reader("backup"))
+	assert.ErrorContains(t, err, "is not a store")
+
+	checked = nil
+	s, err = n.Store("system/store/main", reader("prd2"))
+	require.NoError(t, err, "a store of the system namespace may be a directory of the node")
+	assert.Equal(t, "system/store/main", s.Ref())
+	assert.Empty(t, checked, "its url is root's")
+
+	items := n.ListStores()
+	refs := make([]string, len(items))
+	for i, item := range items {
+		refs[i] = item.Store
+	}
+	assert.Contains(t, refs, "backup/store/remote")
+	assert.Contains(t, refs, "system/store/main")
 }

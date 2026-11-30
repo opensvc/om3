@@ -1,0 +1,33 @@
+The rules judging the url a configuration has the node fetch, as the source
+of a key or the image of a virtual machine: which content the node trusts.
+What is fetched ends up where the users of the cluster can read it, the ones
+with no root grant included, so the urls allowed are to be sources root
+trusts.
+
+One rule per line, `allow` or `deny`, followed by `url <pattern>` or `any`.
+The first rule matching the url decides it. The rules are read before the
+ones ending every list:
+
+    allow url https://raw.githubusercontent.com/opensvc/*
+    allow url https://github.com/opensvc/*/releases/*
+    deny any
+
+so what the opensvc organization publishes is allowed with no rule, and a
+rule written here can refuse it: `deny url https://github.com/*`.
+
+A pattern matches the url with its port and its path normalized, `*`
+matching any text, `/` included: `https://cloud-images.ubuntu.com/*`.
+
+The url is judged once, as the configuration names it. A redirect is
+followed to wherever the source sends it, its address held to the
+node.endpoint_rules: a release download,
+`https://github.com/<owner>/<repo>/releases/*`, needs no rule for the
+storage it redirects to. A source redirecting anywhere passes its trust on:
+write narrow patterns, or qualify the rule `noredirect`, for the url to be
+fetched and no redirect it answers with followed:
+
+    allow url https://mirror.example.com/* noredirect
+
+The value of the node configuration replaces the one of the cluster
+configuration. In the one-line form, as `om config set` writes it, a verb
+starts a rule: `allow url https://a.example/* deny any` is two rules.

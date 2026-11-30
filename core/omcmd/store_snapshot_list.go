@@ -51,6 +51,11 @@ func (t *CmdStoreSnapshotList) Run() error {
 			refs = append(refs, item.Store)
 		}
 	}
+	// The stores the selector and the namespace of the store commands
+	// select, as store objects.
+	if refs, err = commoncmd.SelectStores(refs, func(s string) string { return s }, t.ObjectSelector); err != nil {
+		return err
+	}
 	ctx := context.Background()
 	l := make([]storeSnapshot, 0)
 	var errs error

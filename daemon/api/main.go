@@ -29,6 +29,12 @@ const (
 	HeaderImageID     = "OM-Image-Id"
 	HeaderImageIDKind = "OM-Image-Id-Kind"
 	HeaderPlatform    = "OM-Platform"
+
+	// HeaderImageGrant is the identities of the credentials the image
+	// of an image save response is granted to on the node sending it,
+	// separated by a space, and is not set for an image every resource
+	// may use: see resource.ImageGrant.
+	HeaderImageGrant = "OM-Image-Grant"
 )
 
 // AuditEventPreempted names the server-sent event a daemon audit stream ends

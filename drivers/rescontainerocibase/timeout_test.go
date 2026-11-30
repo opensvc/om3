@@ -25,7 +25,7 @@ func (e *deadlineExecuter) HasImage(context.Context) (bool, string, error) {
 	return e.hasImage, "", nil
 }
 
-func (e *deadlineExecuter) Pull(ctx context.Context) error {
+func (e *deadlineExecuter) Pull(ctx context.Context, _ []byte) error {
 	<-ctx.Done()
 	return ctx.Err()
 }

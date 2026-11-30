@@ -3964,6 +3964,14 @@ paths:
               description: the operating system and the architecture of the node, as linux/amd64
               schema:
                 type: string
+            OM-Image-Grant:
+              description: |
+                the identities of the credentials the image is granted to on
+                the node, separated by a space: a requester pulling with
+                other ones does not load the archive, and pulls the image
+                with its own. Not set for an image every resource may use.
+              schema:
+                type: string
           content:
             application/octet-stream:
               schema:
@@ -10745,6 +10753,8 @@ components:
         csum:
           description: the checksum of the configuration file
           type: string
+        datastore:
+          $ref: '#/components/schemas/DataStoreConfig'
         drp:
           type: boolean
         env:
@@ -10792,6 +10802,8 @@ components:
         provision_disabled:
           description: provision=false, the resources being the sysadmin's to make
           type: boolean
+        registry:
+          $ref: '#/components/schemas/RegistryConfig'
         resources:
           type: object
           additionalProperties:
@@ -10821,6 +10833,8 @@ components:
           description: how long a start may take, in nanoseconds
           type: integer
           format: int64
+        store:
+          $ref: '#/components/schemas/StoreConfig'
         stonith:
           type: boolean
         subsets:
@@ -12391,6 +12405,83 @@ components:
         - $ref: '#/components/schemas/ObjectUsr'
         - $ref: '#/components/schemas/ObjectVol'
         - $ref: '#/components/schemas/ObjectVolConfig'
+        - $ref: '#/components/schemas/ObjectDataStore'
+        - $ref: '#/components/schemas/ObjectRegistry'
+        - $ref: '#/components/schemas/ObjectStore'
+
+    ObjectDataStore:
+      type: object
+      description: |
+        What the objects holding keys have in common, a cfg, a sec, a usr, a
+        registry or a store: their keys counted and their size as stored,
+        never their names nor their values, and the namespaces they share
+        with.
+      properties:
+        datastore:
+          $ref: '#/components/schemas/DataStoreConfig'
+
+    DataStoreConfig:
+      type: object
+      description: |
+        The keys of an object holding keys counted, their size as stored, and
+        the namespaces it shares with.
+      required:
+        - keys
+        - size
+      properties:
+        keys:
+          type: integer
+          example: 3
+        size:
+          type: integer
+          format: int64
+          example: 4096
+        share:
+          type: array
+          items:
+            type: string
+          example: ["ns1", "ns2"]
+
+    ObjectRegistry:
+      type: object
+      description: What a registry is, the server its pulls log in to, and as whom.
+      properties:
+        registry:
+          $ref: '#/components/schemas/RegistryConfig'
+
+    RegistryConfig:
+      type: object
+      description: The server the pulls through a registry log in to, and as whom.
+      required:
+        - server
+      properties:
+        server:
+          type: string
+          example: "registry.example.com:5000"
+        username:
+          type: string
+          example: "puller"
+
+    ObjectStore:
+      type: object
+      description: What a store is, the tool keeping the backups, and where.
+      properties:
+        store:
+          $ref: '#/components/schemas/StoreConfig'
+
+    StoreConfig:
+      type: object
+      description: The tool a store keeps the backups with, and where.
+      required:
+        - type
+        - url
+      properties:
+        type:
+          type: string
+          example: "plakar"
+        url:
+          type: string
+          example: "sftp://backup@sftp.example/srv/plakar"
 
     ObjectFrozen:
       type: string
@@ -12488,6 +12579,13 @@ components:
           type: integer
           format: int64
           example: 10737418240
+        used:
+          type: integer
+          format: int64
+          description: |
+            what the volume holds, the most an instance measured, absent
+            when no instance measured it
+          example: 1073741824
       required:
         - pool
         - size

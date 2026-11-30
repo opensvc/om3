@@ -444,6 +444,9 @@ func (t *Manager) configFileCheck() error {
 			cfg.VolConfig.Charges = charger.PoolCharges()
 		}
 	}
+	cfg.DataStore = dataStoreConfig(t.path.Kind, cf)
+	cfg.Registry = registryConfig(t.path.Kind, cf)
+	cfg.Store = storeConfig(t.path.Kind, cf)
 	if actor, ok := any(t.configure).(object.Actor); ok {
 		cfg.ActorConfig = &instance.ActorConfig{
 			App:                 cf.GetString(keyApp),

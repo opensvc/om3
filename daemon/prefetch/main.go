@@ -723,6 +723,10 @@ func (t *Manager) sweep() {
 // checkStore asks the store of the engine of a key whether it holds its
 // image. It answers checked false for a store the daemon does not read: the
 // one of a user, or of an engine no driver registered.
+//
+// An image granted to other credentials than the ones of the key is not
+// held for the key: its prefetch pulls it with them, and the registry
+// decides.
 func checkStore(ctx context.Context, pull resource.Pull) (bool, string, bool, error) {
 	if pull.Store != "" {
 		return false, "", false, nil
@@ -734,6 +738,9 @@ func checkStore(ctx context.Context, pull resource.Pull) (bool, string, bool, er
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
 	present, id, err := store.Has(ctx, pull)
+	if present && !resource.ImageAllowed(pull, id) {
+		present = false
+	}
 	return present, id, true, err
 }
 

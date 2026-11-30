@@ -8,6 +8,13 @@ import (
 	"github.com/opensvc/om3/v3/core/status"
 )
 
+// Compat is the compatibility level of the agent, which the nodes publish
+// in their status: a cluster whose nodes say different ones runs agents
+// that do not read the same configurations. Level 1 is the agent knowing
+// the registry and the store object kinds, which om cluster config migrate
+// waits for on every node before it writes store objects.
+const Compat uint64 = 1
+
 type (
 	Status struct {
 		Agent        string                      `json:"agent"`

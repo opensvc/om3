@@ -94,8 +94,11 @@ type (
 func Start(ctx context.Context, subQS pubsub.QueueSizer, p naming.Path, cfg instance.Config, imonStarter IMonStarter) error {
 	localhost := hostname.Hostname()
 	status := object.Status{
-		Scope:    cfg.Scope,
-		Priority: cfg.Priority,
+		Scope:     cfg.Scope,
+		Priority:  cfg.Priority,
+		DataStore: cfg.DataStore,
+		Registry:  cfg.Registry,
+		Store:     cfg.Store,
 	}
 	if cfg.VolConfig != nil {
 		status.VolStatus = &object.VolStatus{
@@ -323,6 +326,9 @@ func (t *Manager) worker() {
 				} else {
 					t.status.VolStatus = nil
 				}
+				t.status.DataStore = c.Value.DataStore
+				t.status.Registry = c.Value.Registry
+				t.status.Store = c.Value.Store
 
 				t.srcEvent = c
 
@@ -470,7 +476,29 @@ func (t *Manager) updateStatus() {
 		updateFrozen()
 		updatePlacementState()
 	}
+	t.updateVolUsed()
 	t.update()
+}
+
+// updateVolUsed sets what a volume holds, the most an instance measured, as
+// a listing of the volumes shows it: the instances of a shared volume
+// measure the same data, and the one of a volume of a node alone is the one
+// holding it.
+func (t *Manager) updateVolUsed() {
+	if t.status.VolStatus == nil {
+		return
+	}
+	var used *int64
+	for _, instStatus := range t.instStatus {
+		if instStatus.Usage == nil {
+			continue
+		}
+		if used == nil || instStatus.Usage.Used > *used {
+			v := instStatus.Usage.Used
+			used = &v
+		}
+	}
+	t.status.VolStatus.Used = used
 }
 
 func (t *Manager) attachActiveAuditIfAny() {

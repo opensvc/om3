@@ -1,0 +1,9 @@
+The namespaces whose objects may pull with the registry, or `*` for all of
+them. By default, a registry is used by the objects of its own namespace
+alone.
+
+A share gives the right to use the registry, never to read its keys: the
+containers of the namespaces named log in with its credentials, through the
+agent, and no command of theirs decodes its password. The cluster
+administrator offers a registry to every namespace from the system
+namespace: `system/registry/mirror` with `share = *`.

@@ -39,6 +39,13 @@ type (
 
 		*ActorStatus
 		*VolStatus
+
+		// DataStore, Registry and Store are what the configuration of an
+		// object holding keys says of it, as the node publishing its
+		// configuration read it: see instance.Config.
+		DataStore *instance.DataStoreConfig `json:"datastore,omitempty"`
+		Registry  *instance.RegistryConfig  `json:"registry,omitempty"`
+		Store     *instance.StoreConfig     `json:"store,omitempty"`
 	}
 
 	ActorStatus struct {
@@ -63,6 +70,10 @@ type (
 	VolStatus struct {
 		Pool string `json:"pool,omitempty"`
 		Size int64  `json:"size,omitempty"`
+
+		// Used is what the volume holds, the most an instance measured,
+		// absent when no instance measured it.
+		Used *int64 `json:"used,omitempty"`
 	}
 )
 
@@ -214,6 +225,10 @@ func (s *VolStatus) DeepCopy() *VolStatus {
 		return nil
 	}
 	newStatus := *s
+	if s.Used != nil {
+		used := *s.Used
+		newStatus.Used = &used
+	}
 	return &newStatus
 }
 
@@ -225,5 +240,18 @@ func (s *Status) DeepCopy() *Status {
 	newStatus.ActorStatus = s.ActorStatus.DeepCopy()
 	newStatus.VolStatus = s.VolStatus.DeepCopy()
 	newStatus.Scope = deepcopy.Slice(s.Scope)
+	if s.DataStore != nil {
+		ds := *s.DataStore
+		ds.Share = deepcopy.Slice(s.DataStore.Share)
+		newStatus.DataStore = &ds
+	}
+	if s.Registry != nil {
+		registry := *s.Registry
+		newStatus.Registry = &registry
+	}
+	if s.Store != nil {
+		store := *s.Store
+		newStatus.Store = &store
+	}
 	return &newStatus
 }

@@ -18,7 +18,6 @@ import (
 
 	"github.com/opensvc/om3/v3/core/array"
 	"github.com/opensvc/om3/v3/core/object"
-	"github.com/opensvc/om3/v3/core/rawconfig"
 )
 
 // fakeNAS is a TrueNAS api holding datasets, extents, targets, initiators
@@ -353,18 +352,6 @@ func newFakeArray(t *testing.T, f *fakeNAS) *Array {
 	t.Helper()
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-
-	// The fake listens on the loopback, which the ssrf policy blocks.
-	allowedURL, blockedURL := rawconfig.SSRFAllowedURL, rawconfig.SSRFBlockedURL
-	allowedCIDR, blockedCIDR := rawconfig.SSRFAllowedCIDR, rawconfig.SSRFBlockedCIDR
-	t.Cleanup(func() {
-		rawconfig.SSRFAllowedURL, rawconfig.SSRFBlockedURL = allowedURL, blockedURL
-		rawconfig.SSRFAllowedCIDR, rawconfig.SSRFBlockedCIDR = allowedCIDR, blockedCIDR
-	})
-	rawconfig.SSRFAllowedURL = []string{srv.URL + "/*"}
-	rawconfig.SSRFBlockedURL = []string{}
-	rawconfig.SSRFAllowedCIDR = []string{"127.0.0.0/8"}
-	rawconfig.SSRFBlockedCIDR = []string{}
 
 	config := fmt.Sprintf(`
 [array#A]

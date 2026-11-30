@@ -6,6 +6,7 @@ func init() {
 	kind := "cfg"
 
 	cmdObject := commoncmd.NewCmdCfg()
+	commoncmd.FlagSelectorNamespace(cmdObject.PersistentFlags())
 	cmdObjectConfig := commoncmd.NewCmdObjectConfig(kind)
 	cmdObjectEdit := newCmdObjectEdit(kind)
 	cmdObjectInstance := commoncmd.NewCmdObjectInstance(kind)

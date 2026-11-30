@@ -1,0 +1,8 @@
+The namespaces whose objects may back up into the store, or `*` for all of
+them. By default, a store is used by the objects of its own namespace alone.
+
+A share gives the right to write runs into the store and to restore the
+ones of the namespace, never to read its keys: the sync.store resources of
+the namespaces named reach it with its credentials, through the agent. The
+cluster administrator offers a store to every namespace from the system
+namespace: `system/store/main` with `share = *`.

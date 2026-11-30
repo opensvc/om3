@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/core/resource"
 	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/daemon/daemonauth"
@@ -99,6 +100,25 @@ func TestGetNodeImageSave(t *testing.T) {
 		assert.Equal(t, resource.ImageIDManifest, rec.Header().Get(api.HeaderImageIDKind))
 		assert.Equal(t, resource.NodePlatform(), rec.Header().Get(api.HeaderPlatform))
 		assert.Equal(t, echo.MIMEOctetStream, rec.Header().Get(echo.HeaderContentType))
+	})
+
+	t.Run("the grant of the image comes with it", func(t *testing.T) {
+		rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+		defer rawconfig.Load(map[string]string{})
+		rec := get(t, root, "testengine", "app", "registry.example.com/app:1")
+		assert.Empty(t, rec.Header().Values(api.HeaderImageGrant), "an image of no grant is every resource's")
+
+		granted := store.pull
+		granted.Creds = "ns1/sec/a"
+		require.NoError(t, resource.RecordImagePulled(granted, "sha256:abc"))
+		granted.Creds = "ns2/sec/b"
+		require.NoError(t, resource.RecordImagePulled(granted, "sha256:abc"))
+		rec = get(t, root, "testengine", "app", "registry.example.com/app:1")
+		assert.Equal(t, "ns1/sec/a ns2/sec/b", rec.Header().Get(api.HeaderImageGrant))
+
+		require.NoError(t, resource.RecordImagePulled(granted, "sha256:former"))
+		rec = get(t, root, "testengine", "app", "registry.example.com/app:1")
+		assert.Empty(t, rec.Header().Values(api.HeaderImageGrant), "the grant of a former image grants nothing")
 	})
 
 	t.Run("an engine not telling the kind of its ids still sends it", func(t *testing.T) {

@@ -1,0 +1,31 @@
+The rules the endpoints the namespace chooses are held to, the servers of
+its registries and the urls of its stores, read before the
+`node.endpoint_rules` and the rules ending every such list. Root writes
+them: they confine a namespace, as its pg limits do.
+
+One rule per line, `allow` or `deny`, followed by `address <address or
+range>`, `cluster`, the addresses of the nodes, `namespace <namespace>` or
+`namespace .`, the addresses of the objects of a namespace, `share`, the ones
+of the objects of the namespaces the share of the store or registry names,
+`objects`, the ones of every object of the cluster, or `any`, and optionally
+`for <use>...`. The first rule matching decides.
+
+The rules ending every list refuse the loopback, unspecified, link-local and
+multicast addresses, the nodes and the objects of the other namespaces, and
+allow the objects of the namespace and of its share, and any address the
+cluster does not know of:
+
+    deny cluster
+    allow namespace .
+    allow share
+    deny objects
+    allow any
+
+So a namespace reaches a server of another site or cluster with no rule,
+and is confined to one with:
+
+    allow address 10.20.0.0/24 for sftp
+    deny any
+
+The addresses of the nodes and of the objects are the ones the daemon knows
+at each check: an object moving to another address is followed.

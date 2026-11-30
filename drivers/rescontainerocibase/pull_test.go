@@ -50,6 +50,7 @@ type prefetchExecuter struct {
 	pullErr  error
 	loadErr  error
 	pulls    int
+	auth     []byte
 	loads    []string
 	id       string
 
@@ -70,8 +71,9 @@ func (e *prefetchExecuter) HasImage(context.Context) (bool, string, error) {
 	return false, "", nil
 }
 
-func (e *prefetchExecuter) Pull(context.Context) error {
+func (e *prefetchExecuter) Pull(_ context.Context, auth []byte) error {
 	e.pulls++
+	e.auth = auth
 	if e.pullErr != nil {
 		return e.pullErr
 	}
@@ -117,6 +119,7 @@ type peer struct {
 	err      error
 	asked    *[]string
 	closed   int
+	grants   []string
 }
 
 func (t *peer) Node() string { return t.node }
@@ -144,7 +147,7 @@ func (t *peer) Save(_ context.Context, pull resource.Pull) (*resource.ImageArchi
 	if idKind == "" {
 		idKind = resource.ImageIDConfig
 	}
-	return &resource.ImageArchive{ID: id, IDKind: strings.TrimPrefix(idKind, "none"), Platform: platform, Body: &closeCounter{Reader: strings.NewReader(archive), n: &t.closed}}, nil
+	return &resource.ImageArchive{ID: id, IDKind: strings.TrimPrefix(idKind, "none"), Platform: platform, Grants: t.grants, Body: &closeCounter{Reader: strings.NewReader(archive), n: &t.closed}}, nil
 }
 
 type closeCounter struct {
@@ -382,10 +385,10 @@ func (a pullArgs) PullArgs() *args.T {
 // status of the resource shows after a failed prefetch.
 func TestAFailedPullSaysWhatTheEngineSaid(t *testing.T) {
 	e := NewExecutor("/bin/sh", pullArgs{script: "echo pulling; echo 'Error response from daemon: manifest unknown' >&2; exit 1"}, testLogger{})
-	err := e.Pull(context.Background())
+	err := e.Pull(context.Background(), nil)
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "Error response from daemon: manifest unknown")
-	require.NoError(t, NewExecutor("/bin/sh", pullArgs{script: "echo pulled >&2"}, testLogger{}).Pull(context.Background()))
+	require.NoError(t, NewExecutor("/bin/sh", pullArgs{script: "echo pulled >&2"}, testLogger{}).Pull(context.Background(), nil))
 }
 
 // Inspect answers there is no container, or the stopped one left: the
@@ -802,12 +805,15 @@ func TestPrefetchPrefersAPeerOfTheSameEngine(t *testing.T) {
 }
 
 // A copy is bound by the pull_timeout, as a pull is, and no credentials go
-// to the nodes: the key they are asked names none.
+// to the nodes: the key they are asked names none. The pull from the
+// registry logs in with them.
 func TestPrefetchAsksThePeersWithNoCredentialsWithinThePullTimeout(t *testing.T) {
 	var asked []resource.Pull
 	var deadline bool
 	e := &prefetchExecuter{}
 	bt := btToPrefetch(t, e)
+	setupRegistryEnv(t)
+	setupRegistryCreds(t, naming.Path{Namespace: "ns1", Kind: naming.KindSec, Name: "creds"}, map[string]string{"config.json": testRegistryAuth})
 	bt.RegistryCreds = "creds"
 	timeout := time.Minute
 	bt.PullTimeout = &timeout
@@ -824,6 +830,7 @@ func TestPrefetchAsksThePeersWithNoCredentialsWithinThePullTimeout(t *testing.T)
 	}
 	assert.True(t, deadline)
 	assert.Equal(t, "ns1/sec/creds", bt.pullKey().Creds, "the key of the outcome keeps them")
+	assert.Equal(t, testRegistryAuth, string(e.auth), "the pull logs in with them")
 }
 
 // sourceFunc is a node named n2 answering with a function.
@@ -833,4 +840,79 @@ func (t sourceFunc) Node() string { return "n2" }
 
 func (t sourceFunc) Save(ctx context.Context, pull resource.Pull) (*resource.ImageArchive, error) {
 	return t(ctx, pull)
+}
+
+// An image the store holds, granted to other credentials than the ones of
+// the resource, is pulled with them, from the registry and not from a node:
+// the registry decides, and the pull grants it to them too.
+func TestPrefetchPullsAnImageGrantedToOtherCredentials(t *testing.T) {
+	var asked []string
+	e := &prefetchExecuter{hasImage: true, id: "sha256:private"}
+	bt := btToPrefetch(t, e)
+	other := bt.pullKey()
+	other.Creds = "ns9/sec/other"
+	require.NoError(t, resource.RecordImagePulled(other, "sha256:private"))
+	n2 := &peer{node: "n2", asked: &asked, holds: map[resource.Pull]string{nginxOn("docker"): "sha256:private"}}
+
+	report, err := bt.Prefetch(context.Background(), []resource.ImageSource{n2})
+	require.NoError(t, err)
+	assert.Equal(t, resource.PrefetchPulled, report.State)
+	assert.Equal(t, resource.PrefetchSourceRegistry, report.Source)
+	assert.Equal(t, 1, e.pulls)
+	assert.Empty(t, asked, "no node is asked")
+	assert.Nil(t, must(resource.ImageGrantsOf(other, "sha256:private")), "pulled with the credentials of the node: every resource's")
+
+	// Granted to the credentials of the resource, it is used as it is.
+	require.NoError(t, resource.RecordImageGrants(other, "sha256:private", []string{"ns9/sec/other", ""}))
+	report, err = bt.Prefetch(context.Background(), nil)
+	require.NoError(t, err)
+	assert.Equal(t, resource.PrefetchPresent, report.State)
+	assert.Equal(t, 1, e.pulls)
+}
+
+// A node holding the image granted to other credentials does not hand it
+// over: the image is pulled from the registry. One granting it to the
+// credentials of the resource does, and the grant comes with the copy.
+func TestPrefetchCopiesAGrantedImageToItsCredentialsAlone(t *testing.T) {
+	var asked []string
+	e := &prefetchExecuter{}
+	bt := btToPrefetch(t, e)
+	n2 := &peer{node: "n2", asked: &asked, grants: []string{"ns9/sec/other"}, holds: map[resource.Pull]string{nginxOn("docker"): "sha256:private"}}
+
+	report, err := bt.Prefetch(context.Background(), []resource.ImageSource{n2})
+	require.NoError(t, err)
+	assert.Equal(t, resource.PrefetchSourceRegistry, report.Source)
+	assert.Empty(t, e.loads)
+	assert.Equal(t, 1, e.pulls)
+	assert.Equal(t, 1, n2.closed, "the archive is closed unread")
+
+	e = &prefetchExecuter{}
+	bt = btToPrefetch(t, e)
+	n2 = &peer{node: "n2", grants: []string{"ns9/sec/other", ""}, holds: map[resource.Pull]string{nginxOn("docker"): "sha256:private"}}
+	report, err = bt.Prefetch(context.Background(), []resource.ImageSource{n2})
+	require.NoError(t, err)
+	assert.Equal(t, "peer n2", report.Source)
+	assert.Zero(t, e.pulls)
+	assert.Equal(t, []string{"ns9/sec/other", ""}, must(resource.ImageGrantsOf(bt.pullKey(), "sha256:private")), "the grant of the node comes with the copy")
+}
+
+// A start finding the image granted to other credentials pulls it with the
+// ones of the resource before it runs the container.
+func TestStartPullsAnImageGrantedToOtherCredentials(t *testing.T) {
+	e := &prefetchExecuter{hasImage: true, id: "sha256:private"}
+	bt := btToPrefetch(t, e)
+	other := bt.pullKey()
+	other.Creds = "ns9/sec/other"
+	require.NoError(t, resource.RecordImagePulled(other, "sha256:private"))
+	assert.False(t, bt.imageAllowed("sha256:private"))
+	require.NoError(t, bt.pull(context.Background()))
+	assert.True(t, bt.imageAllowed("sha256:private"), "the pull grants it")
+}
+
+// must returns v, the test failing on err.
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

@@ -2037,7 +2037,7 @@ func newCmdObjectContainerLogs(kind string) *cobra.Command {
 	commoncmd.FlagNodeSelector(flags, &options.NodeSelector)
 	commoncmd.FlagRIDWithCompletion(cmd, &options.RID)
 	flags.BoolVarP(&options.Follow, "follow", "f", false, "follow log output")
-	flags.IntVarP(&options.Lines, "lines", "n", 100, "number of lines to show")
+	flags.IntVar(&options.Lines, "lines", 100, "number of lines to show")
 	return cmd
 }
 

@@ -1,0 +1,8 @@
+The username the pulls log in to the server with, the password being the
+`password` key of the registry:
+
+    om ns1/registry/corp key add --name password --value "$PASSWORD"
+
+A registry with no username logs in with no credentials: its pulls are
+anonymous, and the images they bring are granted to the registry all the
+same.

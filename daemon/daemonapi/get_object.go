@@ -1,6 +1,7 @@
 package daemonapi
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/labstack/echo/v4"
@@ -98,6 +99,7 @@ func (a *DaemonAPI) getObjects(ctx echo.Context, pathSelector *string) (api.Obje
 		return api.ObjectVolConfig{
 			Pool: ostat.Pool,
 			Size: ostat.Size,
+			Used: ostat.Used,
 		}
 	}
 
@@ -117,6 +119,24 @@ func (a *DaemonAPI) getObjects(ctx echo.Context, pathSelector *string) (api.Obje
 			},
 			Data: api.ObjectData{},
 		}
+		if ostat.DataStore != nil {
+			var v api.ObjectDataStore
+			if err := asAPIBlock("datastore", ostat.DataStore, &v); err == nil {
+				_ = d.Data.MergeObjectDataStore(v)
+			}
+		}
+		if ostat.Registry != nil {
+			var v api.ObjectRegistry
+			if err := asAPIBlock("registry", ostat.Registry, &v); err == nil {
+				_ = d.Data.MergeObjectRegistry(v)
+			}
+		}
+		if ostat.Store != nil {
+			var v api.ObjectStore
+			if err := asAPIBlock("store", ostat.Store, &v); err == nil {
+				_ = d.Data.MergeObjectStore(v)
+			}
+		}
 		switch p.Kind {
 		case naming.KindCcfg:
 			d.Data.MergeObjectCore(getCore(p, ostat))
@@ -131,11 +151,22 @@ func (a *DaemonAPI) getObjects(ctx echo.Context, pathSelector *string) (api.Obje
 			d.Data.MergeObjectVolConfig(getObjectVolConfig(ostat))
 			d.Data.MergeObjectActor(getActor(ostat))
 			d.Data.MergeObjectCore(getCore(p, ostat))
-		case naming.KindUsr:
+		case naming.KindUsr, naming.KindRegistry, naming.KindStore:
 			d.Data.MergeObjectCore(getCore(p, ostat))
 		}
 
 		l = append(l, d)
 	}
 	return l, nil
+}
+
+// asAPIBlock sets v, an api type holding one block of the data of an object
+// under name, from the block of the object status: the api declares the
+// fields of each block as the instance configuration does.
+func asAPIBlock(name string, block, v any) error {
+	b, err := json.Marshal(map[string]any{name: block})
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, v)
 }

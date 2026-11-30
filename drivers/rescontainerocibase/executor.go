@@ -238,8 +238,24 @@ func (e *Executor) InspectRefresh(ctx context.Context) (Inspecter, error) {
 // Pull pulls the image of the container. Its output is logged, and what the
 // engine says of a failure is kept for the error too: the error of a
 // prefetch is read in the status of the resource, far from the logs.
-func (e *Executor) Pull(ctx context.Context) error {
-	return e.doExec(ctx, true, true, nil, e.args.PullArgs().Get()...)
+//
+// With auth, a docker config.json, the engine logs in to the registry with
+// it: it is written for the pull alone, and removed after it.
+func (e *Executor) Pull(ctx context.Context, auth []byte) error {
+	a := e.args.PullArgs().Get()
+	if len(auth) == 0 {
+		return e.doExec(ctx, true, true, nil, a...)
+	}
+	cred, err := e.credential()
+	if err != nil {
+		return err
+	}
+	env, cleanup, err := writeRegistryAuth(auth, cred)
+	if err != nil {
+		return fmt.Errorf("write the registry credentials: %w", err)
+	}
+	defer cleanup()
+	return e.doExec(ctx, true, true, env, a...)
 }
 
 func (e *Executor) Remove(ctx context.Context) error {
@@ -264,9 +280,17 @@ func (e *Executor) Run(ctx context.Context) error {
 		} else if commandArgs, err := e.args.RunArgsCommand(); err != nil {
 			return fmt.Errorf("can't prepare command args for run command: %s", err)
 		} else {
+			if len(environ) > 0 {
+				path, cleanup, err := e.writeEnvFile(environ)
+				if err != nil {
+					return fmt.Errorf("can't prepare run command environ: %w", err)
+				}
+				defer cleanup()
+				a.Append("--env-file", path)
+			}
 			a.Append(imageArgs.Get()...)
 			a.Append(commandArgs.Get()...)
-			return e.doExecRunLog(ctx, !e.quietRun(), environ, a.Get()...)
+			return e.doExecRunLog(ctx, !e.quietRun(), nil, a.Get()...)
 		}
 	}
 }
@@ -611,4 +635,14 @@ func (e *Executor) doExecRunLogs(ctx context.Context, a ...string) (<-chan []byt
 	}()
 
 	return logChan, nil
+}
+
+// writeEnvFile writes the environment variables whose values are secrets in
+// an env file of the run, for the engine command: see writeEnvFile.
+func (e *Executor) writeEnvFile(environ map[string]string) (string, func(), error) {
+	cred, err := e.credential()
+	if err != nil {
+		return "", nil, err
+	}
+	return writeEnvFile(environ, cred)
 }

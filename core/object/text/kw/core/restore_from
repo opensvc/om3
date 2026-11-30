@@ -1,6 +1,7 @@
 The snapshot the heads of the object are restored from when they are
-provisioned: `<store> <object path> <snapshot id>`, the store by its name,
-the object the snapshot is of, and the id of the snapshot.
+provisioned: `<store> <object path> <snapshot id>`, the store as a sync.store
+names it, the path of a store object or a store of a sec, the object the
+snapshot is of, and the id of the snapshot.
 
 A provision restores the member of the snapshot named after a resource into
 the head of that resource when it moved the resource from unprovisioned to
