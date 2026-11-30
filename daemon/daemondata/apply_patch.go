@@ -158,6 +158,8 @@ func (d *data) setCacheAndPublish(ev event.Event) error {
 		d.publisher.Pub(c, labelFromPeer)
 	case *msgbus.DaemonStatusUpdated:
 		d.publisher.Pub(c, labelFromPeer)
+	case *msgbus.DaemonListenerCertificateUpdated:
+		d.publisher.Pub(c, labelFromPeer)
 
 	case *msgbus.HeartbeatSecretUpdated:
 		d.publisher.Pub(c, labelFromPeer)

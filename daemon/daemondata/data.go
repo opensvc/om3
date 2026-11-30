@@ -441,6 +441,7 @@ func (d *data) startSubscriptions(ctx context.Context, qs pubsub.QueueSizer) {
 	sub.AddFilter(&msgbus.DaemonDataUpdated{}, d.labelLocalhost)
 	sub.AddFilter(&msgbus.DaemonDnsUpdated{}, d.labelLocalhost)
 	sub.AddFilter(&msgbus.DaemonHeartbeatUpdated{}, d.labelLocalhost)
+	sub.AddFilter(&msgbus.DaemonListenerCertificateUpdated{}, d.labelLocalhost)
 	sub.AddFilter(&msgbus.DaemonListenerUpdated{}, d.labelLocalhost)
 	sub.AddFilter(&msgbus.DaemonRunnerImonUpdated{}, d.labelLocalhost)
 	sub.AddFilter(&msgbus.DaemonSchedulerUpdated{}, d.labelLocalhost)
@@ -523,6 +524,7 @@ func localEventMustBeForwarded(i interface{}) bool {
 	case *msgbus.DaemonDataUpdated:
 	case *msgbus.DaemonDnsUpdated:
 	case *msgbus.DaemonHeartbeatUpdated:
+	case *msgbus.DaemonListenerCertificateUpdated:
 	case *msgbus.DaemonListenerUpdated:
 	case *msgbus.DaemonRunnerImonUpdated:
 	case *msgbus.DaemonSchedulerUpdated:

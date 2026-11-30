@@ -57,6 +57,19 @@ func FetchObjectConfigFile(cli *client.T, p naming.Path) (filename string, updat
 	return
 }
 
+// StatusError is the answer of a peer serving no configuration file, other
+// than a failure to reach it: a 404 says it has no such object, a 401 or a
+// 5xx that it does not serve the node now.
+type StatusError struct {
+	Path   naming.Path
+	Code   int
+	Status string
+}
+
+func (e StatusError) Error() string {
+	return fmt.Sprintf("unexpected get object file %s status %s", e.Path, e.Status)
+}
+
 func fetchFromAPI(cli *client.T, p naming.Path) (b []byte, updated time.Time, err error) {
 	var (
 		mtime time.Time
@@ -66,7 +79,7 @@ func fetchFromAPI(cli *client.T, p naming.Path) (b []byte, updated time.Time, er
 	if err != nil {
 		return
 	} else if resp.StatusCode() != http.StatusOK {
-		err = fmt.Errorf("unexpected get object file %s status %s", p, resp.Status())
+		err = StatusError{Path: p, Code: resp.StatusCode(), Status: resp.Status()}
 		return
 	}
 	if mtime, err = time.Parse(time.RFC3339Nano, resp.HTTPResponse.Header.Get(api.HeaderLastModified)); err != nil {

@@ -250,6 +250,8 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
 ### Configuration & Operations
 
+* **The configurations announced by a peer are fetched until they are**: a fetch failing on its peer, a node unreachable, refusing the token of the node or presenting a certificate it refuses, is parked once its retries over 31 seconds are spent, rather than given up, which left the object missing or stale on the node until its configuration changed again. A single fetch probes the peer every minute, and at once when an event says it may serve again: a heartbeat hearing it again, its listener changing, its certificate installed, which the new `DaemonListenerCertificateUpdated` event says to the peers, the cluster authorities or `system/sec/cert` of the node changing. A fetch succeeding from the peer fetches the parked ones again, `node.max_parallel` at a time, from the peer announcing the most recent configuration of each. A fetch failing on the object, a configuration the node can not read or whose nodes it can not evaluate, waits for the next change of the object or of the cluster configuration. A retry is made from another peer announcing the same version when one does. As v2 compared the configurations of every peer at each pass, a node no longer stays behind its peers.
+
 * **Unified configuration update**: The new `update` command with `--set`, `--unset`, and `--delete` flags allows atomic commits for different types of configuration changes.
 
 * **Quiet mode**: New `--quiet` flag for instance actions disables both progress rendering and console logging, useful for scripts and automation.

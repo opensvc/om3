@@ -2,7 +2,10 @@ package listener
 
 import (
 	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +16,7 @@ import (
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/daemon/daemonauth"
+	"github.com/opensvc/om3/v3/daemon/daemonenv"
 	"github.com/opensvc/om3/v3/daemon/listener/tlssecs"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/util/hostname"
@@ -121,7 +125,7 @@ func (t *T) startCertWatch(ctx context.Context) {
 				case *msgbus.InstanceConfigUpdated:
 					switch {
 					case m.Path == certPath:
-						t.reinstallCertFiles()
+						t.reinstallCertFiles(ctx)
 						// alt_names may have changed: a renewal
 						// rewrites the sec too, and comes back here
 						// with a certificate naming them, which is
@@ -319,8 +323,11 @@ func (t *T) renewTLSSec(ctx context.Context, p naming.Path) {
 	}
 }
 
-// reinstallCertFiles installs the certificate files of system/sec/cert again.
-func (t *T) reinstallCertFiles() {
+// reinstallCertFiles installs the certificate files of system/sec/cert again,
+// which the inet listener presents from the next connection, and says it:
+// the peers whose fetches from this node failed, as on a certificate not
+// naming it, try it again.
+func (t *T) reinstallCertFiles(ctx context.Context) {
 	clusterName, err := getClusterName()
 	if err != nil {
 		t.log.Warnf("cert watch: install %s files: %s", certPath, err)
@@ -328,7 +335,32 @@ func (t *T) reinstallCertFiles() {
 	}
 	if err := t.installCertFiles(clusterName); err != nil {
 		t.log.Warnf("cert watch: install %s files: %s", certPath, err)
+		return
 	}
+	localhost := hostname.Hostname()
+	pubsub.PubFromContext(ctx).Pub(&msgbus.DaemonListenerCertificateUpdated{
+		Node:        localhost,
+		Names:       certFileNames(daemonenv.CertChainFile()),
+		InstalledAt: time.Now(),
+	}, pubsub.Label{"node", localhost})
+}
+
+// certFileNames returns the names the first certificate of the pem file is
+// issued for, and nil when it can not be read.
+func certFileNames(filename string) []string {
+	b, err := os.ReadFile(filename)
+	if err != nil {
+		return nil
+	}
+	block, _ := pem.Decode(b)
+	if block == nil {
+		return nil
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil
+	}
+	return cert.DNSNames
 }
 
 // renewCert renews the certificate of system/sec/cert when its names are not

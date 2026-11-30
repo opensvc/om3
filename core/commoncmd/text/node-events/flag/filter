@@ -36,8 +36,9 @@ Receive only events matching the filtering expression formatted as:
 ### Daemon
 
      DaemonCollectorUpdated, DaemonCtl, DaemonDataUpdated
-     DaemonDnsUpdated, DaemonHeartbeatUpdated, DaemonListenerUpdated
-     DaemonRunnerImonUpdated, DaemonSchedulerUpdated, DaemonStatusUpdated
+     DaemonDnsUpdated, DaemonHeartbeatUpdated, DaemonListenerCertificateUpdated
+     DaemonListenerUpdated, DaemonRunnerImonUpdated, DaemonSchedulerUpdated
+     DaemonStatusUpdated
      WatchDog
      
 ### DNS

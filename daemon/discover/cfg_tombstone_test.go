@@ -28,3 +28,20 @@ func TestAKilledVersionIsNotFetched(t *testing.T) {
 	m.fetchConfigFromRemote(fetchArgs{path: p, peer: "n3", updatedAt: version.Add(-time.Second)})
 	assert.NotContains(t, m.fetcherFrom, p.String(), "an older version")
 }
+
+// A fetch parked of a version deleted since is dropped by the probe of its
+// peer, which probes with a fetch still to make.
+func TestAProbeDropsTheParkedFetchesOfDeletedObjects(t *testing.T) {
+	testhelper.Setup(t)
+	tombstone.InitData()
+	t.Cleanup(tombstone.InitData)
+	killed, err := naming.ParsePath("test/svc/killed")
+	require.NoError(t, err)
+	version := time.Now()
+	tombstone.Data.Set("n1", tombstone.Record{OrchestrationID: "a", Path: killed.String(), Kind: tombstone.KindPurged, Version: version}, true)
+	m := newRetryTestManager(t)
+	m.parkedPeer["n1"] = map[string]fetchArgs{killed.String(): {path: killed, peer: "n1", updatedAt: version, scope: []string{"n1", "n2"}}}
+	m.onPeerProbe(&peerProbe{peer: "n1"})
+	assert.NotContains(t, m.parkedPeer, "n1", "nothing left to fetch from n1")
+	assert.NotContains(t, m.probeTimer, "n1")
+}
