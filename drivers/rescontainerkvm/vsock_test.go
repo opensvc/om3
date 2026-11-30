@@ -148,7 +148,7 @@ func TestOSOption(t *testing.T) {
 		{"older, generic", "  --os-variant", "", "--os-variant", "generic"},
 		{"older, named", "  --os-variant", "rhel9.0", "--os-variant", "rhel9.0"},
 	} {
-		flag, value := osOption([]byte(tc.help), tc.osinfo)
+		flag, value := osOption(virtInstOptions[virtInstOSInfoCap].MatchString(tc.help), tc.osinfo)
 		assert.Equal(t, tc.flag, flag, tc.name)
 		assert.Equal(t, tc.value, value, tc.name)
 	}
@@ -273,4 +273,13 @@ func TestDoHypervisorKeyLeavesAGuestWithNoDevice(t *testing.T) {
 	b, err := os.ReadFile(r.configFile())
 	require.NoError(t, err)
 	assert.Equal(t, definition, string(b))
+}
+
+// The options a virt-install has are read from its help, an option named in
+// another not taken for it: --print-xml is no --xml.
+func TestVirtInstCapsOf(t *testing.T) {
+	old := "usage: virt-install --name NAME\n  --print-xml [XMLONLY]\n  --os-variant DISTRO_VARIANT\n"
+	assert.Empty(t, virtInstCapsOf([]byte(old)), "virt-install 1.5")
+	recent := "  --xml XML  Perform raw XML modifications\n  --osinfo OSINFO\n  --cloud-init [CLOUD_INIT]\n  --vsock VSOCK\n  --print-xml [XMLONLY]\n"
+	assert.Equal(t, []string{virtInstCloudInitCap, virtInstOSInfoCap, virtInstVsockCap, virtInstXMLCap}, virtInstCapsOf([]byte(recent)))
 }

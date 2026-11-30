@@ -1534,8 +1534,7 @@ func (t *T) virtInstWithVsock(ctx context.Context, args []string) []string {
 		t.Log().Infof("this hypervisor has no %s: the guest has no vsock device", hostVsockDevice)
 		return args
 	}
-	b, err := exec.CommandContext(ctx, args[0], "--help").CombinedOutput()
-	if err != nil || !bytes.Contains(b, []byte("--vsock")) {
+	if !hasVirtInstOption(virtInstVsockCap) {
 		t.Log().Infof("%s has no --vsock option: the guest has no vsock device", args[0])
 		return args
 	}
