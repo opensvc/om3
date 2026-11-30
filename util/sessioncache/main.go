@@ -35,6 +35,13 @@ var (
 	// process holds a shared lock on, nil when it does not use the cache.
 	users   *fcntllock.Lock
 	usersMu sync.Mutex
+
+	// keyMu holds a mutex per signature: the lock of a cache file is a
+	// fcntl one, held by the process, which does not exclude the
+	// goroutines of this process from each other, and the one unlocking
+	// first would release the lock of the others.
+	keyMu   sync.Mutex
+	keyMuOf = make(map[string]*sync.Mutex)
 )
 
 // usersFileName is the file of the session cache directory the processes
@@ -49,6 +56,8 @@ func Output(o fcache.Outputter, sig string) (out []byte, err error) {
 	if err := use(); err != nil {
 		return o.Output()
 	}
+	mu := lockKey(sig)
+	defer mu.Unlock()
 	out, err = fcache.Output(o, sig, cacheDir(), maxLockDuration, outputLockP)
 	if errors.Is(err, fs.ErrNotExist) {
 		return o.Output()
@@ -58,7 +67,24 @@ func Output(o fcache.Outputter, sig string) (out []byte, err error) {
 
 // Clear removes the current cached output
 func Clear(sig string) error {
+	mu := lockKey(sig)
+	defer mu.Unlock()
 	return fcache.Clear(sig, cacheDir(), maxLockDuration, outputLockP)
+}
+
+// lockKey locks the mutex of the signature sig, and returns it, to unlock.
+// The goroutines of the process use a cache file one at a time, the
+// processes of the session excluded by its fcntl lock.
+func lockKey(sig string) *sync.Mutex {
+	keyMu.Lock()
+	mu, ok := keyMuOf[sig]
+	if !ok {
+		mu = &sync.Mutex{}
+		keyMuOf[sig] = mu
+	}
+	keyMu.Unlock()
+	mu.Lock()
+	return mu
 }
 
 // use takes a shared lock on the users file of the session cache, once per

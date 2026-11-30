@@ -1,10 +1,13 @@
 package sessioncache
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -191,4 +194,46 @@ func TestUseFailingLeaksNoFile(t *testing.T) {
 		assert.Equal(t, []byte("out"), out)
 	}
 	assert.LessOrEqual(t, countFDs(), before+2, "no file left open by the failed locks")
+}
+
+// The goroutines of a process asking a same output run the command once, and
+// all read it whole, cleared meanwhile or not: a fcntl lock alone does not
+// exclude them from each other.
+func TestOutputConcurrentGoroutines(t *testing.T) {
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	defer func() { _ = PurgeCache() }()
+
+	want := bytes.Repeat([]byte("vg0 1 2 0 wz--n- 10g 5g\n"), 4096)
+	var calls atomic.Int32
+	o := outputterFunc(func() ([]byte, error) {
+		calls.Add(1)
+		time.Sleep(20 * time.Millisecond)
+		return want, nil
+	})
+
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			out, err := Output(o, "vgs")
+			assert.Nil(t, err)
+			assert.True(t, bytes.Equal(want, out), "an output read whole, got %d bytes", len(out))
+		})
+	}
+	wg.Wait()
+	assert.Equal(t, int32(1), calls.Load(), "the command run once")
+
+	for i := range 40 {
+		wg.Go(func() {
+			if i%4 == 0 {
+				assert.Nil(t, Clear("vgs"))
+				return
+			}
+			out, err := Output(o, "vgs")
+			assert.Nil(t, err)
+			assert.True(t, bytes.Equal(want, out), "an output read whole, got %d bytes", len(out))
+		})
+	}
+	wg.Wait()
 }
