@@ -10753,6 +10753,8 @@ components:
         csum:
           description: the checksum of the configuration file
           type: string
+        datastore:
+          $ref: '#/components/schemas/DataStoreConfig'
         drp:
           type: boolean
         env:
@@ -10800,6 +10802,8 @@ components:
         provision_disabled:
           description: provision=false, the resources being the sysadmin's to make
           type: boolean
+        registry:
+          $ref: '#/components/schemas/RegistryConfig'
         resources:
           type: object
           additionalProperties:
@@ -10829,6 +10833,8 @@ components:
           description: how long a start may take, in nanoseconds
           type: integer
           format: int64
+        store:
+          $ref: '#/components/schemas/StoreConfig'
         stonith:
           type: boolean
         subsets:
@@ -12412,56 +12418,70 @@ components:
         with.
       properties:
         datastore:
-          type: object
-          required:
-            - keys
-            - size
-          properties:
-            keys:
-              type: integer
-              example: 3
-            size:
-              type: integer
-              format: int64
-              example: 4096
-            share:
-              type: array
-              items:
-                type: string
-              example: ["ns1", "ns2"]
+          $ref: '#/components/schemas/DataStoreConfig'
+
+    DataStoreConfig:
+      type: object
+      description: |
+        The keys of an object holding keys counted, their size as stored, and
+        the namespaces it shares with.
+      required:
+        - keys
+        - size
+      properties:
+        keys:
+          type: integer
+          example: 3
+        size:
+          type: integer
+          format: int64
+          example: 4096
+        share:
+          type: array
+          items:
+            type: string
+          example: ["ns1", "ns2"]
 
     ObjectRegistry:
       type: object
       description: What a registry is, the server its pulls log in to, and as whom.
       properties:
         registry:
-          type: object
-          required:
-            - server
-          properties:
-            server:
-              type: string
-              example: "registry.example.com:5000"
-            username:
-              type: string
-              example: "puller"
+          $ref: '#/components/schemas/RegistryConfig'
+
+    RegistryConfig:
+      type: object
+      description: The server the pulls through a registry log in to, and as whom.
+      required:
+        - server
+      properties:
+        server:
+          type: string
+          example: "registry.example.com:5000"
+        username:
+          type: string
+          example: "puller"
 
     ObjectStore:
       type: object
       description: What a store is, the tool keeping the backups, and where.
       properties:
         store:
-          type: object
-          required:
-            - type
-            - url
-          properties:
-            type:
-              type: string
-              example: "plakar"
-            url:
-              type: string
-              example: "sftp://backup@sftp.example/srv/plakar"
+          $ref: '#/components/schemas/StoreConfig'
+
+    StoreConfig:
+      type: object
+      description: The tool a store keeps the backups with, and where.
+      required:
+        - type
+        - url
+      properties:
+        type:
+          type: string
+          example: "plakar"
+        url:
+          type: string
+          example: "sftp://backup@sftp.example/srv/plakar"
 
     ObjectFrozen:
       type: string

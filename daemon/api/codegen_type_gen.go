@@ -2078,6 +2078,14 @@ type DataKeyListItems = []DataKeyListItem
 // DataKeys defines model for DataKeys.
 type DataKeys = []DataKey
 
+// DataStoreConfig The keys of an object holding keys counted, their size as stored, and
+// the namespaces it shares with.
+type DataStoreConfig struct {
+	Keys  int       `json:"keys"`
+	Share *[]string `json:"share,omitempty"`
+	Size  int64     `json:"size"`
+}
+
 // DataValueList defines model for DataValueList.
 type DataValueList struct {
 	Items DataKeys          `json:"items"`
@@ -3028,11 +3036,9 @@ type ObjectData struct {
 // never their names nor their values, and the namespaces they share
 // with.
 type ObjectDataStore struct {
-	Datastore *struct {
-		Keys  int       `json:"keys"`
-		Share *[]string `json:"share,omitempty"`
-		Size  int64     `json:"size"`
-	} `json:"datastore,omitempty"`
+	// Datastore The keys of an object holding keys counted, their size as stored, and
+	// the namespaces it shares with.
+	Datastore *DataStoreConfig `json:"datastore,omitempty"`
 }
 
 // ObjectFrozen Frozen is the aggregation of instances frozen states
@@ -3079,10 +3085,8 @@ type ObjectPaths = []string
 
 // ObjectRegistry What a registry is, the server its pulls log in to, and as whom.
 type ObjectRegistry struct {
-	Registry *struct {
-		Server   string  `json:"server"`
-		Username *string `json:"username,omitempty"`
-	} `json:"registry,omitempty"`
+	// Registry The server the pulls through a registry log in to, and as whom.
+	Registry *RegistryConfig `json:"registry,omitempty"`
 }
 
 // ObjectSec defines model for ObjectSec.
@@ -3090,10 +3094,8 @@ type ObjectSec = ObjectCore
 
 // ObjectStore What a store is, the tool keeping the backups, and where.
 type ObjectStore struct {
-	Store *struct {
-		Type string `json:"type"`
-		Url  string `json:"url"`
-	} `json:"store,omitempty"`
+	// Store The tool a store keeps the backups with, and where.
+	Store *StoreConfig `json:"store,omitempty"`
 }
 
 // ObjectSvc defines model for ObjectSvc.
@@ -3590,6 +3592,12 @@ type Region struct {
 	Size    uint64 `json:"size"`
 }
 
+// RegistryConfig The server the pulls through a registry log in to, and as whom.
+type RegistryConfig struct {
+	Server   string  `json:"server"`
+	Username *string `json:"username,omitempty"`
+}
+
 // RelayMessage defines model for RelayMessage.
 type RelayMessage struct {
 	ClusterID   string    `json:"cluster_id"`
@@ -3871,6 +3879,12 @@ type StoreClusterStats struct {
 	Objects       int        `json:"objects"`
 	Protected     int        `json:"protected"`
 	Runs          int        `json:"runs"`
+}
+
+// StoreConfig The tool a store keeps the backups with, and where.
+type StoreConfig struct {
+	Type string `json:"type"`
+	Url  string `json:"url"`
 }
 
 // StoreItem defines model for StoreItem.
