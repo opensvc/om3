@@ -3716,6 +3716,11 @@ paths:
         For internal use only.
 
         Used by the CRM to send to a node a drbd configuration file fragment to install.
+
+        A configuration replacing one of the node is to name its members
+        still, as one a member joining sends, else it is refused, 409. A
+        resource up on the node is adjusted to it, the former configuration
+        put back when the adjust fails.
       tags:
         - node
       security:
@@ -3740,6 +3745,8 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        409:
+          $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
       x-internal: true

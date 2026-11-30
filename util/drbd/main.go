@@ -504,8 +504,13 @@ func (t *T) CreateMD(ctx context.Context, maxPeers int) error {
 	return cmd.Run()
 }
 
+// HasMD says whether the backing device of the resource holds drbd
+// metadata. A dump-md failing for another reason, as a configuration not
+// defining the resource for this host, is an error saying what drbdadm
+// said: the command is logged too, for the provision failing on it to tell.
 func (t *T) HasMD(ctx context.Context) (bool, error) {
 	hasMeta := true
+	var lastStderr string
 	args := []string{"--", "--force", "dump-md", t.res}
 	cmd := command.New(
 		command.WithName(drbdadm),
@@ -514,9 +519,12 @@ func (t *T) HasMD(ctx context.Context) (bool, error) {
 			if strings.Contains(s, "No valid meta data found") {
 				hasMeta = false
 			}
+			if s = strings.TrimSpace(s); s != "" {
+				lastStderr = s
+			}
 		}),
 		command.WithLogger(t.log),
-		command.WithCommandLogLevel(zerolog.TraceLevel),
+		command.WithCommandLogLevel(zerolog.InfoLevel),
 		command.WithContext(ctx),
 	)
 	err := cmd.Run()
@@ -524,6 +532,9 @@ func (t *T) HasMD(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	if err != nil {
+		if lastStderr != "" {
+			return false, fmt.Errorf("%s: %w", lastStderr, err)
+		}
 		return false, err
 	}
 	return true, nil

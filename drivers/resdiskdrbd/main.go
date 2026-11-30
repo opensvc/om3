@@ -21,6 +21,7 @@ import (
 
 	"github.com/opensvc/om3/v3/core/actionrollback"
 	"github.com/opensvc/om3/v3/core/client"
+	"github.com/opensvc/om3/v3/core/clusterlock"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/network"
 	"github.com/opensvc/om3/v3/core/object"
@@ -547,13 +548,15 @@ func (t *T) ProvisionStart(_ context.Context) error {
 	return nil
 }
 
-func (t *T) getDRBDAllocations(ctx context.Context) (map[string]api.DRBDAllocation, error) {
+// getDRBDAllocations reserves a minor and a port on each node, for a while,
+// whose id is also what a peer accepts a configuration file with.
+func (t *T) getDRBDAllocations(ctx context.Context, nodes []string) (map[string]api.DRBDAllocation, error) {
 	allocations := make(map[string]api.DRBDAllocation)
 	c, err := client.New()
 	if err != nil {
 		return nil, err
 	}
-	for _, nodename := range t.Nodes {
+	for _, nodename := range nodes {
 		resp, err := c.GetNodeDRBDAllocationWithResponse(ctx, nodename)
 		switch {
 		case err != nil:
@@ -593,62 +596,67 @@ func (t *T) formatConfig(wr io.Writer, text string, data ResTemplateData) error 
 
 func (t *T) getTemplateData(ctx context.Context, allocations map[string]api.DRBDAllocation) (ResTemplateData, error) {
 	nodesData := make([]NodeTemplateData, 0)
-	obj := t.GetObject().(object.Configurer)
 	for nodeID, nodename := range t.Nodes {
-		var (
-			disk, addr, addrDrbd string
-
-			port int
-		)
 		allocation, ok := allocations[nodename]
 		if !ok {
 			return ResTemplateData{}, fmt.Errorf("drbd allocation for node %s not found", nodename)
 		}
-		if time.Now().After(allocation.ExpiredAt) {
-			return ResTemplateData{}, fmt.Errorf("drbd allocation for node %s has expired", nodename)
-		}
-		dev := fmt.Sprintf("/dev/drbd%d", allocation.Minor)
-		if s, err := obj.Config().EvalAs(key.T{Section: t.RID(), Option: "disk"}, nodename); err != nil {
+		nodeData, err := t.nodeTemplateData(ctx, nodeID, nodename, allocation)
+		if err != nil {
 			return ResTemplateData{}, err
-		} else if disk, err = t.diskDevpath(ctx, s.(string)); err != nil {
-			return ResTemplateData{}, fmt.Errorf("disk of node %s: %w", nodename, err)
-		}
-
-		if s, err := obj.Config().EvalAs(key.T{Section: t.RID(), Option: "addr"}, nodename); (err != nil) || (s == "") {
-			if ip, err := t.getNodeIP(nodename); err != nil {
-				return ResTemplateData{}, err
-			} else {
-				addr = ip.String()
-			}
-		} else {
-			addr = s.(string)
-		}
-
-		if i, err := obj.Config().EvalAs(key.T{Section: t.RID(), Option: "port"}, nodename); err != nil {
-			// EvalAs will error because the port kw has no default
-			port = allocation.Port
-		} else {
-			// TODO: remove to not let the user bug ?
-			port = i.(int)
-		}
-
-		ip := net.ParseIP(addr)
-		if ip.To4() == nil {
-			addrDrbd = fmt.Sprintf("ipv6 [%s]:%d", ip, port)
-		} else {
-			addrDrbd = fmt.Sprintf("ipv4 %s:%d", ip, port)
-		}
-
-		nodeData := NodeTemplateData{
-			Name:   nodename,
-			Addr:   addrDrbd,
-			Disk:   disk,
-			Device: dev,
-			NodeId: nodeID,
 		}
 		nodesData = append(nodesData, nodeData)
 	}
 	return ResTemplateData{Name: t.Res, Nodes: nodesData}, nil
+}
+
+// nodeTemplateData returns what the on section of the node in the
+// configuration of the resource says: its device of the minor it allocated,
+// its disk, its address and port, and its node-id.
+func (t *T) nodeTemplateData(ctx context.Context, nodeID int, nodename string, allocation api.DRBDAllocation) (NodeTemplateData, error) {
+	var (
+		disk, addr, addrDrbd string
+
+		port int
+	)
+	obj := t.GetObject().(object.Configurer)
+	if time.Now().After(allocation.ExpiredAt) {
+		return NodeTemplateData{}, fmt.Errorf("drbd allocation for node %s has expired", nodename)
+	}
+	dev := fmt.Sprintf("/dev/drbd%d", allocation.Minor)
+	if s, err := obj.Config().EvalAs(key.T{Section: t.RID(), Option: "disk"}, nodename); err != nil {
+		return NodeTemplateData{}, err
+	} else if disk, err = t.diskDevpath(ctx, s.(string)); err != nil {
+		return NodeTemplateData{}, fmt.Errorf("disk of node %s: %w", nodename, err)
+	}
+	if s, err := obj.Config().EvalAs(key.T{Section: t.RID(), Option: "addr"}, nodename); (err != nil) || (s == "") {
+		if ip, err := t.getNodeIP(nodename); err != nil {
+			return NodeTemplateData{}, err
+		} else {
+			addr = ip.String()
+		}
+	} else {
+		addr = s.(string)
+	}
+	if i, err := obj.Config().EvalAs(key.T{Section: t.RID(), Option: "port"}, nodename); err != nil {
+		// EvalAs will error because the port kw has no default
+		port = allocation.Port
+	} else {
+		port = i.(int)
+	}
+	ip := net.ParseIP(addr)
+	if ip.To4() == nil {
+		addrDrbd = fmt.Sprintf("ipv6 [%s]:%d", ip, port)
+	} else {
+		addrDrbd = fmt.Sprintf("ipv4 %s:%d", ip, port)
+	}
+	return NodeTemplateData{
+		Name:   nodename,
+		Addr:   addrDrbd,
+		Disk:   disk,
+		Device: dev,
+		NodeId: nodeID,
+	}, nil
 }
 
 func (t *T) getTemplateText() (string, error) {
@@ -720,15 +728,31 @@ func (t *T) getNodeIPWithGetAddrInfo(nodename string) (net.IP, error) {
 
 }
 
-// TODO: Acquire/Release cluster lock
-func (t *T) lock(_ context.Context) error {
-	//lockName := "drivers.resources.disk.drbd.allocate"
-	return nil
+// lockResWait bounds the wait for the cluster lock of a resource, which a
+// node making it, or joining it, holds the while.
+var lockResWait = 2 * time.Minute
+
+// lockRes takes the cluster lock of the resource res, which serializes, across
+// the nodes, the reading of its members and the writing of its
+// configuration: two nodes joining at once would take the same node-id, and a
+// leader would make again a resource a peer holds. It returns a context ending
+// with its lease, and what releases it. A variable for the tests.
+var lockRes = func(ctx context.Context, res, holder string) (context.Context, func(), error) {
+	lock, err := clusterlock.Acquire(ctx, "drbd/"+res, clusterlock.Options{Holder: holder, Wait: lockResWait})
+	if err != nil {
+		return nil, nil, fmt.Errorf("drbd %s: cluster lock: %w", res, err)
+	}
+	lockCtx, cancel := lock.WithDeadline(ctx)
+	return lockCtx, func() {
+		cancel()
+		// A release that fails leaves the lock to its lease.
+		_ = lock.Release(context.Background())
+	}, nil
 }
 
-// TODO: Acquire/Release cluster lock
-func (t *T) unlock(_ context.Context) error {
-	return nil
+// lockHolder says who holds the lock of the resource, for a listing.
+func (t *T) lockHolder() string {
+	return hostname.Hostname() + " " + t.Path.String() + " " + t.RID()
 }
 
 func (t *T) fetchConfigFromNode(ctx context.Context, nodename string) ([]byte, error) {
@@ -775,13 +799,7 @@ func (t *T) writeConfig(ctx context.Context) error {
 		t.Log().Infof("%s already exists", cf)
 		return nil
 	}
-	if err := t.lock(ctx); err != nil {
-		return err
-	}
-	defer func() {
-		_ = t.unlock(ctx)
-	}()
-	allocations, err := t.getDRBDAllocations(ctx)
+	allocations, err := t.getDRBDAllocations(ctx, t.Nodes)
 	if err != nil {
 		return err
 	}
@@ -805,6 +823,12 @@ func (t *T) writeConfig(ctx context.Context) error {
 	}
 	b, err := os.ReadFile(cf)
 	if err != nil {
+		return err
+	}
+	// The max-peers every member makes its metadata with, said for the
+	// nodes joining later to make theirs the same: see drbd.ResMaxPeers.
+	b = drbd.ResWithMaxPeers(b, t.maxPeers())
+	if err := os.WriteFile(cf, b, 0644); err != nil {
 		return err
 	}
 	if err := t.sendConfig(ctx, b, allocations); err != nil {
@@ -856,6 +880,8 @@ func (t *T) sendConfigToNode(ctx context.Context, nodename string, allocationID 
 		return fmt.Errorf("%s", resp.JSON401)
 	case 403:
 		return fmt.Errorf("%s", resp.JSON403)
+	case 409:
+		return fmt.Errorf("%s", resp.JSON409)
 	case 500:
 		return fmt.Errorf("%s", resp.JSON500)
 	default:
@@ -1027,13 +1053,202 @@ func (t *T) connectPeer(ctx context.Context, nodename, peerNodeID string) error 
 	}
 }
 
+// ProvisionAsFollower makes the resource on this node from the configuration
+// of a peer, adding this node to it when it is not a member yet, as a node
+// added to the volume: see join.
 func (t *T) ProvisionAsFollower(ctx context.Context) error {
 	actionrollback.Register(ctx, func(ctx context.Context) error {
 		return t.UnprovisionAsFollower(ctx)
 	})
-	if err := t.fetchConfig(ctx); err != nil {
+	if err := t.lockedJoin(ctx, nil); err != nil {
 		return err
 	}
+	return t.provisionJoined(ctx)
+}
+
+// ProvisionAsLeader makes the resource, its configuration written for every
+// node, the data of this node made primary. A resource a peer holds already,
+// as when this node, added to the volume, sorts first, is joined instead: made
+// again, its configuration would replace the one of the members, and the
+// empty disk of this node be made primary over their data.
+func (t *T) ProvisionAsLeader(ctx context.Context) error {
+	lockCtx, unlock, err := lockRes(ctx, t.Res, t.lockHolder())
+	if err != nil {
+		return err
+	}
+	if !file.Exists(drbd.ResConfigFile(t.Res)) {
+		if peer, b := t.peerConfig(lockCtx); b != nil {
+			t.Log().Infof("drbd %s is a resource of node %s already: join it", t.Res, peer)
+			actionrollback.Register(ctx, func(ctx context.Context) error {
+				return t.UnprovisionAsFollower(ctx)
+			})
+			err := t.lockedJoin(lockCtx, b)
+			unlock()
+			if err != nil {
+				return err
+			}
+			return t.provisionJoined(ctx)
+		}
+	}
+	actionrollback.Register(ctx, func(ctx context.Context) error {
+		return t.UnprovisionAsLeader(ctx)
+	})
+	err = t.writeConfig(lockCtx)
+	unlock()
+	if err != nil {
+		return err
+	}
+	if err := t.provisionCommon(ctx); err != nil {
+		return err
+	}
+	if err := t.drbd(ctx).PrimaryForce(ctx); err != nil {
+		return err
+	}
+	return t.drbd(ctx).StartConnections(ctx)
+}
+
+// peerConfig returns the configuration of the resource a peer holds, and the
+// peer, nil when none does: a peer whose instance says the resource is
+// provisioned there. A configuration a peer keeps of a provision that failed,
+// which the leader could not take back, is not a resource to join: the leader
+// makes it again.
+func (t *T) peerConfig(ctx context.Context) (string, []byte) {
+	c, err := client.New()
+	if err != nil {
+		return "", nil
+	}
+	for _, nodename := range t.Nodes {
+		if nodename == hostname.Hostname() || !t.provisionedOn(ctx, c, nodename) {
+			continue
+		}
+		if b, err := t.fetchConfigFromNode(ctx, nodename); err == nil && len(b) > 0 {
+			return nodename, b
+		}
+	}
+	return "", nil
+}
+
+// provisionedOn says whether the instance of the object on the node says the
+// resource is provisioned there.
+func (t *T) provisionedOn(ctx context.Context, c *client.T, nodename string) bool {
+	resp, err := c.GetInstanceWithResponse(ctx, nodename, t.Path.Namespace, t.Path.Kind, t.Path.Name)
+	if err != nil || resp.JSON200 == nil || resp.JSON200.Data.Status == nil {
+		return false
+	}
+	rstat, ok := resp.JSON200.Data.Status.Resources[t.RID()]
+	return ok && rstat.IsProvisioned.State == provisioned.True
+}
+
+// lockedJoin installs the configuration of the resource, b, or the one of a
+// peer when nil, and adds this node to it when it is not a member: see join.
+// The cluster lock of the resource is taken unless ctx holds it.
+func (t *T) lockedJoin(ctx context.Context, b []byte) error {
+	if b == nil {
+		lockCtx, unlock, err := lockRes(ctx, t.Res, t.lockHolder())
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		ctx = lockCtx
+		if err := t.fetchConfig(ctx); err != nil {
+			return err
+		}
+	} else if err := os.WriteFile(drbd.ResConfigFile(t.Res), b, 0644); err != nil {
+		return err
+	}
+	return t.join(ctx)
+}
+
+// onSectionText is the on section of a member joining a resource, as the
+// default template writes it.
+const onSectionText = `    on {{.Name}} {
+        device    {{.Device}};
+        disk      {{.Disk}};
+        meta-disk internal;
+        address   {{.Addr}};
+        node-id   {{.NodeId}};
+    }
+
+`
+
+// join adds this node to the configuration of the resource when it is not a
+// member, as v2 did: the least node-id the members do not hold, the minor and
+// the port this node allocates, its section and its name in the mesh. The
+// members receive the configuration and adjust their resource, which then
+// connects to this node: its metadata, made new, resyncs from them.
+//
+// The members keep their node-ids, the slots of their peers in their
+// metadata: the configuration is not made again from the template, which
+// numbers the nodes in their order. A configuration made from a template of
+// the cluster, which om does not know the shape of, is not extended.
+func (t *T) join(ctx context.Context) error {
+	cf := drbd.ResConfigFile(t.Res)
+	b, err := os.ReadFile(cf)
+	if err != nil {
+		return err
+	}
+	me := hostname.Hostname()
+	others := slices.DeleteFunc(drbd.ResHosts(b), func(s string) bool { return s == me })
+	maxPeers, ok := drbd.ResMaxPeers(b)
+	if !ok {
+		// A resource made before om said it: its members made their
+		// metadata for the nodes it was made for, the ones other than
+		// this node.
+		maxPeers = t.maxPeers()
+		if t.MaxPeers == 0 {
+			maxPeers = maxPeersFor(len(others))
+		}
+	}
+	if drbd.ResHasHost(b, me) {
+		if !ok {
+			return os.WriteFile(cf, drbd.ResWithMaxPeers(b, maxPeers), 0644)
+		}
+		return nil
+	}
+	if len(others)+1 > maxPeers+1 {
+		return fmt.Errorf("drbd %s: the metadata of the members has %d peer slots, all taken by %s: node %s can not join", t.Res, maxPeers, strings.Join(others, " "), me)
+	}
+	if t.Template != "" {
+		return fmt.Errorf("drbd %s: the configuration has no section of node %s, and one made from the template %s is not extended by om: add the node to it", t.Res, me, t.Template)
+	}
+	members := drbd.ResHosts(b)
+	allocations, err := t.getDRBDAllocations(ctx, append(slices.Clone(members), me))
+	if err != nil {
+		return err
+	}
+	nodeData, err := t.nodeTemplateData(ctx, drbd.ResNextNodeID(b), me, allocations[me])
+	if err != nil {
+		return err
+	}
+	var section strings.Builder
+	if templ, err := template.New("on").Parse(onSectionText); err != nil {
+		return err
+	} else if err := templ.Execute(&section, nodeData); err != nil {
+		return err
+	}
+	nb, err := drbd.ResAddHost(b, me, section.String())
+	if err != nil {
+		return fmt.Errorf("drbd %s: add node %s: %w", t.Res, me, err)
+	}
+	nb = drbd.ResWithMaxPeers(nb, maxPeers)
+	t.Log().Infof("drbd %s: join the members %s as node-id %d", t.Res, strings.Join(members, " "), nodeData.NodeId)
+	if err := os.WriteFile(cf, nb, 0644); err != nil {
+		return err
+	}
+	for _, nodename := range members {
+		if nodename == me {
+			continue
+		}
+		if err := t.sendConfigToNode(ctx, nodename, allocations[nodename].ID, nb); err != nil {
+			return fmt.Errorf("drbd %s: send the configuration naming node %s to %s: %w", t.Res, me, nodename, err)
+		}
+	}
+	return nil
+}
+
+// provisionJoined makes the metadata of the resource, brings it up and
+// connects it to the members, which resync it.
+func (t *T) provisionJoined(ctx context.Context) error {
 	if err := t.provisionCommon(ctx); err != nil {
 		return err
 	}
@@ -1051,22 +1266,6 @@ func (t *T) ProvisionAsFollower(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-func (t *T) ProvisionAsLeader(ctx context.Context) error {
-	actionrollback.Register(ctx, func(ctx context.Context) error {
-		return t.UnprovisionAsLeader(ctx)
-	})
-	if err := t.writeConfig(ctx); err != nil {
-		return err
-	}
-	if err := t.provisionCommon(ctx); err != nil {
-		return err
-	}
-	if err := t.drbd(ctx).PrimaryForce(ctx); err != nil {
-		return err
-	}
-	return t.drbd(ctx).StartConnections(ctx)
 }
 
 func (t *T) provisionCommon(ctx context.Context) error {
@@ -1121,8 +1320,17 @@ func (t *T) wipeUndefinedMD(ctx context.Context) error {
 }
 
 func (t *T) maxPeers() int {
+	return t.maxPeersOf(len(t.Nodes))
+}
+
+// maxPeersFor returns the max-peers a resource of nNodes nodes is made with,
+// max_peers unset.
+func maxPeersFor(nNodes int) int {
+	return (&T{}).maxPeersOf(nNodes)
+}
+
+func (t *T) maxPeersOf(nNodes int) int {
 	v := t.MaxPeers
-	nNodes := len(t.Nodes)
 
 	// minValue could be nNodes-1, but we want to add a slot to allow a server
 	// swap.
@@ -1143,6 +1351,8 @@ func (t *T) maxPeers() int {
 	return v
 }
 
+// CreateMD makes the metadata of the resource, with the max-peers of its
+// members when its configuration says it, as a node joining reads it.
 func (t *T) CreateMD(ctx context.Context) error {
 	if v, err := t.drbd(ctx).HasMD(ctx); err != nil {
 		return err
@@ -1150,7 +1360,27 @@ func (t *T) CreateMD(ctx context.Context) error {
 		t.Log().Infof("resource %s already has metadata", t.Res)
 		return nil
 	}
-	return t.drbd(ctx).CreateMD(ctx, t.maxPeers())
+	b, _ := os.ReadFile(drbd.ResConfigFile(t.Res))
+	return t.drbd(ctx).CreateMD(ctx, t.mdMaxPeers(b))
+}
+
+// mdMaxPeers returns the max-peers of the metadata of the resource whose
+// configuration is b: the one the configuration says, which the members
+// were made with, else the one of the keywords.
+func (t *T) mdMaxPeers(b []byte) int {
+	if v, ok := drbd.ResMaxPeers(b); ok {
+		return v
+	}
+	return t.maxPeers()
+}
+
+// resizePeers returns the peers a resize of the resource whose
+// configuration is b counts the bitmaps of: the max-peers of its metadata,
+// or the one of the keywords when larger, as after a node added. A count
+// too large asks a little more room than needed, one too small leaves the
+// device short.
+func (t *T) resizePeers(b []byte) int64 {
+	return int64(max(t.mdMaxPeers(b), t.maxPeers()))
 }
 
 func (t *T) deleteConfig() error {
@@ -1319,7 +1549,8 @@ func (t *T) ResizePlan(ctx context.Context, to int64) (int64, error) {
 	if _, ok := t.drbd(ctx).(DRBDDriverResizer); !ok {
 		return 0, fmt.Errorf("this drbd driver cannot resize")
 	}
-	return drbdAsks(to, int64(t.maxPeers())), nil
+	b, _ := os.ReadFile(drbd.ResConfigFile(t.Res))
+	return drbdAsks(to, t.resizePeers(b)), nil
 }
 
 // ResizeHandsOut implements resource.ResizeHandsOuter.
@@ -1333,7 +1564,8 @@ func (t *T) ResizeHandsOut(ctx context.Context) (func(below int64) int64, error)
 	if _, ok := t.drbd(ctx).(DRBDDriverResizer); !ok {
 		return nil, fmt.Errorf("this drbd driver cannot resize")
 	}
-	peers := int64(t.maxPeers())
+	b, _ := os.ReadFile(drbd.ResConfigFile(t.Res))
+	peers := t.resizePeers(b)
 	return func(below int64) int64 { return drbdHandsOut(below, peers) }, nil
 }
 

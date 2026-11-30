@@ -636,7 +636,11 @@ func (t *T) ProvisionAsFollower(ctx context.Context) error {
 		return err
 	}
 	if !volume.Path().Exists() {
-		return fmt.Errorf("volume %s does not exist", volume.Path())
+		// The volume is made by the leader, for the nodes it names:
+		// this node is not one, as when added to the object after the
+		// volume was made. Root adds it to the volume, which a
+		// provision then extends to it.
+		return fmt.Errorf("volume %s has no configuration on node %s: add the node to the nodes of %s, then provision", volume.Path(), hostname.Hostname(), volume.Path())
 	}
 	if volumeStatus, err := volume.Status(ctx); err != nil {
 		return err
@@ -692,11 +696,14 @@ func (t *T) UnprovisionAsLeader(ctx context.Context) error {
 	return nil
 }
 
-// Provisioned says the volume of the resource exists and is claimed by the
-// object, as v2 did. A volume existing but not claimed, as one a service
-// created again points at after the purge of its former self, is not: the
-// provision claims it, and the claim is what the volume reads its children
-// from, which its stop, its purge and its sync store wait for.
+// Provisioned says the volume of the resource exists, is claimed by the
+// object, and its instance on this node is provisioned, as v2 did. A volume
+// existing but not claimed, as one a service created again points at after
+// the purge of its former self, is not: the provision claims it, and the
+// claim is what the volume reads its children from, which its stop, its
+// purge and its sync store wait for. A volume whose instance on this node is
+// not provisioned, as on a node added to the volume after it was made, is
+// not either: the provision of the service provisions it there.
 func (t *T) Provisioned(ctx context.Context) (provisioned.T, error) {
 	volume, err := t.Volume()
 	if err != nil {
@@ -709,7 +716,29 @@ func (t *T) Provisioned(ctx context.Context) (provisioned.T, error) {
 	if err != nil {
 		return provisioned.Undef, err
 	}
-	return claimedBy(children, t.Path)
+	claimed, err := claimedBy(children, t.Path)
+	if err != nil || claimed != provisioned.True {
+		return claimed, err
+	}
+	volumeStatus, err := volume.Status(ctx)
+	if err != nil {
+		return provisioned.Undef, err
+	}
+	return localProvisioned(volumeStatus.Provisioned), nil
+}
+
+// localProvisioned is the provisioned state of the resource, the volume
+// claimed, by the one of the instance of the volume on this node: mixed is
+// not provisioned, what is missing being the provision's to make.
+func localProvisioned(v provisioned.T) provisioned.T {
+	switch v {
+	case provisioned.True, provisioned.NotApplicable:
+		return provisioned.True
+	case provisioned.Undef:
+		return provisioned.Undef
+	default:
+		return provisioned.False
+	}
 }
 
 // claimedBy says the children of a volume hold p, on any node.
