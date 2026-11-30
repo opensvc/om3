@@ -280,7 +280,7 @@ encrypted as the keys of a sec.`,
 func NewCmdStoreList() *cobra.Command {
 	return &cobra.Command{
 		Use:     "list",
-		Short:   "list the stores declared in the cluster configuration and in the secs",
+		Short:   "list the store objects",
 		Aliases: []string{"ls"},
 		GroupID: GroupIDQuery,
 	}
