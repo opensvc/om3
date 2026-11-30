@@ -56,7 +56,7 @@ require (
 	github.com/opencontainers/runtime-spec v1.3.0
 	github.com/opensvc/fcache v1.1.1
 	github.com/opensvc/fcntllock v1.0.4
-	github.com/opensvc/flock v1.1.1
+	github.com/opensvc/flock v1.2.0
 	github.com/opensvc/testhelper v1.0.0
 	github.com/pkg/sftp v1.13.10
 	github.com/prometheus/client_golang v1.23.2
