@@ -1,11 +1,17 @@
 package sessioncache
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/opensvc/fcntllock"
 	"github.com/opensvc/testhelper"
 	"github.com/stretchr/testify/assert"
 
@@ -18,6 +24,7 @@ func TestOutput(t *testing.T) {
 	defer cleanup()
 	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": td})
 	defer rawconfig.Load(map[string]string{})
+	defer func() { _ = PurgeCache() }()
 
 	getRealCommandOutput := func() ([]byte, error) {
 		value := []byte(time.Now().Format("15:04:05.000000000"))
@@ -62,4 +69,202 @@ func TestOutput(t *testing.T) {
 			assert.Equalf(t, expected, out, "%q vs %q\n", expected, out)
 		}
 	})
+}
+
+// outputterFunc is an Outputter of a function.
+type outputterFunc func() ([]byte, error)
+
+func (f outputterFunc) Output() ([]byte, error) { return f() }
+
+// The last process of the session using its cache purges it: one exiting
+// first, as an instance action of a multi-object command, leaves it to the
+// others.
+func TestPurgeLeavesTheCacheToAnotherUser(t *testing.T) {
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+
+	_, err := Output(outputterFunc(func() ([]byte, error) { return []byte("a"), nil }), "sig")
+	assert.Nil(t, err)
+	dir := cacheDir()
+
+	// Another process of the session using the cache, as its shared
+	// lock on the users file tells: a fcntl lock is the process's, so it
+	// takes another process.
+	other := exec.Command(os.Args[0], "-test.run=TestHelperUser", "--", filepath.Join(dir, usersFileName))
+	other.Env = append(os.Environ(), "SESSIONCACHE_HELPER=1")
+	stdout, err := other.StdoutPipe()
+	assert.Nil(t, err)
+	assert.Nil(t, other.Start())
+	buf := make([]byte, 6)
+	_, err = io.ReadFull(stdout, buf)
+	assert.Nil(t, err)
+	assert.Equal(t, "locked", string(buf), "the other process holds its lock")
+
+	assert.Nil(t, PurgeCache())
+	_, err = os.Stat(filepath.Join(dir, "sig.out"))
+	assert.Nil(t, err, "the cache another process uses is kept")
+
+	// The other process ended, the last one purges.
+	assert.Nil(t, other.Wait())
+	_, err = Output(outputterFunc(func() ([]byte, error) { return []byte("a"), nil }), "sig")
+	assert.Nil(t, err)
+	assert.Nil(t, PurgeCache())
+	_, err = os.Stat(dir)
+	assert.True(t, os.IsNotExist(err), "the last user purges the cache")
+}
+
+// TestHelperUser is the other process of TestPurgeLeavesTheCacheToAnotherUser:
+// it holds a shared lock on the users file named after --, says so, and holds
+// it 500ms.
+func TestHelperUser(t *testing.T) {
+	if os.Getenv("SESSIONCACHE_HELPER") != "1" {
+		return
+	}
+	path := os.Args[len(os.Args)-1]
+	l := fcntllock.New(path).(*fcntllock.Lock)
+	if err := l.TryRLock(); err != nil {
+		os.Exit(1)
+	}
+	_, _ = os.Stdout.WriteString("locked")
+	time.Sleep(500 * time.Millisecond)
+	os.Exit(0)
+}
+
+// A cache removed while its output is written, as by a process of the session
+// purging it, is a cache miss, not an error.
+func TestOutputOfACacheRemovedMeanwhile(t *testing.T) {
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	defer func() { _ = PurgeCache() }()
+
+	calls := 0
+	o := outputterFunc(func() ([]byte, error) {
+		calls++
+		if calls == 1 {
+			// Purged by another process before the output is
+			// written to the cache.
+			if err := os.RemoveAll(cacheDir()); err != nil {
+				return nil, err
+			}
+		}
+		return []byte("out"), nil
+	})
+	out, err := Output(o, "vgs")
+	assert.Nil(t, err)
+	assert.Equal(t, []byte("out"), out)
+}
+
+// The purge renames the cache before removing it, and leaves nothing behind.
+func TestPurgeLeavesNothing(t *testing.T) {
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	_, err := Output(outputterFunc(func() ([]byte, error) { return []byte("a"), nil }), "sig")
+	assert.Nil(t, err)
+	assert.Nil(t, PurgeCache())
+	l, err := filepath.Glob(cacheDir() + "*")
+	assert.Nil(t, err)
+	assert.Empty(t, l)
+}
+
+// A users file that can not be locked is a cache not used, with no file left
+// open by the attempts: the outputs are the commands'.
+func TestUseFailingLeaksNoFile(t *testing.T) {
+	if _, err := os.Stat("/proc/self/fd"); err != nil {
+		t.Skip("no /proc/self/fd")
+	}
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	defer func() { _ = PurgeCache() }()
+	// A directory in place of the users file: opening it to lock fails.
+	assert.Nil(t, os.MkdirAll(filepath.Join(cacheDir(), usersFileName), 0700))
+
+	countFDs := func() int {
+		l, err := os.ReadDir("/proc/self/fd")
+		assert.Nil(t, err)
+		return len(l)
+	}
+	before := countFDs()
+	for range 50 {
+		out, err := Output(outputterFunc(func() ([]byte, error) { return []byte("out"), nil }), "sig")
+		assert.Nil(t, err)
+		assert.Equal(t, []byte("out"), out)
+	}
+	assert.LessOrEqual(t, countFDs(), before+2, "no file left open by the failed locks")
+}
+
+// The goroutines of a process asking a same output run the command once, and
+// all read it whole, cleared meanwhile or not: a fcntl lock alone does not
+// exclude them from each other.
+func TestOutputConcurrentGoroutines(t *testing.T) {
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	defer func() { _ = PurgeCache() }()
+
+	want := bytes.Repeat([]byte("vg0 1 2 0 wz--n- 10g 5g\n"), 4096)
+	var calls atomic.Int32
+	o := outputterFunc(func() ([]byte, error) {
+		calls.Add(1)
+		time.Sleep(20 * time.Millisecond)
+		return want, nil
+	})
+
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			out, err := Output(o, "vgs")
+			assert.Nil(t, err)
+			assert.True(t, bytes.Equal(want, out), "an output read whole, got %d bytes", len(out))
+		})
+	}
+	wg.Wait()
+	assert.Equal(t, int32(1), calls.Load(), "the command run once")
+
+	for i := range 40 {
+		wg.Go(func() {
+			if i%4 == 0 {
+				assert.Nil(t, Clear("vgs"))
+				return
+			}
+			out, err := Output(o, "vgs")
+			assert.Nil(t, err)
+			assert.True(t, bytes.Equal(want, out), "an output read whole, got %d bytes", len(out))
+		})
+	}
+	wg.Wait()
+}
+
+// A command run, its cache directory removed before its output is written, is
+// not run again: its output is the answer. A command failing with a file not
+// found is not run again either: its error is the answer.
+func TestOutputRunsTheCommandOnce(t *testing.T) {
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	defer func() { _ = PurgeCache() }()
+
+	var calls int
+	purging := outputterFunc(func() ([]byte, error) {
+		calls++
+		// The session purged meanwhile, by another process.
+		assert.Nil(t, os.RemoveAll(cacheDir()))
+		return []byte("out"), nil
+	})
+	out, err := Output(purging, "sig1")
+	assert.Nil(t, err)
+	assert.Equal(t, []byte("out"), out)
+	assert.Equal(t, 1, calls, "the command run once, its output not cached")
+
+	calls = 0
+	failing := outputterFunc(func() ([]byte, error) {
+		calls++
+		return nil, os.ErrNotExist
+	})
+	_, err = Output(failing, "sig2")
+	assert.ErrorIs(t, err, os.ErrNotExist)
+	assert.Equal(t, 1, calls, "a command failing is not run again")
 }
