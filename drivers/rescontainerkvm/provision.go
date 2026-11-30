@@ -225,6 +225,12 @@ func (t *T) specCommand(ctx context.Context) ([]string, func(), error) {
 			return nil, cleanup, err
 		}
 	}
+	if len(t.Network) > 0 && !hasVirtInstXML() {
+		// The tap of a nic is om's, filtered before the guest runs, which
+		// virt-install is told to use with --xml: a tap libvirt would make
+		// instead is out of the filter.
+		return nil, cleanup, fmt.Errorf("network: the %s of this node has no --xml option, to give the guest the taps om filters: upgrade virt-install to 3.0 or later, then om node capabilities scan", virtInstall)
+	}
 	spec.nics, err = t.networkUp(ctx)
 	if err != nil {
 		return nil, cleanup, err

@@ -1,6 +1,7 @@
 package rescontainerkvm
 
 import (
+	"bytes"
 	"context"
 	"os/exec"
 
@@ -32,5 +33,31 @@ func capabilitiesScanner(ctx context.Context) ([]string, error) {
 	if isSerialLogCapable(ctx) {
 		l = append(l, drvCap+serialLogCap)
 	}
+	if isVirtInstXMLCapable(ctx) {
+		l = append(l, drvCap+virtInstXMLCap)
+	}
 	return l, nil
+}
+
+// virtInstXMLCap is the capability of a virt-install editing the domain xml
+// it makes, with --xml XPATH=VALUE, since virt-install 3.0.
+const virtInstXMLCap = ".virtinst_xml"
+
+// isVirtInstXMLCapable says whether the virt-install of the node has the
+// --xml option, as its help says: the distributions patch it, which its
+// version number does not tell.
+func isVirtInstXMLCapable(ctx context.Context) bool {
+	p, err := exec.LookPath(virtInstall)
+	if err != nil {
+		return false
+	}
+	b, err := exec.CommandContext(ctx, p, "--help").CombinedOutput()
+	return err == nil && bytes.Contains(b, []byte("--xml"))
+}
+
+// hasVirtInstXML says whether the virt-install of the node has the --xml
+// option, as the scan of the capabilities found: om node capabilities scan
+// says it again once virt-install is upgraded.
+var hasVirtInstXML = func() bool {
+	return capabilities.Has(drvID.Cap() + virtInstXMLCap)
 }

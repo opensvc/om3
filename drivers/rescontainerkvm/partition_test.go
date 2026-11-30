@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/opensvc/om3/v3/core/claim"
 	"github.com/opensvc/om3/v3/core/driver"
@@ -132,3 +133,28 @@ func TestAMemoryCapHoldingTheGuestIsNoError(t *testing.T) {
 }
 
 func (t fakeGuestObject) ResourceCap(string, string) (int64, error) { return t.memCap, nil }
+
+// A virt-install with --xml starts the guest in its process group. One older
+// than 3.0, which has no such option, starts it out of the caps until its
+// next start: refused when a cap counts on it, said otherwise.
+func TestWithPartitionOnAVirtInstallWithoutXML(t *testing.T) {
+	previous := hasVirtInstXML
+	t.Cleanup(func() { hasVirtInstXML = previous })
+	args := []string{"virt-install", "--import"}
+
+	r, _ := newCappedGuest(t, claim.Unbounded, claim.Unbounded)
+	hasVirtInstXML = func() bool { return true }
+	got, err := r.withPartition(args)
+	require.NoError(t, err)
+	assert.Contains(t, got, "./resource/partition="+partitionOf(testGuestGroup))
+
+	hasVirtInstXML = func() bool { return false }
+	got, err = r.withPartition(args)
+	require.NoError(t, err)
+	assert.Equal(t, args, got, "nothing counts on the cap")
+
+	r, _ = newCappedGuest(t, 2<<30, claim.Unbounded)
+	_, err = r.withPartition(args)
+	assert.ErrorContains(t, err, "no --xml option")
+	assert.ErrorContains(t, err, "container#1 is capped on the")
+}
