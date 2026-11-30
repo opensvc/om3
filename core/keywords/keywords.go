@@ -613,11 +613,14 @@ func (t Store) KeywordsByDriver(kind naming.Kind) map[Index]map[string]*Keyword 
 	for group, names := range driver.NamesByGroup() {
 		typesByGroup[group.String()] = names
 	}
-	// The types of a section are also the ones its keywords name: a store
-	// read from the api documents the drivers of the daemon, which the
-	// client may not hold, as ox holds none of the node drivers.
+	// The types of a section are also the ones its keywords of the kind
+	// name: a store read from the api documents the drivers of the daemon,
+	// which the client may not hold, as ox holds none of the node drivers.
+	// The keywords of another kind say nothing of the sections of this
+	// one: the DEFAULT section of a store object is typed, the one of a
+	// service is not.
 	for _, kw := range t {
-		if kw.Section == "" {
+		if kw.Section == "" || !kw.Kind.Has(kind) {
 			continue
 		}
 		for _, typ := range kw.Types {
@@ -635,6 +638,13 @@ func (t Store) KeywordsByDriver(kind naming.Kind) map[Index]map[string]*Keyword 
 			types = kw.Types
 		} else if l, ok := typesByGroup[kw.Section]; ok {
 			types = append(types, l...)
+			if driver.NewGroup(kw.Section) == driver.GroupUnknown {
+				// A section typed by its keywords alone, as the
+				// DEFAULT section of a store object, has no default
+				// driver: before its type is chosen, it is the
+				// keywords of every type, the type among them.
+				types = append(types, "")
+			}
 		} else if driver.NewGroup(kw.Section) == driver.GroupUnknown {
 			types = append(types, "")
 		}
