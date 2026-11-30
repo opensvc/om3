@@ -272,8 +272,8 @@ func (t T) doParallel(ctx context.Context, l ResourceLister, resources resource.
 		case res.Error == nil:
 		case errors.Is(res.Error, resource.ErrBarrier):
 			hasHitBarrier = true
-		case res.Resource.IsOptional():
-			res.Resource.Log().Errorf("error from optional resource: %s", res.Error)
+		case ignorable(ctx, res.Resource, res.Error):
+			res.Resource.Log().Warnf("error from optional resource, ignored: %s", res.Error)
 		default:
 			res.Resource.Log().Errorf("%s", res.Error)
 			errs = errors.Join(errs, fmt.Errorf("%s: %w", res.Resource.RID(), res.Error))
@@ -338,13 +338,53 @@ func (t T) doSerial(ctx context.Context, l ResourceLister, resources resource.Dr
 			// linkWrap executed resourceset.L.Do again with a fn that can return ErrBarrier
 			return true, nil
 		}
-		if r.IsOptional() {
-			r.Log().Warnf("error from optional resource: %s", err)
+		if ignorable(ctx, r, err) {
+			// The next resources of the set run, as in v2.
+			r.Log().Warnf("error from optional resource, ignored: %s", err)
+			continue
 		}
 		r.Log().Errorf("%s", err)
 		return hasHitBarrier, fmt.Errorf("%s: %w", rid, err)
 	}
 	return hasHitBarrier, nil
+}
+
+// linkedError is an error of the resources linked to a resource, which the
+// action of that resource returns, as their action runs within its own: see
+// Linked.
+type linkedError struct {
+	err error
+}
+
+func (e linkedError) Error() string { return e.err.Error() }
+func (e linkedError) Unwrap() error { return e.err }
+
+// Linked returns err, an error of the resources linked to a resource, marked
+// as theirs: a set does not ignore it as the error of that resource when
+// that resource is optional. An ip resource in the netns of an optional
+// container is not optional for being linked to it.
+func Linked(err error) error {
+	if err == nil {
+		return nil
+	}
+	return linkedError{err: err}
+}
+
+// ignorable says whether the error of the resource is one its set ignores:
+// the resource is optional, and the error is its own. An error of the
+// resources linked to it is not, nor the end of the action, its deadline
+// passed or its cancel, which is the action's: an optional resource last of
+// its set, hitting the timeout, would end an action that timed out as one
+// that succeeded.
+func ignorable(ctx context.Context, r resource.Driver, err error) bool {
+	if !r.IsOptional() || ctx.Err() != nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var linked linkedError
+	return !errors.As(err, &linked)
 }
 
 func (t L) Reverse() {
