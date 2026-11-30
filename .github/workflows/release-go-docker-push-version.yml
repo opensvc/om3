@@ -285,10 +285,33 @@ jobs:
           # binaries it catalogs, nor for the subject of the SBOM, which it
           # types as the directory scanned: declare it on all of them, and
           # the version on the go.mod entry, which syft says UNKNOWN.
+          #
+          # syft also catalogs the GitHub Actions of the workflows, as
+          # pkg:github/<owner>/<repo> components, with no license. They build
+          # the release but are not part of it: declare their license, and the
+          # "excluded" scope, which says a component is not in the delivered
+          # artifact. An action missing from the list below fails the step:
+          # add its SPDX license id there.
           jq --arg version "${{ github.ref_name }}" '
             def om3: (.purl // "") | startswith("pkg:golang/github.com/opensvc/om3/v3");
             def license: [{"license": {"id": "Apache-2.0"}}];
             def purl: "pkg:golang/github.com/opensvc/om3/v3@" + $version;
+            def action: (.purl // "") | startswith("pkg:github/");
+            def action_repo: .purl | ltrimstr("pkg:github/") | split("@")[0];
+            def action_licenses: {
+              "actions/cache": "MIT",
+              "actions/checkout": "MIT",
+              "actions/setup-go": "MIT",
+              "anchore/sbom-action": "Apache-2.0",
+              "docker/build-push-action": "Apache-2.0",
+              "docker/login-action": "Apache-2.0",
+              "docker/metadata-action": "Apache-2.0",
+              "docker/setup-buildx-action": "Apache-2.0",
+              "sigstore/cosign-installer": "Apache-2.0"
+            };
+            def action_license:
+              action_repo as $repo
+              | action_licenses[$repo] // error("no license known for the GitHub Action " + $repo + ": add it to the SBOM step");
             .metadata.component |= (
               .type = "application"
               | .name = "github.com/opensvc/om3/v3"
@@ -300,6 +323,9 @@ jobs:
               if om3 then
                 .licenses //= license
                 | if .version == "UNKNOWN" then .version = $version | .purl = purl else . end
+              elif action then
+                .licenses //= [{"license": {"id": action_license}}]
+                | .scope = "excluded"
               else . end
             )
           ' sbom.syft.json > sbom.json
