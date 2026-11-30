@@ -9,9 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/distribution/reference"
+
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/rawconfig"
+	"github.com/opensvc/om3/v3/core/resource"
 	"github.com/opensvc/om3/v3/util/httppolicy"
 )
 
@@ -93,7 +96,57 @@ var checkRegistryEndpoint = func(server string, owner naming.Path, share []strin
 	if h, _, err := net.SplitHostPort(server); err == nil {
 		host = h
 	}
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
 	return object.CheckNamespaceEndpoint(httppolicy.UseRegistry, host, owner, share)
+}
+
+// imageRegistry returns the registry the engine pulls image from, as
+// host[:port], and empty for a reference naming none, which the engine
+// resolves with the configuration of the node: the docker hub for docker,
+// the search registries of registries.conf for podman, both root's.
+//
+// The docker:// transport of podman names a registry as a reference with
+// none does. A reference of another transport, as oci-archive: or dir:,
+// reads files of the node, and is refused.
+func imageRegistry(image string) (string, error) {
+	s := strings.TrimPrefix(strings.TrimSpace(image), "docker://")
+	named, err := reference.ParseDockerRef(s)
+	if err != nil {
+		return "", fmt.Errorf("%s is no image of a registry, as registry.example.com/app:1.0", image)
+	}
+	if !resource.ImageNamesRegistry(s) {
+		return "", nil
+	}
+	return reference.Domain(named), nil
+}
+
+// checkImageEndpoint holds the registry the image of a resource of a
+// namespace is pulled from to the rules of the endpoints a namespace
+// chooses, for registry, whatever the credentials: the node connects to it.
+// The image of a resource of the system namespace is root's, and is not
+// held, nor the one of the server of the registry object the resource
+// names: the server of a registry of the system namespace is root's, and
+// the one of a registry of a namespace is held with its share by
+// registryObjectAuth.
+func (t *BT) checkImageEndpoint() error {
+	if t.Path.Namespace == naming.NsSys {
+		return nil
+	}
+	server, err := imageRegistry(t.Image)
+	if err != nil || server == "" {
+		return err
+	}
+	if t.Registry != "" {
+		if p, err := registryPath(t.Registry, t.Path.Namespace); err == nil && p.Exists() {
+			if reg, err := object.NewRegistry(p, object.WithVolatile(true)); err == nil && strings.EqualFold(reg.Server(), server) {
+				return nil
+			}
+		}
+	}
+	if err := checkRegistryEndpoint(server, t.Path, nil); err != nil {
+		return fmt.Errorf("registry %s: %w", server, err)
+	}
+	return nil
 }
 
 // registryPath returns the path of the registry object a registry keyword

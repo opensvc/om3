@@ -20,6 +20,13 @@ import (
 const testRegistryAuth = `{"auths":{"registry.example.com":{"auth":"dXNlcjpwYXNz"}}}`
 
 // setupRegistryCreds makes the sec ns1/sec/<name> holding the keys given.
+// The tests of the package pull from no real registry: the endpoint rules,
+// tested with core/object, allow every registry unless a test says
+// otherwise, and no test asks the DNS or a daemon.
+func init() {
+	checkRegistryEndpoint = func(string, naming.Path, []string) error { return nil }
+}
+
 func setupRegistryCreds(t *testing.T, p naming.Path, keys map[string]string) {
 	t.Helper()
 	sec, err := object.NewSec(p)
@@ -183,4 +190,64 @@ func TestRegistryIdentity(t *testing.T) {
 	assert.NoError(t, ValidRegistryRef("system/registry/mirror"))
 	assert.Error(t, ValidRegistryRef("./sec/corp"))
 	assert.Error(t, ValidRegistryRef("corp"))
+}
+
+// The registry the image names is the one the engine connects to, and a
+// reference naming none is resolved by the configuration of the node.
+func TestImageRegistry(t *testing.T) {
+	for image, want := range map[string]string{
+		"nginx":                              "",
+		"library/nginx:1.27":                 "",
+		"registry.example.com/app:1.0":       "registry.example.com",
+		"127.0.0.1:5000/x":                   "127.0.0.1:5000",
+		"docker://localhost:5000/x":          "localhost:5000",
+		"[fd01::5]:5000/x@sha256:" + sha256h: "[fd01::5]:5000",
+	} {
+		got, err := imageRegistry(image)
+		assert.NoError(t, err, image)
+		assert.Equal(t, want, got, image)
+	}
+	for _, image := range []string{"oci-archive:/root/x.tar", "dir:/etc", ""} {
+		_, err := imageRegistry(image)
+		assert.ErrorContains(t, err, "no image of a registry", image)
+	}
+}
+
+const sha256h = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+// The registry of the image of a resource of a namespace is held to the
+// endpoint rules, whatever the credentials, except the server of the
+// registry object the resource names: the one of the system namespace is
+// root's, and the one of a namespace is held with its share.
+func TestCheckImageEndpoint(t *testing.T) {
+	setupRegistryEnv(t)
+	var checked []string
+	saved := checkRegistryEndpoint
+	t.Cleanup(func() { checkRegistryEndpoint = saved })
+	checkRegistryEndpoint = func(server string, owner naming.Path, _ []string) error {
+		checked = append(checked, server+" "+owner.String())
+		if strings.HasPrefix(server, "127.") {
+			return errors.New("address 127.0.0.1 refused")
+		}
+		return nil
+	}
+	setupRegistry(t, naming.Path{Namespace: "system", Kind: naming.KindRegistry, Name: "mirror"}, "*")
+	web := naming.Path{Namespace: "ns1", Kind: naming.KindSvc, Name: "web"}
+
+	assert.ErrorContains(t, (&BT{Path: web, Image: "127.0.0.1:5000/x"}).checkImageEndpoint(), "refused")
+	assert.ErrorContains(t, (&BT{Path: web, Image: "docker://127.0.0.1:5000/x", RegistryCreds: "creds"}).checkImageEndpoint(), "refused")
+	assert.ErrorContains(t, (&BT{Path: web, Image: "oci-archive:/root/x.tar"}).checkImageEndpoint(), "no image of a registry")
+	assert.NoError(t, (&BT{Path: web, Image: "nginx"}).checkImageEndpoint())
+	assert.Equal(t, []string{"127.0.0.1:5000 ns1/svc/web", "127.0.0.1:5000 ns1/svc/web"}, checked)
+
+	checked = nil
+	assert.NoError(t, (&BT{Path: web, Image: "registry.example.com:5000/app", Registry: "system/registry/mirror"}).checkImageEndpoint())
+	assert.Empty(t, checked, "the server of the registry named")
+	assert.NoError(t, (&BT{Path: web, Image: "other.example.com/app", Registry: "system/registry/mirror"}).checkImageEndpoint())
+	assert.Equal(t, []string{"other.example.com ns1/svc/web"}, checked, "another server")
+
+	checked = nil
+	sys := naming.Path{Namespace: "system", Kind: naming.KindSvc, Name: "web"}
+	assert.NoError(t, (&BT{Path: sys, Image: "127.0.0.1:5000/x"}).checkImageEndpoint())
+	assert.Empty(t, checked, "root's")
 }

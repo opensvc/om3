@@ -1259,6 +1259,9 @@ func (t *BT) pull(ctx context.Context) error {
 			t.Log().Debugf("pull deadline in %s", deadline.Sub(time.Now()))
 		}
 	}
+	if err := t.checkImageEndpoint(); err != nil {
+		return fmt.Errorf("can't pull image %s: %w", t.Image, err)
+	}
 	auth, err := t.registryAuth()
 	if err != nil {
 		return fmt.Errorf("can't pull image %s: %w", t.Image, err)

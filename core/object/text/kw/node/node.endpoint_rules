@@ -12,7 +12,8 @@ check: the nodes, the objects of a namespace, of the namespaces the share of
 the store or registry checked names, and of every namespace. The uses are `fetch`, a download of a url,
 and `sftp`, `s3`, `iscsi`, `nvmet`, `ceph` and `registry`, which the
 endpoints of the stores, arrays and registries a namespace administrator
-declares are to be held to.
+declares are to be held to, `registry` also the registries the images of the
+containers and tasks of a namespace name.
 
 The first rule matching the address, among the ones for the use of the
 connection, decides it. Every address a host resolves to has to be allowed.

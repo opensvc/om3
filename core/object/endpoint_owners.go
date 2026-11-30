@@ -278,6 +278,11 @@ func namespaceEndpointRules(namespace string) (httppolicy.Rules, error) {
 // not know of. The tools reaching the endpoint resolve the name again: the
 // check is the one of the name as it resolves now.
 func CheckNamespaceEndpoint(use, host string, owner naming.Path, share []string) error {
+	return checkNamespaceEndpoint(use, host, owner, share)
+}
+
+// checkNamespaceEndpoint is CheckNamespaceEndpoint, replaced by the tests.
+var checkNamespaceEndpoint = func(use, host string, owner naming.Path, share []string) error {
 	ips, err := net.LookupIP(host)
 	if err != nil {
 		return err
