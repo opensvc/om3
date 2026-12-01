@@ -1,6 +1,7 @@
 package dns
 
 import (
+	"fmt"
 	"net"
 	"net/netip"
 	"strconv"
@@ -61,13 +62,13 @@ func (t *Manager) peerAllowed(w dns.ResponseWriter) bool {
 		return false
 	}
 	if len(uids) == 0 {
-		t.refusals.say(t, client.Addr().String(), "", "no socket of the node sends it: a client on another host, in a network namespace of its own, or gone, as one waiting while the daemon restarted")
+		t.refusals.say(t, client.Addr().String(), "", fmt.Sprintf("%s %s: no socket of the node sends it: a client on another host, in a network namespace of its own, or gone, as one waiting while the daemon restarted", network, client))
 		return false
 	}
 	allowed := uint32(t.primaryUID.Load())
 	for _, uid := range uids {
 		if uid != 0 && uid != allowed {
-			t.refusals.say(t, client.Addr().String(), strconv.FormatUint(uint64(uid), 10), "")
+			t.refusals.say(t, client.Addr().String(), strconv.FormatUint(uint64(uid), 10), fmt.Sprintf("%s %s", network, client))
 			return false
 		}
 	}
@@ -97,7 +98,7 @@ func (r *refusalLog) say(t *Manager, addr, uid, reason string) {
 	r.mu.Unlock()
 	switch {
 	case uid != "":
-		t.log.Infof("refuse the zones to uid %s from %s: neither root nor listener.dns_uid", uid, addr)
+		t.log.Infof("refuse the zones to uid %s, %s: neither root nor listener.dns_uid", uid, reason)
 	default:
 		t.log.Infof("refuse the zones to %s: %s", addr, reason)
 	}
