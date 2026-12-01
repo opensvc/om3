@@ -84,8 +84,13 @@ type (
 
 		// DNSNotifyPort is the port the nameserver of the node listens
 		// on, which the daemon notifies of each change of a zone.
-		DNSNotifyPort int               `json:"dns_notify_port"`
-		RateLimiter   RateLimiterConfig `json:"rate_limiter"`
+		DNSNotifyPort int `json:"dns_notify_port"`
+
+		// DNSUID is the uid of the nameserver of the node, the user
+		// allowed to query the zones the daemon serves, beside root.
+		DNSUID int `json:"dns_uid"`
+
+		RateLimiter RateLimiterConfig `json:"rate_limiter"`
 
 		// TLSSecs are the secs whose certificates the listener presents
 		// to the clients asking one of their names.

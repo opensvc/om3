@@ -24,10 +24,11 @@ import (
 // The daemon is the primary of the cluster zones for the nameserver of its
 // node, as the Unbound of the DNS template v4: it answers the SOA queries
 // and the zone transfers of the cluster zone and of the reverse zones of the
-// cluster networks on listener.dns_addr and listener.dns_port, refuses any
-// other query, and notifies the nameserver, on the addresses of cluster.dns
-// the node holds, at each change of a zone. The nameserver keeps answering
-// from its copy while the daemon is down, up to the expiry of the zone.
+// cluster networks on listener.dns_addr and listener.dns_port, to root and
+// to the user of listener.dns_uid, refuses any other query, and notifies the
+// nameserver, on the addresses of cluster.dns the node holds, at each change
+// of a zone. The nameserver keeps answering from its copy while the daemon
+// is down, up to the expiry of the zone.
 //
 // The serial of a zone is the value of a counter of the node at the last
 // change of the zone, a counter which never goes back: it grows by one at
@@ -395,12 +396,18 @@ func (t *Manager) askPrimary(ctx context.Context, qname string, qtype uint16) (p
 	}
 }
 
-// servePrimary answers a query to the primary: the SOA of a zone over udp
-// and tcp, and its transfer over tcp, an IXFR answered with the whole zone.
+// servePrimary answers a query to the primary from root or the nameserver
+// of the node: the SOA of a zone over udp and tcp, and its transfer over
+// tcp, an IXFR answered with the whole zone.
 func (t *Manager) servePrimary(ctx context.Context, w dns.ResponseWriter, r *dns.Msg) {
 	m := new(dns.Msg)
 	m.SetReply(r)
 	m.Authoritative = true
+	if !t.peerAllowed(w) {
+		m.Rcode = dns.RcodeRefused
+		_ = w.WriteMsg(m)
+		return
+	}
 	if r.Opcode != dns.OpcodeQuery || len(r.Question) != 1 {
 		m.Rcode = dns.RcodeRefused
 		_ = w.WriteMsg(m)
@@ -450,7 +457,7 @@ func (t *Manager) primaryAddr() string {
 		return ""
 	}
 	if port == 0 {
-		port = 53
+		port = 953
 	}
 	addr := t.clusterConfig.Listener.DNSAddr
 	if addr == "" {
@@ -460,8 +467,9 @@ func (t *Manager) primaryAddr() string {
 }
 
 // pushPrimaryAddr hands the address to serve on to the primary listener,
-// replacing one it has not read yet.
+// replacing one it has not read yet, and the user it answers beside root.
 func (t *Manager) pushPrimaryAddr() {
+	t.primaryUID.Store(int64(t.clusterConfig.Listener.DNSUID))
 	addr := t.primaryAddr()
 	select {
 	case <-t.primaryAddrC:

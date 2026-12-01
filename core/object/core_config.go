@@ -557,6 +557,12 @@ func (t *core) Dereference(ref string) (string, error) {
 		} else {
 			return cluster.DNSZone(), nil
 		}
+	case "dnsuid":
+		if cluster, err := t.Cluster(); err != nil {
+			return "", err
+		} else {
+			return strconv.Itoa(cluster.DNSUID()), nil
+		}
 	case "clusternodes":
 		if cluster, err := t.Cluster(); err != nil {
 			return "", err

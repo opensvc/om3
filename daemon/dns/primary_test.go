@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"net"
+	"net/netip"
 	"os"
 	"sync"
 	"testing"
@@ -28,6 +29,7 @@ func primaryManager(t *testing.T) *Manager {
 	testhelper.Setup(t)
 	m := dnsManager(t)
 	m.clusterConfig.DNS = []string{"10.29.0.11"}
+	m.clusterConfig.Listener.DNSUID = os.Getuid()
 	prev := reverseZonesOf
 	reverseZonesOf = func(cluster.Config, *plog.Logger) []string { return []string{"100.10.in-addr.arpa"} }
 	t.Cleanup(func() { reverseZonesOf = prev })
@@ -158,6 +160,7 @@ func runPrimary(t *testing.T, m *Manager, addr string) *primaryRun {
 		defer wg.Done()
 		m.runPrimary(ctx)
 	}()
+	m.primaryUID.Store(int64(m.clusterConfig.Listener.DNSUID))
 	m.primaryAddrC <- addr
 	t.Cleanup(func() {
 		cancel()
@@ -212,6 +215,45 @@ func TestANameserverTransfersTheZone(t *testing.T) {
 	assert.Contains(t, names, "web.ns1.svc.cluster1.")
 	assert.Equal(t, "cluster1.", names[0], "the SOA first")
 	assert.Equal(t, "cluster1.", names[len(names)-1], "the SOA last")
+}
+
+// The primary answers root and the user of listener.dns_uid, and refuses
+// any other user of the node, and a client not on the node.
+func TestThePrimaryRefusesOtherUsers(t *testing.T) {
+	m := primaryManager(t)
+	m.clusterConfig.Listener.DNSUID = 64953
+	var owners []uint32
+	var mu sync.Mutex
+	prev := peerOwners
+	peerOwners = func(string, netip.AddrPort, netip.AddrPort) ([]uint32, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return owners, nil
+	}
+	t.Cleanup(func() { peerOwners = prev })
+	// started after the swap of peerOwners, stopped before its restore
+	addr := freePort(t)
+	runPrimary(t, m, addr)
+	ask := func(uids ...uint32) int {
+		mu.Lock()
+		owners = uids
+		mu.Unlock()
+		c := &dns.Client{Timeout: time.Second}
+		q := new(dns.Msg)
+		q.SetQuestion("cluster1.", dns.TypeSOA)
+		var r *dns.Msg
+		require.Eventually(t, func() bool {
+			var err error
+			r, _, err = c.Exchange(q, addr)
+			return err == nil
+		}, 3*time.Second, 50*time.Millisecond)
+		return r.Rcode
+	}
+	assert.Equal(t, dns.RcodeSuccess, ask(64953), "the nameserver of the node")
+	assert.Equal(t, dns.RcodeSuccess, ask(0), "root")
+	assert.Equal(t, dns.RcodeRefused, ask(1000), "another user")
+	assert.Equal(t, dns.RcodeRefused, ask(64953, 1000), "a port another user also holds")
+	assert.Equal(t, dns.RcodeRefused, ask(), "a client not on the node")
 }
 
 // An address the primary can not bind, as one another program holds, fails

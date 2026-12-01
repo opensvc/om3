@@ -31,3 +31,25 @@ func TestTheDNSZoneReference(t *testing.T) {
 	assert.Equal(t, "web.ns1.svc.cluster1", o.Config().GetString(key.Parse("env.fqdn")))
 	assert.Equal(t, "ns1.svc.cluster1", o.Config().GetString(key.Parse("env.domain")))
 }
+
+// The {dnsuid} reference gives listener.dns_uid, the uid the nameserver of
+// the node runs as, its default when unset.
+func TestTheDNSUIDReference(t *testing.T) {
+	env := testhelper.Setup(t)
+	p, err := naming.ParsePath("system/svc/dns")
+	require.NoError(t, err)
+	newSvc := func() object.Svc {
+		o, err := object.NewSvc(p, object.WithVolatile(true), object.WithConfigData(map[string]map[string]string{
+			"env": {"uid": "{dnsuid}"},
+		}))
+		require.NoError(t, err)
+		return o
+	}
+	conf := "[cluster]\nname = cluster1\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(conf), 0o600))
+	assert.Equal(t, "64953", newSvc().Config().GetString(key.Parse("env.uid")))
+
+	conf += "[listener]\ndns_uid = 953\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(conf), 0o600))
+	assert.Equal(t, "953", newSvc().Config().GetString(key.Parse("env.uid")))
+}

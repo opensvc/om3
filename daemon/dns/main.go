@@ -108,6 +108,13 @@ type (
 		// primaryAddrC hands the address to serve the zones on to the
 		// primary listener.
 		primaryAddrC chan string
+
+		// primaryUID is listener.dns_uid, the user the primary answers
+		// beside root, read by the goroutines of the listener.
+		primaryUID atomic.Int64
+
+		// refusals says the users the primary refuses.
+		refusals refusalLog
 	}
 
 	cmdGet struct {

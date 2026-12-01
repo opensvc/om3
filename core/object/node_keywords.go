@@ -998,6 +998,15 @@ var (
 		Validate:  validDNSPort,
 		Text:      keywords.NewText(fs, "text/kw/node/listener.dns_notify_port"),
 	}
+	kwNodeListenerDNSUID = keywords.Keyword{
+		Converter: converters.Int,
+		Default:   "64953",
+		Option:    "dns_uid",
+		Group:     nodeGroupDNS.ID,
+		Scopable:  true,
+		Section:   "listener",
+		Text:      keywords.NewText(fs, "text/kw/node/listener.dns_uid"),
+	}
 	kwNodeListenerUXOwnerGroup = keywords.Keyword{
 		Default: "opensvc",
 		Example: "osvc-users",
@@ -2511,6 +2520,7 @@ var (
 		&kwNodeListenerDNSAddr,
 		&kwNodeListenerDNSPort,
 		&kwNodeListenerDNSNotifyPort,
+		&kwNodeListenerDNSUID,
 		&kwNodeListenerUXOwnerGroup,
 		&kwNodeListenerPublicMetrics,
 		&kwNodeListenerVsockPort,

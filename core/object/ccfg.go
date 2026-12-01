@@ -72,6 +72,11 @@ func (t *Ccfg) DNSZone() string {
 	return t.Name()
 }
 
+// DNSUID returns listener.dns_uid, the uid of the nameserver of the node.
+func (t *Ccfg) DNSUID() int {
+	return t.config.GetInt(key.New("listener", "dns_uid"))
+}
+
 // Nodes implements Nodes() ([]string, error) to retrieve cluster nodes from config cluster.nodes
 // This is required because embedded implementation from core is not valid for ccfg
 func (t *Ccfg) Nodes() ([]string, error) {
@@ -117,6 +122,7 @@ func getClusterConfig() (*cluster.Config, error) {
 		keyListenerDNSSockGID     = key.New("listener", "dns_sock_gid")
 		keyListenerDNSAddr        = key.New("listener", "dns_addr")
 		keyListenerDNSPort        = key.New("listener", "dns_port")
+		keyListenerDNSUID         = key.New("listener", "dns_uid")
 		keyListenerDNSNotifyPort  = key.New("listener", "dns_notify_port")
 		keyListenerUXOwnerGroup   = key.New("listener", "ux_owner_group")
 		keyListenerPublicMetrics  = key.New("listener", "public_metrics")
@@ -171,6 +177,7 @@ func getClusterConfig() (*cluster.Config, error) {
 	cfg.Listener.DNSAddr = c.GetString(keyListenerDNSAddr)
 	cfg.Listener.DNSPort = c.GetInt(keyListenerDNSPort)
 	cfg.Listener.DNSNotifyPort = c.GetInt(keyListenerDNSNotifyPort)
+	cfg.Listener.DNSUID = c.GetInt(keyListenerDNSUID)
 	cfg.Listener.UXOwnerGroup = c.GetString(keyListenerUXOwnerGroup)
 	cfg.Listener.PublicMetrics = c.GetBool(keyListenerPublicMetrics)
 	cfg.Listener.VsockPort = c.GetInt(keyListenerVsockPort)
