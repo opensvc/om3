@@ -75,6 +75,8 @@ func (t *Manager) Start(ctx context.Context) error {
 		defer func() { _ = sub.Stop() }()
 		timer := time.NewTimer(startDelay)
 		defer timer.Stop()
+		// done tells the end of the sweep running, nil when none runs.
+		var done chan struct{}
 		for {
 			select {
 			case <-t.ctx.Done():
@@ -86,9 +88,23 @@ func (t *Manager) Start(ctx context.Context) error {
 				case *msgbus.AuditStop:
 					t.log.HandleAuditStop(c.Q, c.Subsystems, auditName)
 				}
+			case <-done:
+				done = nil
 			case <-timer.C:
-				t.sweep()
 				timer.Reset(sweepInterval)
+				if done != nil {
+					t.log.Warnf("skip a sweep: the previous one is still running")
+					continue
+				}
+				// The sweep runs out of the loop: a sweep of many
+				// leftovers does not delay the audit sessions.
+				done = make(chan struct{})
+				t.wg.Add(1)
+				go func(done chan struct{}) {
+					defer t.wg.Done()
+					defer close(done)
+					t.sweep()
+				}(done)
 			}
 		}
 	}()

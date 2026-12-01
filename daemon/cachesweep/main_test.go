@@ -141,3 +141,64 @@ func TestAuditBegunBeforeTheStart(t *testing.T) {
 	defer func() { _ = m.Stop() }()
 	assert.Equal(t, q, m.log.Q(), "attached at the start")
 }
+
+// A sweep running does not hold the audit sessions: one beginning meanwhile
+// is attached at once, and gets the logs of the sweep. Stop waits for the
+// sweep.
+func TestAuditDuringASweep(t *testing.T) {
+	ctx, bus := testContext(t)
+	running := make(chan struct{})
+	release := make(chan struct{})
+	setDurations(t, 10*time.Millisecond, time.Hour, func(_ time.Duration, log *plog.Logger) (int, error) {
+		close(running)
+		<-release
+		log.Debugf("swept after the audit began")
+		return 0, nil
+	})
+	m := New()
+	require.NoError(t, m.Start(ctx))
+
+	<-running
+	q := make(chan plog.LogMessage, 100)
+	bus.Pub(&msgbus.AuditStart{Q: q, Subsystems: []string{"cachesweep"}})
+	assert.Eventually(t, func() bool { return m.log.Q() == q }, 2*time.Second, 5*time.Millisecond,
+		"attached while the sweep runs")
+
+	stopped := make(chan struct{})
+	go func() {
+		_ = m.Stop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+		t.Fatal("Stop returned before the end of the sweep")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	waitAudited(t, q, "swept after the audit began")
+	<-stopped
+}
+
+// A sweep due while the previous one still runs is skipped, not run beside
+// it.
+func TestNoSweepBesideTheOneRunning(t *testing.T) {
+	ctx, _ := testContext(t)
+	var running, calls atomic.Int32
+	release := make(chan struct{})
+	setDurations(t, 10*time.Millisecond, 10*time.Millisecond, func(time.Duration, *plog.Logger) (int, error) {
+		calls.Add(1)
+		if running.Add(1) > 1 {
+			t.Error("two sweeps at once")
+		}
+		defer running.Add(-1)
+		<-release
+		return 0, nil
+	})
+	m := New()
+	require.NoError(t, m.Start(ctx))
+	time.Sleep(100 * time.Millisecond)
+	assert.Equal(t, int32(1), calls.Load(), "the sweeps due meanwhile skipped")
+	close(release)
+	assert.Eventually(t, func() bool { return calls.Load() >= 2 }, 2*time.Second, 5*time.Millisecond, "sweeping again once done")
+	require.NoError(t, m.Stop())
+}
