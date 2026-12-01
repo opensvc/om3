@@ -5,3 +5,13 @@ The default leaves the port 53 to the nameserver of the node. A port below
 daemon is down, to serve the nameserver a zone of its own. The
 daemon goes on running without serving the zones while the port can not be
 bound, as when another program holds it, and binds it again every 10s.
+
+The nameserver of the node trusts whoever answers on this port: while the
+daemon is down, a process binding it serves the nameserver zones of its own,
+until the daemon, back, gives every zone a serial past theirs. Root may, a
+process root gives the NET_BIND_SERVICE capability, and a container in the
+host network namespace, which needs the root grant: they are trusted with
+the DNS of the node, as with the rest of it, and could as well take the port
+53 of the nameserver while it restarts. Any user may bind the port when
+`net.ipv4.ip_unprivileged_port_start` is at or below it: the daemon then
+says so in the `primary_error` of the dns subsystem status, and in its log.

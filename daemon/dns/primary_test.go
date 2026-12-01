@@ -643,3 +643,23 @@ func TestARefusedUDPClientIsRememberedAWhile(t *testing.T) {
 	assert.True(t, m.udpPeerAllowed(client, server))
 	assert.Equal(t, 3, lookups, "an allowed client looked up at each query")
 }
+
+// A primary bound on a port any user of the node may bind says so in the dns
+// subsystem status, as it serves the zones.
+func TestAnUnprivilegedPrimaryPortIsSaid(t *testing.T) {
+	m := primaryManager(t)
+	m.ctx = context.Background()
+	m.cmdC = make(chan any, 1)
+	prev := unprivilegedPortStart
+	t.Cleanup(func() { unprivilegedPortStart = prev })
+
+	unprivilegedPortStart = func() int { return 1024 }
+	m.onCmdPrimaryState(cmdPrimaryState{addr: "127.0.0.1:953"})
+	assert.Equal(t, "127.0.0.1:953", m.status.Primary)
+	assert.Empty(t, m.status.PrimaryError, "a privileged port")
+
+	unprivilegedPortStart = func() int { return 0 }
+	m.onCmdPrimaryState(cmdPrimaryState{addr: "127.0.0.1:5301"})
+	assert.Equal(t, "127.0.0.1:5301", m.status.Primary, "served")
+	assert.Contains(t, m.status.PrimaryError, "not privileged")
+}

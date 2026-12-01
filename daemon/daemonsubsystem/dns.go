@@ -25,7 +25,9 @@ type (
 		Primary string `json:"primary"`
 
 		// PrimaryError says why the daemon does not serve the zones, as
-		// its port held by another program, empty when it does.
+		// its port held by another program, or, serving them, that its
+		// port is not privileged, so any user of the node may bind it
+		// while the daemon is down. Empty otherwise.
 		PrimaryError string `json:"primary_error,omitempty"`
 	}
 )

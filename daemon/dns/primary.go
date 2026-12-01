@@ -612,6 +612,40 @@ func (t *Manager) runPrimary(ctx context.Context) {
 	}
 }
 
+// unprivilegedPortStart returns the first port any user of the node may bind,
+// net.ipv4.ip_unprivileged_port_start, 1024 on a kernel not saying it. A
+// variable for the tests.
+var unprivilegedPortStart = func() int {
+	b, err := os.ReadFile("/proc/sys/net/ipv4/ip_unprivileged_port_start")
+	if err != nil {
+		return 1024
+	}
+	v, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		return 1024
+	}
+	return v
+}
+
+// unprotectedPortWarning says, for the primary serving on addr, that its port
+// is one any user of the node may bind, empty when it is privileged: the
+// nameserver of the node trusts whoever answers there, and a user binding it
+// while the daemon is down serves it the zones.
+func unprotectedPortWarning(addr string) string {
+	_, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		return ""
+	}
+	port, err := strconv.Atoi(p)
+	if err != nil {
+		return ""
+	}
+	if start := unprivilegedPortStart(); port >= start {
+		return fmt.Sprintf("the port %d is not privileged, net.ipv4.ip_unprivileged_port_start being %d: any user of the node may bind it while the daemon is down, and serve the nameserver zones of its own", port, start)
+	}
+	return ""
+}
+
 // onCmdPrimaryState records the state of the primary listener in the dns
 // subsystem status, saying a change of it once.
 func (t *Manager) onCmdPrimaryState(c cmdPrimaryState) {
@@ -622,6 +656,11 @@ func (t *Manager) onCmdPrimaryState(c cmdPrimaryState) {
 	primary := c.addr
 	if c.err != nil {
 		primary = ""
+	}
+	warning := ""
+	if primary != "" {
+		warning = unprotectedPortWarning(primary)
+		errS = warning
 	}
 	if primary == t.status.Primary && errS == t.status.PrimaryError {
 		return
@@ -634,6 +673,9 @@ func (t *Manager) onCmdPrimaryState(c cmdPrimaryState) {
 		t.nameserverAsked = true
 	default:
 		t.log.Infof("serve the zones on %s", c.addr)
+		if warning != "" {
+			t.log.Warnf("%s", warning)
+		}
 		t.askNameserverSerials(t.ctx)
 	}
 	t.status.Primary = primary
