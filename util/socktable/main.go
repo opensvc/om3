@@ -14,6 +14,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/opensvc/om3/v3/util/netif"
 )
 
 type (
@@ -28,9 +30,9 @@ type (
 )
 
 const (
-	// The states of /proc/net/tcp a client socket can not be in.
-	tcpTimeWait = 0x06
-	tcpListen   = 0x0A
+	// The states of /proc/net/tcp.
+	tcpEstablishedState = 0x01
+	tcpListen           = 0x0A
 )
 
 var (
@@ -39,10 +41,25 @@ var (
 )
 
 // Owners returns the uids owning the sockets of the node a client at client
-// queries server from, over network, "tcp" or "udp": one for a tcp
-// connection, those of the sockets bound to the port of client for udp. It
-// returns none for a client not on the node, or in another network namespace.
+// queries server from, over network, "tcp" or "udp": the one of an
+// established tcp connection, the one of the udp socket a reply to client
+// reaches. It returns none for a client not on the node, in another network
+// namespace, or a tcp connection not established. It asks the kernel the one
+// socket by sock_diag, and reads the socket tables where it can not.
 func Owners(network string, client, server netip.AddrPort) ([]uint32, error) {
+	uid, err := diagOwner(network, client, server)
+	switch {
+	case err == nil:
+		return []uint32{uid}, nil
+	case errors.Is(err, errNotFound):
+		return []uint32{}, nil
+	}
+	return tableOwners(network, client, server)
+}
+
+// tableOwners returns the owners of the sockets as Owners does, from the
+// socket tables of /proc/net.
+func tableOwners(network string, client, server netip.AddrPort) ([]uint32, error) {
 	var files []string
 	switch network {
 	case "tcp":
@@ -70,16 +87,29 @@ func Owners(network string, client, server netip.AddrPort) ([]uint32, error) {
 	if network == "tcp" {
 		return TCPOwners(entries, client, server), nil
 	}
+	// A datagram names its source freely: a client is one of the node
+	// only from an address of the node.
+	if !isNodeAddr(client.Addr()) {
+		return []uint32{}, nil
+	}
 	return UDPOwners(entries, client, server), nil
 }
 
-// TCPOwners returns the uid of the tcp connection from client to server in
-// entries.
+// isNodeAddr says whether the address is one of the node: a loopback one, or
+// one an interface holds.
+func isNodeAddr(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	return addr.IsLoopback() || netif.IsLocalAddr(addr.String())
+}
+
+// TCPOwners returns the uid of the established tcp connection from client to
+// server in entries. A connection closing, as one its process closed after
+// sending a query, is shown owned by root by the kernel, and is not taken.
 func TCPOwners(entries []Entry, client, server netip.AddrPort) []uint32 {
 	client, server = unmap(client), unmap(server)
 	uids := make([]uint32, 0, 1)
 	for _, e := range entries {
-		if e.State == tcpListen || e.State == tcpTimeWait {
+		if e.State != tcpEstablishedState {
 			continue
 		}
 		if unmap(e.Local) == client && unmap(e.Remote) == server {

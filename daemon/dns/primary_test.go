@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/netip"
 	"os"
@@ -223,8 +224,9 @@ func TestANameserverTransfersTheZone(t *testing.T) {
 	assert.Equal(t, "cluster1.", names[len(names)-1], "the SOA last")
 }
 
-// The primary answers root and the user of listener.dns_uid, and refuses
-// any other user of the node, and a client not on the node.
+// The primary answers root and the user of listener.dns_uid, and answers
+// nothing to any other user of the node, nor to a client not on the node: a
+// udp query is dropped, a tcp connection closed as accepted.
 func TestThePrimaryRefusesOtherUsers(t *testing.T) {
 	m := primaryManager(t)
 	m.clusterConfig.Listener.DNSUID = 64953
@@ -239,27 +241,35 @@ func TestThePrimaryRefusesOtherUsers(t *testing.T) {
 	t.Cleanup(func() { peerOwners = prev })
 	// started after the swap of peerOwners, stopped before its restore
 	addr := freePort(t)
-	runPrimary(t, m, addr)
-	ask := func(uids ...uint32) int {
+	run := runPrimary(t, m, addr)
+	require.Eventually(t, func() bool { p, _ := run.state(); return p == addr }, 3*time.Second, 20*time.Millisecond)
+	ask := func(network string, uids ...uint32) (int, error) {
 		mu.Lock()
 		owners = uids
 		mu.Unlock()
-		c := &dns.Client{Timeout: time.Second}
+		c := &dns.Client{Net: network, Timeout: 300 * time.Millisecond}
 		q := new(dns.Msg)
 		q.SetQuestion("cluster1.", dns.TypeSOA)
-		var r *dns.Msg
-		require.Eventually(t, func() bool {
-			var err error
-			r, _, err = c.Exchange(q, addr)
-			return err == nil
-		}, 3*time.Second, 50*time.Millisecond)
-		return r.Rcode
+		r, _, err := c.Exchange(q, addr)
+		if err != nil {
+			return 0, err
+		}
+		return r.Rcode, nil
 	}
-	assert.Equal(t, dns.RcodeSuccess, ask(64953), "the nameserver of the node")
-	assert.Equal(t, dns.RcodeSuccess, ask(0), "root")
-	assert.Equal(t, dns.RcodeRefused, ask(1000), "another user")
-	assert.Equal(t, dns.RcodeRefused, ask(64953, 1000), "a port another user also holds")
-	assert.Equal(t, dns.RcodeRefused, ask(), "a client not on the node")
+	for _, network := range []string{"udp", "tcp"} {
+		rcode, err := ask(network, 64953)
+		require.NoError(t, err, "%s: the nameserver of the node", network)
+		assert.Equal(t, dns.RcodeSuccess, rcode, network)
+		rcode, err = ask(network, 0)
+		require.NoError(t, err, "%s: root", network)
+		assert.Equal(t, dns.RcodeSuccess, rcode, network)
+		_, err = ask(network, 1000)
+		assert.Error(t, err, "%s: another user", network)
+		_, err = ask(network)
+		assert.Error(t, err, "%s: a client not on the node", network)
+	}
+	_, err := ask("udp", 64953, 1000)
+	assert.Error(t, err, "a port another user also holds")
 }
 
 // An address the primary can not bind, as one another program holds, fails
@@ -551,4 +561,85 @@ func TestThePrimaryAsksTheSerialsOfTheNameserver(t *testing.T) {
 	assert.Contains(t, got, "cluster1. 127.0.0.1:53")
 	c := (<-m.cmdC).(cmdNameserverSerials)
 	assert.Empty(t, c.serials)
+}
+
+// failingWriter is a tcp ResponseWriter whose writes fail after the first.
+type failingWriter struct {
+	writes int
+	closed bool
+}
+
+func (w *failingWriter) LocalAddr() net.Addr {
+	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 953}
+}
+func (w *failingWriter) RemoteAddr() net.Addr {
+	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 40000}
+}
+func (w *failingWriter) WriteMsg(*dns.Msg) error {
+	w.writes++
+	if w.writes > 1 {
+		return net.ErrClosed
+	}
+	return nil
+}
+func (w *failingWriter) Write(b []byte) (int, error) { return 0, net.ErrClosed }
+func (w *failingWriter) Close() error                { w.closed = true; return nil }
+func (w *failingWriter) TsigStatus() error           { return nil }
+func (w *failingWriter) TsigTimersOnly(bool)         {}
+func (w *failingWriter) Hijack()                     {}
+func (w *failingWriter) Network() string             { return "tcp" }
+
+// A transfer the client aborts returns at once, its connection closed: a
+// handler left waiting would hold the shutdown of the listener, so the stop
+// of the daemon.
+func TestAnAbortedTransferReturns(t *testing.T) {
+	m := primaryManager(t)
+	for i := 0; i < 3*transferChunk; i++ {
+		m.addIndexRecord(Record{Name: fmt.Sprintf("web%d.ns1.svc.cluster1.", i), Type: "A", TTL: 60, Content: "10.100.0.7"})
+	}
+	m.flushDirtyZones()
+	runPrimary(t, m, freePort(t))
+	q := new(dns.Msg)
+	q.SetAxfr("cluster1.")
+	w := &failingWriter{}
+	done := make(chan struct{})
+	go func() {
+		m.servePrimary(m.ctx, make(chan struct{}, 1), w, q)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the transfer handler did not return")
+	}
+	assert.True(t, w.closed, "the connection closed")
+}
+
+// A udp client refused is refused again without a lookup for refusedTTL, and
+// looked up again past it. An allowed one is looked up at each query.
+func TestARefusedUDPClientIsRememberedAWhile(t *testing.T) {
+	m := primaryManager(t)
+	m.primaryUID.Store(64953)
+	lookups := 0
+	owner := uint32(1000)
+	prev := peerOwners
+	peerOwners = func(string, netip.AddrPort, netip.AddrPort) ([]uint32, error) {
+		lookups++
+		return []uint32{owner}, nil
+	}
+	t.Cleanup(func() { peerOwners = prev })
+	prevTTL := refusedTTL
+	refusedTTL = 100 * time.Millisecond
+	t.Cleanup(func() { refusedTTL = prevTTL })
+	client, server := netip.MustParseAddrPort("127.0.0.1:40000"), netip.MustParseAddrPort("127.0.0.1:953")
+
+	assert.False(t, m.udpPeerAllowed(client, server))
+	assert.False(t, m.udpPeerAllowed(client, server))
+	assert.Equal(t, 1, lookups, "refused again without a lookup")
+
+	owner = 64953
+	time.Sleep(refusedTTL)
+	assert.True(t, m.udpPeerAllowed(client, server), "looked up again past the ttl")
+	assert.True(t, m.udpPeerAllowed(client, server))
+	assert.Equal(t, 3, lookups, "an allowed client looked up at each query")
 }

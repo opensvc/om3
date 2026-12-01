@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/miekg/dns"
+
 	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
@@ -116,6 +118,9 @@ type (
 		// refusals says the users the primary refuses.
 		refusals refusalLog
 
+		// refusedClients are the udp clients the primary refused lately.
+		refusedClients refusedCache
+
 		// invalidNames are the records of instances refused for their
 		// names, said once.
 		invalidNames map[string]struct{}
@@ -132,6 +137,10 @@ type (
 		// nodesSaved are the peers whose instances the file of the
 		// records read at start held all of.
 		nodesSaved map[string]struct{}
+
+		// zoneRRCache are the records of the zones as last built, by
+		// zone, with the serial they were built for.
+		zoneRRCache map[string]zoneRRsCache
 	}
 
 	cmdGet struct {
@@ -150,6 +159,11 @@ type (
 	}
 
 	errC draincommand.ErrC
+
+	zoneRRsCache struct {
+		serial uint32
+		rrs    []dns.RR
+	}
 )
 
 var (

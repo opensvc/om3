@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/miekg/dns"
+	"golang.org/x/net/netutil"
 
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/rawconfig"
@@ -81,6 +83,19 @@ var (
 
 	// transferChunk is the count of records of a zone transfer message.
 	transferChunk = 300
+
+	// primaryConcurrency is the count of queries the primary handles at
+	// once, the others dropped.
+	primaryConcurrency = 32
+
+	// primaryTCPConns is the count of tcp connections of root and the
+	// nameserver of the node the primary holds at once, the others
+	// waiting to be accepted.
+	primaryTCPConns = 32
+
+	// primaryShutdownTimeout bounds the wait for the queries in progress
+	// when the primary stops serving.
+	primaryShutdownTimeout = 5 * time.Second
 
 	// sendNotify notifies the nameserver at target, address:port, of a
 	// change of the zone, from the loopback, the address its primary has.
@@ -193,9 +208,15 @@ func (t *Manager) servedZones() []string {
 // zoneOfName returns the served zone the name is in, the longest one, empty
 // when it is in none.
 func (t *Manager) zoneOfName(name string) string {
+	return zoneOfNameIn(name, t.servedZones())
+}
+
+// zoneOfNameIn returns the zone of zones the name is in, the longest, empty
+// when none.
+func zoneOfNameIn(name string, zones []string) string {
 	name = strings.ToLower(dns.Fqdn(name))
 	zone := ""
-	for _, z := range t.servedZones() {
+	for _, z := range zones {
 		if name != z && !strings.HasSuffix(name, "."+z) {
 			continue
 		}
@@ -304,12 +325,19 @@ func (t *Manager) soaRR(zone string) (dns.RR, error) {
 	return nil, fmt.Errorf("no SOA for %s", zone)
 }
 
-// zoneRRs returns the records of the zone but its SOA, each once, sorted.
+// zoneRRs returns the records of the zone but its SOA, each once, sorted,
+// built once per serial of the zone: the transfers of a zone not changed
+// share them, the records read only.
 func (t *Manager) zoneRRs(zone string) []dns.RR {
+	serial := t.zoneSerial(zone)
+	if c, ok := t.zoneRRCache[zone]; ok && c.serial == serial {
+		return c.rrs
+	}
+	zones := t.servedZones()
 	seen := make(map[recordKey]struct{})
 	records := make([]Record, 0)
 	for name, l := range t.nameIndex {
-		if t.zoneOfName(name) != zone {
+		if zoneOfNameIn(name, zones) != zone {
 			continue
 		}
 		for _, record := range l {
@@ -342,6 +370,10 @@ func (t *Manager) zoneRRs(zone string) []dns.RR {
 		}
 		rrs = append(rrs, rr)
 	}
+	if t.zoneRRCache == nil {
+		t.zoneRRCache = make(map[string]zoneRRsCache)
+	}
+	t.zoneRRCache[zone] = zoneRRsCache{serial: serial, rrs: rrs}
 	return rrs
 }
 
@@ -402,22 +434,44 @@ func (t *Manager) askPrimary(ctx context.Context, qname string, qtype uint16) (p
 
 // servePrimary answers a query to the primary from root or the nameserver
 // of the node: the SOA of a zone over udp and tcp, and its transfer over
-// tcp, an IXFR answered with the whole zone.
-func (t *Manager) servePrimary(ctx context.Context, w dns.ResponseWriter, r *dns.Msg) {
+// tcp, an IXFR answered with the whole zone. The tcp clients are checked as
+// their connections are accepted. The queries the checks cost nothing to
+// refuse are refused first, and a udp query of another user is answered
+// nothing, as a query past the count the primary handles at once.
+func (t *Manager) servePrimary(ctx context.Context, sem chan struct{}, w dns.ResponseWriter, r *dns.Msg) {
+	_, udp := w.LocalAddr().(*net.UDPAddr)
 	m := new(dns.Msg)
 	m.SetReply(r)
 	m.Authoritative = true
-	if !t.peerAllowed(w) {
-		m.Rcode = dns.RcodeRefused
-		_ = w.WriteMsg(m)
-		return
-	}
 	if r.Opcode != dns.OpcodeQuery || len(r.Question) != 1 {
 		m.Rcode = dns.RcodeRefused
 		_ = w.WriteMsg(m)
 		return
 	}
 	q := r.Question[0]
+	switch q.Qtype {
+	case dns.TypeSOA, dns.TypeAXFR, dns.TypeIXFR:
+	default:
+		m.Rcode = dns.RcodeRefused
+		_ = w.WriteMsg(m)
+		return
+	}
+	select {
+	case sem <- struct{}{}:
+		defer func() { <-sem }()
+	default:
+		if !udp {
+			_ = w.Close()
+		}
+		return
+	}
+	if udp {
+		client, err1 := netip.ParseAddrPort(w.RemoteAddr().String())
+		server, err2 := netip.ParseAddrPort(w.LocalAddr().String())
+		if err1 != nil || err2 != nil || !t.udpPeerAllowed(client, server) {
+			return
+		}
+	}
 	answer, err := t.askPrimary(ctx, q.Name, q.Qtype)
 	if err != nil {
 		m.Rcode = dns.RcodeServerFailure
@@ -429,7 +483,6 @@ func (t *Manager) servePrimary(ctx context.Context, w dns.ResponseWriter, r *dns
 		_ = w.WriteMsg(m)
 		return
 	}
-	_, udp := w.LocalAddr().(*net.UDPAddr)
 	if q.Qtype == dns.TypeSOA || udp {
 		// A transfer asked over udp is answered the SOA: the client
 		// compares the serial, then transfers over tcp.
@@ -437,20 +490,21 @@ func (t *Manager) servePrimary(ctx context.Context, w dns.ResponseWriter, r *dns
 		_ = w.WriteMsg(m)
 		return
 	}
-	ch := make(chan *dns.Envelope)
-	tr := new(dns.Transfer)
-	done := make(chan error, 1)
-	go func() { done <- tr.Out(w, r, ch) }()
+	// The channel holds every message of the transfer: a transfer the
+	// client aborts returns at its first write error, reading the channel
+	// no more, and must not leave this handler waiting to send, which the
+	// shutdown of the listener waits for.
 	rrs := append([]dns.RR{answer.soa}, answer.records...)
+	ch := make(chan *dns.Envelope, len(rrs)/transferChunk+2)
 	for i := 0; i < len(rrs); i += transferChunk {
 		ch <- &dns.Envelope{RR: rrs[i:min(i+transferChunk, len(rrs))]}
 	}
 	ch <- &dns.Envelope{RR: []dns.RR{answer.soa}}
 	close(ch)
-	if err := <-done; err != nil {
+	if err := new(dns.Transfer).Out(w, r, ch); err != nil {
 		t.log.Warnf("transfer %s to %s: %s", q.Name, w.RemoteAddr(), err)
 	}
-	w.Hijack()
+	_ = w.Close()
 }
 
 // primaryAddr returns the address the primary is to serve on, empty when
@@ -490,9 +544,14 @@ func (t *Manager) runPrimary(ctx context.Context) {
 		servers []*dns.Server
 		retryC  <-chan time.Time
 	)
+	sem := make(chan struct{}, primaryConcurrency)
 	stop := func() {
 		for _, srv := range servers {
-			_ = srv.Shutdown()
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), primaryShutdownTimeout)
+			if err := srv.ShutdownContext(shutdownCtx); err != nil {
+				t.log.Warnf("stop serving the zones on %s: %s", addr, err)
+			}
+			cancel()
 		}
 		servers = nil
 	}
@@ -508,7 +567,7 @@ func (t *Manager) runPrimary(ctx context.Context) {
 			report("", nil)
 			return
 		}
-		handler := dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) { t.servePrimary(ctx, w, r) })
+		handler := dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) { t.servePrimary(ctx, sem, w, r) })
 		pc, err := net.ListenPacket("udp", addr)
 		if err != nil {
 			report(addr, err)
@@ -524,7 +583,7 @@ func (t *Manager) runPrimary(ctx context.Context) {
 		}
 		servers = []*dns.Server{
 			{PacketConn: pc, Handler: handler},
-			{Listener: ln, Handler: handler},
+			{Listener: netutil.LimitListener(peerListener{Listener: ln, t: t}, primaryTCPConns), Handler: handler},
 		}
 		for _, srv := range servers {
 			go func(srv *dns.Server) {
