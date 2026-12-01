@@ -375,3 +375,42 @@ func TestTombstoneTrustNeedsBothNodesUp(t *testing.T) {
 	d.pubMsgFromNodeTombstoneDiffForNode("n2")
 	assert.Empty(t, tombstone.Data.GetByNode("n2"), "the peer up no longer publishes them")
 }
+
+// A config a peer reports with the update time held and another scope, as the
+// scope of "{clusternodes}" it evaluated again once it learned a node joined,
+// is held and published, though two full messages follow each other: the diff
+// of the update times alone missed it, the node then holding the scope
+// without the node joining.
+func TestPubMsgFromNodeInstanceDiffForNodeScopeChanged(t *testing.T) {
+	instance.InitData()
+	p := naming.Path{Name: "s1", Namespace: "root", Kind: naming.KindSvc}
+	same := naming.Path{Name: "s2", Namespace: "root", Kind: naming.KindSvc}
+	t0 := time.Now().Add(-time.Hour)
+	instance.ConfigData.Set(p, "n2", &instance.Config{Path: p, UpdatedAt: t0, Scope: []string{"n1", "n2"}})
+	instance.ConfigData.Set(same, "n2", &instance.Config{Path: same, UpdatedAt: t0, Scope: []string{"n1", "n2"}})
+	spy := &tombstonePubSpy{}
+	d := &data{
+		localNode:          "n1",
+		previousRemoteInfo: map[string]remoteInfo{},
+		clusterData: &msgbus.ClusterData{Data: &clusterdump.Data{Cluster: clusterdump.Cluster{
+			Node: map[string]node.Node{"n2": {Instance: map[string]instance.Instance{
+				p.String():    {Config: &instance.Config{Path: p, UpdatedAt: t0, Scope: []string{"n1", "n2", "n3"}}},
+				same.String(): {Config: &instance.Config{Path: same, UpdatedAt: t0, Scope: []string{"n1", "n2"}}},
+			}}},
+		}}},
+		log:       plog.NewDefaultLogger(),
+		publisher: spy,
+	}
+	// The previous full message read: the same update times.
+	d.previousRemoteInfo["n2"] = *d.refreshPreviousUpdated("n2")
+	d.pubMsgFromNodeInstanceDiffForNode("n2", d.refreshPreviousUpdated("n2"))
+
+	assert.Equal(t, []string{"n1", "n2", "n3"}, instance.ConfigData.GetByPathAndNode(p, "n2").Scope, "the new scope held")
+	var published []string
+	for _, m := range spy.msgs {
+		if c, ok := m.(*msgbus.InstanceConfigUpdated); ok {
+			published = append(published, c.Path.String())
+		}
+	}
+	assert.Equal(t, []string{p.String()}, published, "only the config whose scope changed is published")
+}

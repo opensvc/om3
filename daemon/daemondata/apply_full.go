@@ -2,6 +2,7 @@ package daemondata
 
 import (
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/opensvc/om3/v3/core/hbtype"
@@ -386,6 +387,7 @@ func (d *data) pubMsgFromNodeInstanceDiffForNode(peer string, current *remoteInf
 		}
 	}
 	updates, removes = getUpdatedRemoved(toPath, previous.instConfigUpdated, current.instConfigUpdated, instance.ConfigData.GetPathsByNode(peer))
+	updates = append(updates, d.scopeChanged(peer, toPath, updates, current.instConfigUpdated)...)
 	for _, s := range updates {
 		if _, ok := previous.instConfigUpdated[s]; !ok {
 			// ObjectCreated is published by icfg, before initial
@@ -577,4 +579,37 @@ func (d *data) pubMsgFromNodePoolDiffForNode(peer string, current *remoteInfo) {
 			labelFromPeer,
 		)
 	}
+}
+
+// scopeChanged returns the instance configs of peer reported with the update
+// time held, and another scope than the one held.
+//
+// A peer evaluates the scope of a config as "{clusternodes}" with the cluster
+// nodes it knows: it publishes a new scope for the same file, the same update
+// time, once it learns a node joined. The diff of the update times misses it
+// when two full messages follow each other, and the node kept the scope
+// without the node joining, a config for it then judged foreign.
+func (d *data) scopeChanged(peer string, toPath map[string]naming.Path, updates []string, current map[string]time.Time) []string {
+	var l []string
+	nodeData, ok := d.clusterData.Cluster.Node[peer]
+	if !ok {
+		return nil
+	}
+	for s := range current {
+		if slices.Contains(updates, s) {
+			continue
+		}
+		inst, ok := nodeData.Instance[s]
+		if !ok || inst.Config == nil {
+			continue
+		}
+		held := instance.ConfigData.GetByPathAndNode(toPath[s], peer)
+		if held == nil || !held.UpdatedAt.Equal(inst.Config.UpdatedAt) {
+			continue
+		}
+		if !slices.Equal(held.Scope, inst.Config.Scope) {
+			l = append(l, s)
+		}
+	}
+	return l
 }

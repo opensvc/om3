@@ -134,6 +134,8 @@ func (t *Manager) cfg(started chan<- bool) {
 				t.onFetchFailed(c)
 			case *fetchRetry:
 				t.onFetchRetry(c)
+			case *foreignRecheck:
+				t.onForeignRecheck(c)
 			case *initialScan:
 				t.onInitialScan(c)
 			default:
@@ -308,6 +310,9 @@ func (t *Manager) onConfigFileUpdated(c *msgbus.ConfigFileUpdated) {
 			return
 		} else {
 			t.cfgMTime[s] = mtime
+			// The config is here: a check of it judged foreign
+			// before is obsolete.
+			delete(t.foreignPending, c.Path)
 		}
 	} else {
 		log.Tracef("cfg: config file updated already have icfg: %s", c.Path)
@@ -412,6 +417,7 @@ func (t *Manager) onInstanceConfigManagerDone(c *msgbus.InstanceConfigManagerDon
 			} else {
 				settled = false
 				t.cfgMTime[s] = mtime
+				delete(t.foreignPending, p)
 			}
 		}
 	} else {
@@ -484,14 +490,33 @@ func (t *Manager) onRemoteConfigUpdated(p naming.Path, node string, remoteInstan
 	if !p.Equal(naming.Cluster) &&
 		(remoteInstanceConfig.UpdatedAt.After(localUpdated) || remoteInstanceConfig.UpdatedAt.Equal(localUpdated)) &&
 		!t.inScope(&remoteInstanceConfig) {
+		if peer, ok := t.inScopeElsewhere(p, node, remoteInstanceConfig.UpdatedAt); ok {
+			// The scope of node is the one of the cluster nodes it
+			// knew, as before this node joined: a peer as recent has
+			// this node in it. The config is kept, and its fetch.
+			log.Infof("cfg: keep %s: node %s has not this node in its scope (%s), node %s has", pathS, node, strings.Join(remoteInstanceConfig.Scope, ","), peer)
+			if !file.Exists(p.ConfigFile()) && t.fetcherFrom[pathS] == "" {
+				t.scheduleForeignRecheck(p, 0)
+			}
+			return
+		}
+		fetching := t.fetcherFrom[pathS] != ""
 		t.cancelFetcher(pathS)
 		cfgFile := p.ConfigFile()
+		removed := false
 		if file.Exists(cfgFile) && len(t.retainForeignConfigFor[p]) == 0 {
 			log.Infof("cfg: removing foreign config file for %s", pathS)
 			t.removeConfigFileAndDisableRecover(p, remoteInstanceConfig.UpdatedAt)
 			delete(t.cfgMTime, pathS)
 			delete(t.retainForeignConfigFor, p)
 			delete(t.instanceConfigFor, p)
+			removed = true
+		}
+		if removed || fetching {
+			// Checked again for a while: the peers having this node
+			// in the scope may tell it after, and would never tell
+			// it again.
+			t.scheduleForeignRecheck(p, 0)
 		}
 		return
 	}
@@ -800,6 +825,10 @@ func (t *Manager) onRemoteConfigFetched(c *msgbus.RemoteFileConfig) {
 			c.Err <- err
 		} else {
 			log.Infof("cfg: install %s config fetched from node %s", c.Path, c.Node)
+			// The config is here: a check of it judged foreign
+			// before is obsolete, and fetching it again once
+			// removed is the work of the recovery, after its icfg.
+			delete(t.foreignPending, c.Path)
 			// Said now rather than by the filesystem watcher, which
 			// debounces the events of a file for 200ms: the node that wrote
 			// the configuration waits for this one to report it installed.
