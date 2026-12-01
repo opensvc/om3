@@ -980,7 +980,7 @@ var (
 	}
 	kwNodeListenerDNSPort = keywords.Keyword{
 		Converter: converters.Int,
-		Default:   "53",
+		Default:   "953",
 		Option:    "dns_port",
 		Group:     nodeGroupDNS.ID,
 		Scopable:  true,

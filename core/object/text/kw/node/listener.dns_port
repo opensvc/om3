@@ -1,6 +1,7 @@
 The port the daemon serves the cluster zones on, at `listener.dns_addr`.
 
-A port below 1024, as the default, can not be taken by a user of the node
-while the daemon is down, to serve the nameserver a zone of its own. The
+The default leaves the port 53 to the nameserver of the node. A port below
+1024, as the default, can not be taken by a user of the node while the
+daemon is down, to serve the nameserver a zone of its own. The
 daemon goes on running without serving the zones while the port can not be
 bound, as when another program holds it, and binds it again every 10s.
