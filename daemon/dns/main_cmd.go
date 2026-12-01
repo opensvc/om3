@@ -2,6 +2,7 @@ package dns
 
 import (
 	"fmt"
+	"maps"
 	"net"
 	"slices"
 	"strings"
@@ -762,6 +763,9 @@ func (t *Manager) setClusterRecords() {
 //
 // A nil recordMap drops the state key.
 func (t *Manager) setStateRecords(key stateKey, recordMap map[recordKey]Record) {
+	if !maps.Equal(t.state[key], recordMap) {
+		t.stateChanged = true
+	}
 	for _, record := range t.state[key] {
 		t.delIndexRecord(record)
 	}

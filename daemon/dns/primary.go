@@ -115,7 +115,7 @@ func serialFile() string {
 func (t *Manager) loadSerial() {
 	t.serial = uint32(time.Now().Unix())
 	if b, err := os.ReadFile(serialFile()); err == nil && len(b) == 4 {
-		if v := binary.BigEndian.Uint32(b); v > t.serial {
+		if v := binary.BigEndian.Uint32(b); serialAfter(v, t.serial) {
 			t.serial = v
 		}
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -156,16 +156,25 @@ func writeSynced(p string, b []byte) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	if err := os.Rename(tmp, p); err != nil {
+		return err
+	}
+	// The rename is durable once the directory is synced.
+	d, err := os.Open(filepath.Dir(p))
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
 }
 
 // nextSerial returns the next value of the counter of the serials.
 func (t *Manager) nextSerial() uint32 {
 	s := t.serial + 1
-	if now := uint32(time.Now().Unix()); now > s {
+	if now := uint32(time.Now().Unix()); serialAfter(now, s) {
 		s = now
 	}
-	if s >= t.serialReserved {
+	if !serialAfter(t.serialReserved, s) {
 		t.reserveSerials(s)
 	}
 	t.serial = s
@@ -563,8 +572,10 @@ func (t *Manager) onCmdPrimaryState(c cmdPrimaryState) {
 		t.log.Warnf("can not serve the zones on %s, trying again every %s: %s", c.addr, primaryRetryInterval, c.err)
 	case c.addr == "":
 		t.log.Infof("serve the zones to no nameserver: listener.dns_port is negative")
+		t.nameserverAsked = true
 	default:
 		t.log.Infof("serve the zones on %s", c.addr)
+		t.askNameserverSerials(t.ctx)
 	}
 	t.status.Primary = primary
 	t.status.PrimaryError = errS
@@ -583,20 +594,29 @@ func (t *Manager) localRefreshed() bool {
 	return true
 }
 
-// peersRefreshed says whether every peer published its zones refreshed, or
-// was given the grace period since the daemon started.
+// peersRefreshed says whether every peer published its zones refreshed, or,
+// past the grace period since the daemon started, has its instances in the
+// records the daemon read at start, or was not heard from past the forget
+// delay: a peer down otherwise would leave its names out of the zones while
+// its containers run.
 func (t *Manager) peersRefreshed(now time.Time, grace bool) bool {
-	if grace {
-		return true
-	}
 	for _, nodename := range t.clusterConfig.Nodes {
 		if nodename == t.localhost {
 			continue
 		}
-		d := daemonsubsystem.DataDns.Get(nodename)
-		if d == nil || d.RefreshedAt.IsZero() {
+		if d := daemonsubsystem.DataDns.Get(nodename); d != nil && !d.RefreshedAt.IsZero() {
+			continue
+		}
+		if !grace {
 			return false
 		}
+		if _, ok := t.nodesSaved[nodename]; ok {
+			continue
+		}
+		if now.Sub(t.startedAt) >= t.forgetDelay() {
+			continue
+		}
+		return false
 	}
 	return true
 }
@@ -614,7 +634,7 @@ func (t *Manager) checkComplete(now time.Time) {
 		change = true
 		t.log.Infof("the zones hold every instance of the node")
 	}
-	if !t.status.RefreshedAt.IsZero() && t.peersRefreshed(now, grace) {
+	if !t.status.RefreshedAt.IsZero() && t.nameserverAsked && t.peersRefreshed(now, grace) {
 		t.status.CompletedAt = now
 		change = true
 		t.log.Infof("the zones are complete: serve them to the nameserver of the node")

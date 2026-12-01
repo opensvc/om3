@@ -119,6 +119,19 @@ type (
 		// invalidNames are the records of instances refused for their
 		// names, said once.
 		invalidNames map[string]struct{}
+
+		// nameserverAsked says the nameserver of the node told its
+		// serials once, or had none to tell: the zones are not complete
+		// before.
+		nameserverAsked bool
+
+		// stateChanged says the records published changed since they
+		// were last saved.
+		stateChanged bool
+
+		// nodesSaved are the peers whose instances the file of the
+		// records read at start held all of.
+		nodesSaved map[string]struct{}
 	}
 
 	cmdGet struct {
@@ -155,6 +168,7 @@ func NewManager(d time.Duration, subQS pubsub.QueueSizer) *Manager {
 		nameIndex:     make(map[string][]Record),
 		orphans:       make(map[stateKey]orphan),
 		nodesBack:     make(map[string]time.Time),
+		nodesSaved:    make(map[string]struct{}),
 		zoneSerials:   make(map[string]uint32),
 		dirtyZones:    make(map[string]struct{}),
 		primaryAddrC:  make(chan string, 1),
@@ -243,6 +257,7 @@ func (t *Manager) startSubscriptions() {
 func (t *Manager) worker() {
 	defer t.log.Tracef("done")
 
+	t.loadRecords()
 	for _, v := range instance.StatusData.GetAll() {
 		t.onInstanceStatusUpdated(&msgbus.InstanceStatusUpdated{Node: v.Node, Path: v.Path, Value: *v.Value})
 	}
@@ -255,10 +270,13 @@ func (t *Manager) worker() {
 	for {
 		select {
 		case <-t.ctx.Done():
+			t.saveRecords()
 			return
 		case now := <-orphanSweep.C:
 			t.expireOrphans(now)
+			t.expireUnheardOrphans(now)
 			t.checkComplete(now)
+			t.saveRecords()
 		case i := <-t.sub.C:
 			switch c := i.(type) {
 			case *msgbus.AuditStart:
@@ -288,6 +306,8 @@ func (t *Manager) worker() {
 				t.onCmdPrimary(c)
 			case cmdPrimaryState:
 				t.onCmdPrimaryState(c)
+			case cmdNameserverSerials:
+				t.onCmdNameserverSerials(c)
 			}
 		}
 		t.flushDirtyZones()

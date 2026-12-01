@@ -63,6 +63,10 @@ var (
 	// defaultRejoinGracePeriod is node.rejoin_grace_period when the
 	// configuration of the node is not known yet.
 	defaultRejoinGracePeriod = 90 * time.Second
+
+	// defaultMaintenanceGracePeriod is node.maintenance_grace_period when
+	// the configuration of the node is not known yet.
+	defaultMaintenanceGracePeriod = 60 * time.Second
 )
 
 // orphanReason says why the deletion of the status of an instance leaves its

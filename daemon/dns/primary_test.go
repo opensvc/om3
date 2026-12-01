@@ -3,6 +3,7 @@ package dns
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"net"
 	"net/netip"
 	"os"
@@ -40,6 +41,7 @@ func primaryManager(t *testing.T) *Manager {
 	m.setClusterRecords()
 	m.loadSerial()
 	m.flushDirtyZones()
+	m.nameserverAsked = true
 	m.status.CompletedAt = time.Now()
 	return m
 }
@@ -302,13 +304,113 @@ func TestTheZonesAreCompleteOnceEveryNodeRefreshed(t *testing.T) {
 	m.checkComplete(time.Now())
 	assert.False(t, m.status.CompletedAt.IsZero(), "complete")
 
+	// node3 not heard from: past node.rejoin_grace_period, the zones are
+	// complete when the records read at start hold its instances, else
+	// once the delay the cluster forgets a node down passed, here the
+	// heartbeats holding a peer stale after 4 minutes, as a relay one.
+	prev := staleAfter
+	staleAfter = func() time.Duration { return 4 * time.Minute }
+	t.Cleanup(func() { staleAfter = prev })
 	m = primaryManager(t)
 	m.status.CompletedAt = time.Time{}
 	m.localhost = "node1"
 	m.clusterConfig.Nodes = []string{"node1", "node3"}
 	m.startedAt = time.Now()
 	m.checkComplete(time.Now().Add(defaultRejoinGracePeriod))
-	assert.False(t, m.status.CompletedAt.IsZero(), "complete past node.rejoin_grace_period")
+	assert.True(t, m.status.CompletedAt.IsZero(), "node3 neither heard from nor saved")
+	m.checkComplete(time.Now().Add(m.forgetDelay()))
+	assert.False(t, m.status.CompletedAt.IsZero(), "complete past the forget delay")
+
+	m = primaryManager(t)
+	m.status.CompletedAt = time.Time{}
+	m.localhost = "node1"
+	m.clusterConfig.Nodes = []string{"node1", "node3"}
+	m.startedAt = time.Now()
+	m.nodesSaved = map[string]struct{}{"node3": {}}
+	m.checkComplete(time.Now().Add(defaultRejoinGracePeriod))
+	assert.False(t, m.status.CompletedAt.IsZero(), "complete past node.rejoin_grace_period, node3 saved")
+
+	// The heartbeats holding a peer stale sooner, the cluster forgets
+	// node3 before node.rejoin_grace_period passes.
+	staleAfter = func() time.Duration { return 15 * time.Second }
+	m = primaryManager(t)
+	m.status.CompletedAt = time.Time{}
+	m.localhost = "node1"
+	m.clusterConfig.Nodes = []string{"node1", "node3"}
+	m.startedAt = time.Now()
+	assert.Equal(t, 15*time.Second+defaultMaintenanceGracePeriod, m.forgetDelay())
+	m.checkComplete(time.Now().Add(defaultRejoinGracePeriod))
+	assert.False(t, m.status.CompletedAt.IsZero(), "complete past node.rejoin_grace_period, node3 forgotten")
+}
+
+// The records of the instances of the peers outlive a restart of the daemon:
+// saved, read back at start, published as orphans until their node reports
+// them, and ended past the forget delay for a node not heard from.
+func TestTheRecordsOfThePeersOutliveARestart(t *testing.T) {
+	m := primaryManager(t)
+	m.localhost = "node1"
+	m.clusterConfig.Nodes = []string{"node1", "node2"}
+	for _, nodename := range []string{"node1", "node2", "node9"} {
+		update(m, &msgbus.InstanceStatusUpdated{
+			Path: naming.Path{Name: "web", Namespace: "ns1", Kind: naming.KindSvc},
+			Node: nodename,
+			Value: instance.Status{
+				Avail: status.Up,
+				Resources: instance.ResourceStatuses{
+					"ip#1": resource.Status{Status: status.Up, Info: map[string]any{resource.IPAddrInfoKey: "10.100.0.7"}},
+				},
+			},
+		})
+	}
+	m.saveRecords()
+	assert.False(t, m.stateChanged, "saved")
+
+	restarted := dnsManager(t)
+	restarted.localhost = "node1"
+	restarted.clusterConfig = m.clusterConfig
+	restarted.loadRecords()
+	assert.Equal(t, []string{"10.100.0.7"}, aRecords(restarted, "web.ns1.svc.node2.node.cluster1."), "the instance of the peer")
+	assert.Empty(t, aRecords(restarted, "web.ns1.svc.node1.node.cluster1."), "the local instance, which the node reports")
+	assert.Empty(t, aRecords(restarted, "web.ns1.svc.node9.node.cluster1."), "a node out of the cluster")
+	key := restarted.stateKey(naming.Path{Name: "web", Namespace: "ns1", Kind: naming.KindSvc}, "node2")
+	assert.Contains(t, restarted.orphans, key)
+	assert.Contains(t, restarted.nodesSaved, "node2")
+
+	restarted.startedAt = time.Now()
+	restarted.expireUnheardOrphans(time.Now().Add(restarted.forgetDelay() - time.Second))
+	assert.Contains(t, restarted.orphans, key, "within the forget delay")
+	restarted.expireUnheardOrphans(time.Now().Add(restarted.forgetDelay()))
+	assert.NotContains(t, restarted.orphans, key, "past the forget delay")
+	assert.Empty(t, aRecords(restarted, "web.ns1.svc.node2.node.cluster1."))
+}
+
+// A file of records older than the expiry of the zones is not read.
+func TestOldRecordsAreNotRead(t *testing.T) {
+	m := primaryManager(t)
+	m.localhost = "node1"
+	m.clusterConfig.Nodes = []string{"node1", "node2"}
+	data := savedRecords{
+		SavedAt: time.Now().Add(-2 * defaultExpire),
+		Nodes:   []string{"node2"},
+		Instances: []savedInstance{{Path: "ns1/svc/web", Node: "node2", Records: []Record{
+			{Name: "web.ns1.svc.node2.node.cluster1.", Type: "A", TTL: 60, Content: "10.100.0.7"},
+		}}},
+	}
+	b, err := json.Marshal(data)
+	require.NoError(t, err)
+	require.NoError(t, writeSynced(recordsFile(), b))
+	m.loadRecords()
+	assert.Empty(t, aRecords(m, "web.ns1.svc.node2.node.cluster1."))
+	assert.Empty(t, m.nodesSaved)
+
+	data.SavedAt = time.Now()
+	data.Instances[0].Records = append(data.Instances[0].Records, Record{Name: "x y.cluster1.", Type: "A", TTL: 60, Content: "6.6.6.6"})
+	b, err = json.Marshal(data)
+	require.NoError(t, err)
+	require.NoError(t, writeSynced(recordsFile(), b))
+	m.loadRecords()
+	assert.Equal(t, []string{"10.100.0.7"}, aRecords(m, "web.ns1.svc.node2.node.cluster1."))
+	assert.Empty(t, aRecords(m, "x y.cluster1."), "a record of names not plain labels")
 }
 
 // A hostname carrying the text of another record, or a zone file directive,
@@ -381,4 +483,72 @@ func TestARecordIsBuiltFromItsFields(t *testing.T) {
 		_, err := rrOf(record, 0)
 		assert.Error(t, err, "%+v", record)
 	}
+}
+
+// The zones are not complete before the nameserver of the node told the
+// serials it holds.
+func TestTheZonesWaitForTheSerialsOfTheNameserver(t *testing.T) {
+	m := primaryManager(t)
+	m.status.CompletedAt = time.Time{}
+	m.nameserverAsked = false
+	m.localhost = "node1"
+	m.clusterConfig.Nodes = []string{"node1"}
+	m.startedAt = time.Now()
+	m.checkComplete(time.Now().Add(defaultRejoinGracePeriod))
+	assert.True(t, m.status.CompletedAt.IsZero(), "the nameserver not asked")
+	m.onCmdNameserverSerials(cmdNameserverSerials{})
+	assert.False(t, m.status.CompletedAt.IsZero(), "complete once asked")
+}
+
+// A nameserver holding a zone of a serial not behind the zones served, as
+// after the loss of the file of the counter, or a zone another program
+// served on the port of the primary, makes every zone take a serial past
+// it, so the nameserver replaces its copy.
+func TestTheSerialsPassTheSerialsOfTheNameserver(t *testing.T) {
+	m := primaryManager(t)
+	clusterZone, reverseZone := "cluster1.", "100.10.in-addr.arpa."
+	ahead := m.zoneSerial(clusterZone) + 5000
+	m.onCmdNameserverSerials(cmdNameserverSerials{serials: map[string]uint32{clusterZone: ahead, reverseZone: 1}})
+	assert.True(t, serialAfter(m.zoneSerial(clusterZone), ahead), "the cluster zone past the nameserver")
+	assert.True(t, serialAfter(m.zoneSerial(reverseZone), ahead), "every zone past the nameserver")
+
+	before := m.zoneSerial(clusterZone)
+	m.onCmdNameserverSerials(cmdNameserverSerials{serials: map[string]uint32{clusterZone: before - 10}})
+	assert.Equal(t, before, m.zoneSerial(clusterZone), "a nameserver behind changes nothing")
+
+	// A serial past the half of the space wraps: the counter follows it.
+	wrapped := m.zoneSerial(clusterZone) + 1<<31 - 1
+	m.onCmdNameserverSerials(cmdNameserverSerials{serials: map[string]uint32{clusterZone: wrapped}})
+	assert.True(t, serialAfter(m.zoneSerial(clusterZone), wrapped))
+	assert.True(t, serialAfter(m.nextSerial(), wrapped), "the next serials too")
+}
+
+// The primary asks the nameserver of the node the serial of each zone, once
+// its port bound.
+func TestThePrimaryAsksTheSerialsOfTheNameserver(t *testing.T) {
+	m := primaryManager(t)
+	m.clusterConfig.DNS = []string{"127.0.0.1"}
+	asked := make(chan string, 16)
+	prev := askSerial
+	askSerial = func(_ context.Context, zone, target string) (uint32, error) {
+		asked <- zone + " " + target
+		return 0, net.ErrClosed
+	}
+	t.Cleanup(func() { askSerial = prev })
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	m.cmdC = make(chan any, 1)
+	m.askNameserverSerials(ctx)
+	got := make([]string, 0)
+	for len(got) < len(m.servedZones()) {
+		select {
+		case s := <-asked:
+			got = append(got, s)
+		case <-time.After(3 * time.Second):
+			t.Fatalf("asked %v", got)
+		}
+	}
+	assert.Contains(t, got, "cluster1. 127.0.0.1:53")
+	c := (<-m.cmdC).(cmdNameserverSerials)
+	assert.Empty(t, c.serials)
 }
