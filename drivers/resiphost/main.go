@@ -262,7 +262,7 @@ func (t *T) Start(ctx context.Context) error {
 	if err := t.arpAnnounce(dev); err != nil {
 		return err
 	}
-	if err := resip.WaitDNSRecord(ctx, t.WaitDNS, t.ObjectDNSFQDN, t.DNS); err != nil {
+	if err := resip.WaitDNSRecord(ctx, t.WaitDNS, t.ObjectDNSFQDN, t.DNS, t.ipaddr(), t.GetObject()); err != nil {
 		return err
 	}
 	return nil
