@@ -44,6 +44,15 @@ var (
 	keyMuOf = make(map[string]*sync.Mutex)
 )
 
+const (
+	// useAttempts is the number of attempts of use to lock the users file
+	// of a cache purged meanwhile.
+	useAttempts = 5
+
+	// useRetryDelay is the delay between the attempts of use.
+	useRetryDelay = 10 * time.Millisecond
+)
+
 // usersFileName is the file of the session cache directory the processes
 // using it hold a shared lock on.
 const usersFileName = ".users"
@@ -123,7 +132,12 @@ func use() error {
 	}
 	dir := cacheDir()
 	path := filepath.Join(dir, usersFileName)
-	for i := 0; i < 5; i++ {
+	for i := 0; i < useAttempts; i++ {
+		if i > 0 {
+			// A purge renaming the cache away between the open and the
+			// check: the next attempt after it is done.
+			time.Sleep(useRetryDelay)
+		}
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			return err
 		}
