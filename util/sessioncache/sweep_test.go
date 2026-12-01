@@ -209,3 +209,99 @@ func TestSweepLocks(t *testing.T) {
 	require.Equal(t, 1, removed)
 	require.NoFileExists(t, inUse)
 }
+
+// The lock files of a session a process uses, holding the shared lock of its
+// users file as it does before it opens a lock file, are not removed, old and
+// unlocked as they are: a process of the session may be about to wait on
+// one, and lock the file removed while another locks a new one at its path.
+// Its users gone, the session is swept, directory and lock files.
+func TestSweepLocksOfASessionInUse(t *testing.T) {
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	require.NoError(t, PurgeCache())
+	defer func() { _ = PurgeCache() }()
+
+	old := time.Now().Add(-72 * time.Hour)
+	id := uuid.New().String()
+	dir := filepath.Join(rawconfig.Paths.Cache, id)
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	users := filepath.Join(dir, usersFileName)
+	require.NoError(t, os.WriteFile(users, nil, 0600))
+	require.NoError(t, os.MkdirAll(rawconfig.Paths.Lock, 0700))
+	lock := filepath.Join(rawconfig.Paths.Lock, id+"-out-vgs")
+	require.NoError(t, os.WriteFile(lock, nil, 0600))
+	for _, p := range []string{users, lock, dir} {
+		require.NoError(t, os.Chtimes(p, old, old))
+	}
+
+	stopUser := startUser(t, users)
+	removed, err := Sweep(48*time.Hour, plog.NewDefaultLogger())
+	require.NoError(t, err)
+	require.Equal(t, 0, removed)
+	require.FileExists(t, lock, "the lock file of a session in use is kept")
+	require.DirExists(t, dir)
+
+	stopUser()
+	removed, err = Sweep(48*time.Hour, plog.NewDefaultLogger())
+	require.NoError(t, err)
+	require.Equal(t, 2, removed, "the directory and the lock file")
+	require.NoFileExists(t, lock)
+	require.NoDirExists(t, dir)
+}
+
+// The lock files of a session with no cache directory left are removed under
+// the lock of the users of a directory made for the time of the removal, and
+// gone with it: nothing is left in the cache.
+func TestSweepOrphanLocksLeaveNoDirectory(t *testing.T) {
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	require.NoError(t, PurgeCache())
+	defer func() { _ = PurgeCache() }()
+
+	old := time.Now().Add(-72 * time.Hour)
+	require.NoError(t, os.MkdirAll(rawconfig.Paths.Lock, 0700))
+	id := uuid.New().String()
+	var locks []string
+	for _, key := range []string{"vgs", "losetup"} {
+		p := filepath.Join(rawconfig.Paths.Lock, id+"-out-"+key)
+		require.NoError(t, os.WriteFile(p, nil, 0600))
+		require.NoError(t, os.Chtimes(p, old, old))
+		locks = append(locks, p)
+	}
+
+	removed, err := Sweep(48*time.Hour, plog.NewDefaultLogger())
+	require.NoError(t, err)
+	require.Equal(t, 2, removed, "the lock files, not the directory made for their removal")
+	for _, p := range locks {
+		require.NoFileExists(t, p)
+	}
+	entries, err := os.ReadDir(rawconfig.Paths.Cache)
+	if !os.IsNotExist(err) {
+		require.NoError(t, err)
+	}
+	require.Empty(t, entries, "no directory left in the cache")
+}
+
+// A session whose cache directory is recent keeps its old lock files: the age
+// of a session is the one of its newest entry.
+func TestSweepLocksOfARecentSession(t *testing.T) {
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	require.NoError(t, PurgeCache())
+	defer func() { _ = PurgeCache() }()
+
+	old := time.Now().Add(-72 * time.Hour)
+	id := uuid.New().String()
+	dir := filepath.Join(rawconfig.Paths.Cache, id)
+	require.NoError(t, os.MkdirAll(dir, 0700))
+	require.NoError(t, os.MkdirAll(rawconfig.Paths.Lock, 0700))
+	lock := filepath.Join(rawconfig.Paths.Lock, id+"-out-vgs")
+	require.NoError(t, os.WriteFile(lock, nil, 0600))
+	require.NoError(t, os.Chtimes(lock, old, old))
+
+	removed, err := Sweep(48*time.Hour, plog.NewDefaultLogger())
+	require.NoError(t, err)
+	require.Equal(t, 0, removed)
+	require.FileExists(t, lock)
+	require.DirExists(t, dir)
+}
