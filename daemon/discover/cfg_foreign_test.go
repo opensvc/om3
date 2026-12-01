@@ -362,3 +362,27 @@ func TestForeignRemovedWaitsTheIcfgEndOnAPeerUpdate(t *testing.T) {
 	assert.Empty(t, m.fetcherFrom, "not fetched before the end of the icfg")
 	assert.Contains(t, m.foreignPending, p, "the check of the foreign config scheduled")
 }
+
+// The check of a config removed as foreign keeps waiting for the end of the
+// icfg of the file removed past its last attempt: dropped, the config was not
+// fetched when that icfg ended late, and stayed missing until a peer published
+// it again.
+func TestForeignRecheckKeepsWaitingALateIcfgEnd(t *testing.T) {
+	testhelper.Setup(t)
+	shortForeignRecheckDelay(t)
+	p := naming.Path{Namespace: "root", Kind: naming.KindSvc, Name: "s1"}
+	updatedAt := time.Now().Add(-time.Hour).Truncate(time.Second)
+	m := newForeignTestManager(t)
+	cfgFile := removeAsForeign(t, m, p, updatedAt)
+	setPeerConfig(t, p, "n1", updatedAt, "n1", "n2", "n3")
+
+	for i := 0; i < foreignRecheckMax+2; i++ {
+		m.onForeignRecheck(waitForeignRecheck(t, m))
+		require.Empty(t, m.fetcherFrom, "nothing fetched while the icfg runs")
+		require.Contains(t, m.foreignPending, p, "still waiting at check %d", i+1)
+	}
+
+	m.onInstanceConfigManagerDone(&msgbus.InstanceConfigManagerDone{Path: p, File: cfgFile})
+	m.onForeignRecheck(waitForeignRecheck(t, m))
+	assert.Equal(t, "n1", m.fetcherFrom[p.String()], "fetched once the late icfg is done")
+}

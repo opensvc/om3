@@ -133,7 +133,11 @@ func (t *Manager) onForeignRecheck(c *foreignRecheck) {
 		// its end recovers nothing: fetched now, the config landed
 		// before that end, and its new icfg was started over the old
 		// one, or lost. Checked again once it is done.
-		t.scheduleForeignRecheck(p, c.attempt+1)
+		//
+		// Waiting for that end is not a check of the peers: the last
+		// attempt is kept rather than the check dropped, for an icfg
+		// ending late still to have the config fetched.
+		t.scheduleForeignRecheck(p, min(c.attempt+1, foreignRecheckMax-1))
 		return
 	}
 	if _, ok := t.cfgMTime[s]; ok {
