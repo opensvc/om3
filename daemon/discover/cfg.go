@@ -310,6 +310,9 @@ func (t *Manager) onConfigFileUpdated(c *msgbus.ConfigFileUpdated) {
 			return
 		} else {
 			t.cfgMTime[s] = mtime
+			// The config is here: a check of it judged foreign
+			// before is obsolete.
+			delete(t.foreignPending, c.Path)
 		}
 	} else {
 		log.Tracef("cfg: config file updated already have icfg: %s", c.Path)
@@ -414,6 +417,7 @@ func (t *Manager) onInstanceConfigManagerDone(c *msgbus.InstanceConfigManagerDon
 			} else {
 				settled = false
 				t.cfgMTime[s] = mtime
+				delete(t.foreignPending, p)
 			}
 		}
 	} else {
@@ -821,6 +825,10 @@ func (t *Manager) onRemoteConfigFetched(c *msgbus.RemoteFileConfig) {
 			c.Err <- err
 		} else {
 			log.Infof("cfg: install %s config fetched from node %s", c.Path, c.Node)
+			// The config is here: a check of it judged foreign
+			// before is obsolete, and fetching it again once
+			// removed is the work of the recovery, after its icfg.
+			delete(t.foreignPending, c.Path)
 			// Said now rather than by the filesystem watcher, which
 			// debounces the events of a file for 200ms: the node that wrote
 			// the configuration waits for this one to report it installed.

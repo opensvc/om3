@@ -128,6 +128,16 @@ func (t *Manager) onForeignRecheck(c *foreignRecheck) {
 		delete(t.foreignPending, p)
 		return
 	}
+	if _, ok := t.cfgMTime[s]; ok {
+		// An icfg of the config runs, or is ending on its file
+		// removed: the config is not foreign, it is here or was, and
+		// the recovery fetches it again once the icfg is done. Fetched
+		// now, it landed before the icfg ended, with the update time
+		// of the file removed, and was taken for unchanged: the node
+		// kept the file and no instance.
+		delete(t.foreignPending, p)
+		return
+	}
 	peer, cfg, ok := t.inScopePeer(p)
 	if !ok {
 		t.scheduleForeignRecheck(p, c.attempt+1)

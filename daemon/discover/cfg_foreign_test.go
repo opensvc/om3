@@ -15,6 +15,7 @@ import (
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/testhelper"
 	"github.com/opensvc/om3/v3/util/file"
+	"github.com/opensvc/om3/v3/util/pubsub"
 )
 
 // newForeignTestManager is a manager on the node n2, of a cluster n1 n2 n3.
@@ -182,4 +183,51 @@ func waitForeignRecheck(t *testing.T, m *Manager) *foreignRecheck {
 		t.Fatal("no check")
 		return nil
 	}
+}
+
+// A check of a config judged foreign, due after the config was installed and
+// its file removed by hand, fetches nothing while the icfg of the file
+// removed is not done: fetched then, the file landed before the icfg ended,
+// with the update time of the one removed, and was taken for unchanged, the
+// node keeping the file and no instance. The recovery fetches it again, once
+// the icfg is done.
+func TestForeignRecheckLeavesARemovedFileToTheRecovery(t *testing.T) {
+	testhelper.Setup(t)
+	shortForeignRecheckDelay(t)
+	p := naming.Path{Namespace: "root", Kind: naming.KindSvc, Name: "s1"}
+	updatedAt := time.Now().Add(-time.Hour).Truncate(time.Second)
+	m := newForeignTestManager(t)
+	setPeerConfig(t, p, "n1", updatedAt, "n1", "n2", "n3")
+
+	// Judged foreign, then installed: its icfg runs.
+	m.scheduleForeignRecheck(p, 0)
+	m.cfgMTime[p.String()] = updatedAt
+
+	// The file removed by hand, the icfg not done yet.
+	m.onForeignRecheck(waitForeignRecheck(t, m))
+	assert.Empty(t, m.fetcherFrom, "nothing fetched while the icfg runs")
+	assert.NotContains(t, m.foreignPending, p, "the check is over")
+}
+
+// A config installed drops the check of it judged foreign before: due later,
+// the check would act on a config that is not foreign anymore.
+func TestForeignRecheckDroppedOnInstall(t *testing.T) {
+	testhelper.Setup(t)
+	p := naming.Path{Namespace: "root", Kind: naming.KindSvc, Name: "s1"}
+	updatedAt := time.Now().Add(-time.Hour).Truncate(time.Second)
+	m := newForeignTestManager(t)
+	m.foreignPending[p] = 0
+	bus := pubsub.NewBus(t.Name())
+	bus.Start(m.ctx)
+	m.publisher = bus
+
+	src := filepath.Join(t.TempDir(), "s1.conf")
+	require.NoError(t, os.WriteFile(src, []byte("[DEFAULT]\nnodes = {clusternodes}\n"), 0o644))
+	require.NoError(t, os.Chtimes(src, updatedAt, updatedAt))
+	require.NoError(t, os.MkdirAll(filepath.Dir(p.ConfigFile()), 0o755))
+	errC := make(chan error, 1)
+	m.onRemoteConfigFetched(&msgbus.RemoteFileConfig{Path: p, Node: "n1", File: src, UpdatedAt: updatedAt, Ctx: m.ctx, Err: errC})
+	require.NoError(t, <-errC)
+	require.FileExists(t, p.ConfigFile())
+	assert.NotContains(t, m.foreignPending, p, "the check is dropped")
 }
