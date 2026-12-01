@@ -4,6 +4,7 @@ package resdiskvg
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -380,14 +381,16 @@ func existsFreshOf(ctx context.Context, vg VGDriver, rescan func() error, debugf
 	if err != nil {
 		return false, err
 	}
-	if err := rescan(); err != nil {
+	if rescanErr := rescan(); rescanErr != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return false, ctxErr
 		}
-		debugf("refresh the lvm cache: %s", err)
+		debugf("refresh the lvm cache: %s", rescanErr)
 		after, err := vg.Exists(ctx)
 		if err != nil {
-			return false, err
+			// The failure of the rescan is the likely cause of the
+			// one of the check: both are told.
+			return false, errors.Join(fmt.Errorf("refresh the lvm cache: %w", rescanErr), err)
 		}
 		return before || after, nil
 	}
