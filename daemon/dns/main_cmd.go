@@ -69,6 +69,9 @@ func (t Record) Key() recordKey {
 
 func (t *Manager) onClusterConfigUpdated(c *msgbus.ClusterConfigUpdated) {
 	t.clusterConfig = c.Value
+	if len(t.clusterConfig.Nodes) > 0 {
+		t.endOrphansOfLeftNodes()
+	}
 	change, err := t.sockChown()
 	if err != nil {
 		// TODO: change status.state to warning ? for om mon -w
@@ -116,23 +119,52 @@ func (t *Manager) pubUpdated(record Record, p naming.Path, node string) {
 	}, pubsub.Label{"node", node}, pubsub.Label{"namespace", p.Namespace}, pubsub.Label{"path", p.String()})
 }
 
+// onInstanceStatusDeleted deletes the records of the instance, unless its
+// node goes away holding it: they are then kept published, as an orphan.
 func (t *Manager) onInstanceStatusDeleted(c *msgbus.InstanceStatusDeleted) {
 	key := t.stateKey(c.Path, c.Node)
+	if reason := t.orphanReason(c); reason != "" {
+		if len(t.state[key]) > 0 {
+			t.keepOrphan(key, reason)
+		}
+		return
+	}
+	if _, ok := t.orphans[key]; ok {
+		reason := "its node deleted the instance"
+		if !c.PeerDropAt.IsZero() {
+			reason = "the cluster forgot its node"
+		}
+		t.endOrphan(key, reason)
+		return
+	}
+	t.deleteInstanceRecords(c.Path, c.Node)
+}
+
+// deleteInstanceRecords deletes the records of the instance of the object on
+// the node.
+func (t *Manager) deleteInstanceRecords(p naming.Path, nodename string) {
+	key := t.stateKey(p, nodename)
 	if recordMap, ok := t.state[key]; ok {
 		for _, record := range recordMap {
-			t.pubDeleted(record, c.Path, c.Node)
+			t.pubDeleted(record, p, nodename)
 		}
 		t.setStateRecords(key, nil)
 	}
 	// The instance that left may have been the one holding an address the
 	// others share, or the one making an address differ. Either way what the
 	// object answers is the peers' to decide again.
-	t.restageInstances(c.Path, c.Node, nil)
+	t.restageInstances(p, nodename, nil)
 }
 
 func (t *Manager) onInstanceStatusUpdated(c *msgbus.InstanceStatusUpdated) {
+	key := t.stateKey(c.Path, c.Node)
+	if o, ok := t.orphans[key]; ok {
+		delete(t.orphans, key)
+		t.log.Infof("%s@%s is reported again, its records kept for %s", c.Path, c.Node, time.Since(o.since).Round(time.Second))
+	}
 	t.stageInstance(c.Path, c.Node, c.Value, t.objectAddrs(c.Path, c.Node, &c.Value))
 	t.restageInstances(c.Path, c.Node, &c.Value)
+	t.endOrphansReplacedBy(c.Path, c.Node, c.Value)
 }
 
 // restageInstances stages every instance of the object but the one named,

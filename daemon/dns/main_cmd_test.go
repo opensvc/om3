@@ -149,6 +149,8 @@ func dnsManager(t *testing.T) *Manager {
 	return &Manager{
 		state:         make(map[stateKey]map[recordKey]Record),
 		nameIndex:     make(map[string][]Record),
+		orphans:       make(map[stateKey]orphan),
+		nodesBack:     make(map[string]time.Time),
 		publisher:     nopPublisher{},
 		log:           plog.NewDefaultLogger(),
 		clusterConfig: cluster.Config{Name: "cluster1"},

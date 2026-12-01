@@ -85,6 +85,14 @@ type (
 		status daemonsubsystem.Dns
 
 		localhost string
+
+		// orphans are the instances whose records stay published while
+		// their node is away.
+		orphans map[stateKey]orphan
+
+		// nodesBack are the nodes holding orphans back answering their
+		// objects, and since when.
+		nodesBack map[string]time.Time
 	}
 
 	cmdGet struct {
@@ -119,6 +127,8 @@ func NewManager(d time.Duration, subQS pubsub.QueueSizer) *Manager {
 		drainDuration: d,
 		state:         make(map[stateKey]map[recordKey]Record),
 		nameIndex:     make(map[string][]Record),
+		orphans:       make(map[stateKey]orphan),
+		nodesBack:     make(map[string]time.Time),
 		subQS:         subQS,
 
 		status: daemonsubsystem.Dns{
@@ -182,6 +192,9 @@ func (t *Manager) startSubscriptions() {
 	sub.AddFilter(&msgbus.InstanceStatusUpdated{})
 	sub.AddFilter(&msgbus.InstanceStatusDeleted{})
 	sub.AddFilter(&msgbus.ClusterConfigUpdated{})
+	sub.AddFilter(&msgbus.NodeMonitorUpdated{})
+	sub.AddFilter(&msgbus.InstanceConfigDeleted{})
+	sub.AddFilter(&msgbus.ForgetPeer{})
 	sub.Start()
 	t.sub = sub
 }
@@ -196,10 +209,15 @@ func (t *Manager) worker() {
 
 	t.startedAt = time.Now()
 
+	orphanSweep := time.NewTicker(orphanSweepInterval)
+	defer orphanSweep.Stop()
+
 	for {
 		select {
 		case <-t.ctx.Done():
 			return
+		case now := <-orphanSweep.C:
+			t.expireOrphans(now)
 		case i := <-t.sub.C:
 			switch c := i.(type) {
 			case *msgbus.AuditStart:
@@ -212,6 +230,12 @@ func (t *Manager) worker() {
 				t.onInstanceStatusDeleted(c)
 			case *msgbus.ClusterConfigUpdated:
 				t.onClusterConfigUpdated(c)
+			case *msgbus.NodeMonitorUpdated:
+				t.onNodeMonitorUpdated(c)
+			case *msgbus.InstanceConfigDeleted:
+				t.onInstanceConfigDeleted(c)
+			case *msgbus.ForgetPeer:
+				t.onForgetPeer(c)
 			}
 		case i := <-t.cmdC:
 			switch c := i.(type) {
