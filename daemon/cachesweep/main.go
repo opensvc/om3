@@ -8,6 +8,7 @@ package cachesweep
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -57,6 +58,9 @@ func New() *Manager {
 // Start sweeps the session caches startDelay after the start, then every
 // sweepInterval, its logs sent to the audit sessions selecting them.
 func (t *Manager) Start(ctx context.Context) error {
+	if t.ctx != nil {
+		return fmt.Errorf("cachesweep already started")
+	}
 	t.ctx, t.cancel = context.WithCancel(ctx)
 	sub := pubsub.SubFromContext(t.ctx, "daemon.cachesweep")
 	sub.AddFilter(&msgbus.AuditStart{})
@@ -93,7 +97,9 @@ func (t *Manager) Start(ctx context.Context) error {
 
 // Stop stops the sweeps, waiting for the one running.
 func (t *Manager) Stop() error {
-	t.cancel()
+	if t.cancel != nil {
+		t.cancel()
+	}
 	t.wg.Wait()
 	return nil
 }
