@@ -160,7 +160,8 @@ func use() error {
 
 // PurgeCache purges the session cache when no other process of the session
 // uses it, and releases the use of this process. The last process using it
-// purges it.
+// purges it: the cache directory, and the lock files of its cache files,
+// which a lock released keeps.
 func PurgeCache() error {
 	usersMu.Lock()
 	defer usersMu.Unlock()
@@ -183,17 +184,44 @@ func PurgeCache() error {
 		}
 		return err
 	}
+	// The lock files of the cache files go under the exclusive lock of the
+	// users, which a process of the session holds shared before it opens
+	// one: none waits on a lock file removed. The goroutines of this
+	// process done with them first, as closing a lock file releases the
+	// lock of the process on it.
+	unlockKeys := lockAllKeys()
+	_, errLocks := removeSessionLocks(xsession.SessionID().String())
+	unlockKeys()
 	// The directory is renamed first, under the lock: a process starting
 	// to use the cache meanwhile makes a new one, rather than one being
 	// removed, and one waiting on the users file of this one finds it no
 	// longer at its path, and makes a new one too.
 	purged := cacheDir + purgeInfix + strconv.Itoa(os.Getpid())
 	if err := os.Rename(cacheDir, purged); errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return errLocks
 	} else if err != nil {
-		return err
+		return errors.Join(errLocks, err)
 	}
-	return fcache.Purge(purged)
+	return errors.Join(errLocks, fcache.Purge(purged))
+}
+
+// lockAllKeys locks the mutexes of all the signatures, waiting for the
+// goroutines using a cache file, and returns the function unlocking them.
+func lockAllKeys() func() {
+	keyMu.Lock()
+	l := make([]*sync.Mutex, 0, len(keyMuOf))
+	for _, mu := range keyMuOf {
+		l = append(l, mu)
+	}
+	keyMu.Unlock()
+	for _, mu := range l {
+		mu.Lock()
+	}
+	return func() {
+		for _, mu := range l {
+			mu.Unlock()
+		}
+	}
 }
 
 // closeLock closes the file of the lock l, if it has one open: a lock failing

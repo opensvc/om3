@@ -418,6 +418,40 @@ func processExists(pid int) bool {
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
+// removeSessionLocks removes the lock files of the cache files of the
+// session id from Paths.Lock, as sweepLock does, and returns their count. The
+// caller holds the exclusive lock of the users file of the session.
+func removeSessionLocks(id string) (removed int, err error) {
+	root := filepath.Clean(rawconfig.Paths.Lock)
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	var errs []error
+	for _, e := range entries {
+		name := e.Name()
+		if sid, ok := outLockSession(name); !ok || sid != id || !e.Type().IsRegular() {
+			continue
+		}
+		path := filepath.Join(root, name)
+		if filepath.Dir(path) != root {
+			continue
+		}
+		done, err := sweepLock(path)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if done {
+			removed++
+		}
+	}
+	return removed, errors.Join(errs...)
+}
+
 // outLockSession returns the session id of the lock file name of a cache
 // file of a session, "<session id>-out-<key>", and false for another name.
 func outLockSession(name string) (string, bool) {

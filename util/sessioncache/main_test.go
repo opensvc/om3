@@ -11,11 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/opensvc/fcntllock"
 	"github.com/opensvc/testhelper"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/opensvc/om3/v3/core/rawconfig"
+	"github.com/opensvc/om3/v3/util/xsession"
 )
 
 func TestOutput(t *testing.T) {
@@ -267,4 +269,54 @@ func TestOutputRunsTheCommandOnce(t *testing.T) {
 	_, err = Output(failing, "sig2")
 	assert.ErrorIs(t, err, os.ErrNotExist)
 	assert.Equal(t, 1, calls, "a command failing is not run again")
+}
+
+// ownLockFiles returns the lock files of the cache files of the session of
+// this process.
+func ownLockFiles(t *testing.T) []string {
+	t.Helper()
+	l, err := filepath.Glob(filepath.Join(rawconfig.Paths.Lock, xsession.SessionID().String()+"-out-*"))
+	assert.Nil(t, err)
+	return l
+}
+
+// The last process of a session purges the lock files of its cache files,
+// which a lock released keeps, with its cache directory: a session ending
+// leaves nothing behind. The lock files of another session are left alone.
+func TestPurgeRemovesTheLockFiles(t *testing.T) {
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	defer func() { _ = PurgeCache() }()
+
+	for _, sig := range []string{"vgs", "a/b"} {
+		_, err := Output(outputterFunc(func() ([]byte, error) { return []byte("out"), nil }), sig)
+		assert.Nil(t, err)
+	}
+	assert.Len(t, ownLockFiles(t), 2, "the lock files kept once released")
+	other := filepath.Join(rawconfig.Paths.Lock, uuid.New().String()+"-out-vgs")
+	assert.Nil(t, os.WriteFile(other, nil, 0600))
+
+	assert.Nil(t, PurgeCache())
+	assert.Empty(t, ownLockFiles(t), "the lock files of the session purged")
+	assert.NoDirExists(t, cacheDir())
+	assert.FileExists(t, other, "the lock files of another session kept")
+}
+
+// A process exiting while another process of the session uses the cache
+// leaves the lock files of its cache files: the other may be waiting on one.
+func TestPurgeLeavesTheLockFilesToAnotherUser(t *testing.T) {
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	defer func() { _ = PurgeCache() }()
+
+	_, err := Output(outputterFunc(func() ([]byte, error) { return []byte("out"), nil }), "vgs")
+	assert.Nil(t, err)
+	stopUser := startUser(t, filepath.Join(cacheDir(), usersFileName))
+	defer stopUser()
+
+	assert.Nil(t, PurgeCache())
+	assert.Len(t, ownLockFiles(t), 1, "the lock file of a session in use kept")
+	assert.DirExists(t, cacheDir())
 }
