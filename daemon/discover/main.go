@@ -65,6 +65,10 @@ type (
 		// the onInstanceConfigManagerDone recover is disabled.
 		disableRecover map[naming.Path]time.Time
 
+		// foreignPending are the configs judged foreign, checked again
+		// for a while, with the attempt of the next check.
+		foreignPending map[naming.Path]int
+
 		clusterConfig       cluster.Config
 		objectMonitorCancel map[string]context.CancelFunc
 
@@ -169,6 +173,7 @@ func NewManager(drainDuration time.Duration, subQS pubsub.QueueSizer) *Manager {
 		instanceConfigFor: make(map[naming.Path]*msgbus.InstanceConfigFor),
 
 		disableRecover: make(map[naming.Path]time.Time),
+		foreignPending: make(map[naming.Path]int),
 
 		debouncers:        make(map[string]*Debouncer),
 		fetcherFrom:       make(map[string]string),
