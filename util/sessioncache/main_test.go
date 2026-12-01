@@ -11,11 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/opensvc/fcntllock"
 	"github.com/opensvc/testhelper"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/opensvc/om3/v3/core/rawconfig"
+	"github.com/opensvc/om3/v3/util/xsession"
 )
 
 func TestOutput(t *testing.T) {
@@ -267,4 +269,122 @@ func TestOutputRunsTheCommandOnce(t *testing.T) {
 	_, err = Output(failing, "sig2")
 	assert.ErrorIs(t, err, os.ErrNotExist)
 	assert.Equal(t, 1, calls, "a command failing is not run again")
+}
+
+// ownLockFiles returns the lock files of the cache files of the session of
+// this process.
+func ownLockFiles(t *testing.T) []string {
+	t.Helper()
+	l, err := filepath.Glob(filepath.Join(rawconfig.Paths.Lock, xsession.SessionID().String()+"-out-*"))
+	assert.Nil(t, err)
+	return l
+}
+
+// The last process of a session purges the lock files of its cache files,
+// which a lock released keeps, with its cache directory: a session ending
+// leaves nothing behind. The lock files of another session are left alone.
+func TestPurgeRemovesTheLockFiles(t *testing.T) {
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	defer func() { _ = PurgeCache() }()
+
+	for _, sig := range []string{"vgs", "a/b"} {
+		_, err := Output(outputterFunc(func() ([]byte, error) { return []byte("out"), nil }), sig)
+		assert.Nil(t, err)
+	}
+	assert.Len(t, ownLockFiles(t), 2, "the lock files kept once released")
+	other := filepath.Join(rawconfig.Paths.Lock, uuid.New().String()+"-out-vgs")
+	assert.Nil(t, os.WriteFile(other, nil, 0600))
+
+	assert.Nil(t, PurgeCache())
+	assert.Empty(t, ownLockFiles(t), "the lock files of the session purged")
+	assert.NoDirExists(t, cacheDir())
+	assert.FileExists(t, other, "the lock files of another session kept")
+}
+
+// A process exiting while another process of the session uses the cache
+// leaves the lock files of its cache files: the other may be waiting on one.
+func TestPurgeLeavesTheLockFilesToAnotherUser(t *testing.T) {
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	defer func() { _ = PurgeCache() }()
+
+	_, err := Output(outputterFunc(func() ([]byte, error) { return []byte("out"), nil }), "vgs")
+	assert.Nil(t, err)
+	stopUser := startUser(t, filepath.Join(cacheDir(), usersFileName))
+	defer stopUser()
+
+	assert.Nil(t, PurgeCache())
+	assert.Len(t, ownLockFiles(t), 1, "the lock file of a session in use kept")
+	assert.DirExists(t, cacheDir())
+}
+
+// A process clearing an output uses the cache, as one reading it: it holds the
+// shared lock of the users file before it opens the lock file of the cache
+// file, which a purge or a sweep does not remove under it then.
+func TestClearUsesTheCache(t *testing.T) {
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	defer func() { _ = PurgeCache() }()
+
+	assert.Nil(t, Clear("vgs"))
+	assert.True(t, inUse.Load(), "the clearing process uses the cache")
+	assert.FileExists(t, filepath.Join(cacheDir(), usersFileName))
+}
+
+// A purge holds the mutexes of the keys, and the one of a key asked
+// meanwhile, until it is done with the lock files.
+func TestPurgeHoldsTheKeysAskedMeanwhile(t *testing.T) {
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	defer func() { _ = PurgeCache() }()
+
+	unlock := lockAllKeys()
+	got := make(chan struct{})
+	go func() {
+		mu := lockKey("a-key-new-during-the-purge")
+		mu.Unlock()
+		close(got)
+	}()
+	select {
+	case <-got:
+		t.Fatal("a key asked during the purge was granted")
+	case <-time.After(50 * time.Millisecond):
+	}
+	unlock()
+	select {
+	case <-got:
+	case <-time.After(time.Second):
+		t.Fatal("the key was not granted after the purge")
+	}
+}
+
+// A goroutine past use when the purge of its process begins runs its command
+// without the cache once its key granted: it opens no lock file the purge
+// removes, nor makes a cache file of a cache purged.
+func TestOutputDuringAPurgeLeavesTheCache(t *testing.T) {
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	defer func() { _ = PurgeCache() }()
+
+	assert.Nil(t, use())
+	// The purge begun, as PurgeCache does before it waits for the keys.
+	inUse.Store(false)
+	defer inUse.Store(true)
+
+	var calls int
+	out, err := Output(outputterFunc(func() ([]byte, error) {
+		calls++
+		return []byte("out"), nil
+	}), "vgs")
+	assert.Nil(t, err)
+	assert.Equal(t, []byte("out"), out)
+	assert.Equal(t, 1, calls)
+	assert.Empty(t, ownLockFiles(t), "no lock file opened")
+	assert.NoFileExists(t, filepath.Join(cacheDir(), "vgs.out"), "no cache file made")
 }

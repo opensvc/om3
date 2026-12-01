@@ -18,11 +18,17 @@ type fakeStaleVG struct {
 	before, after bool
 	err           error
 	rescanned     bool
+
+	// errRescanned is the error of a check after a rescan.
+	errRescanned error
 }
 
 func (t *fakeStaleVG) Exists(context.Context) (bool, error) {
 	if t.err != nil {
 		return false, t.err
+	}
+	if t.rescanned && t.errRescanned != nil {
+		return false, t.errRescanned
 	}
 	if t.rescanned {
 		return t.after, nil
@@ -99,4 +105,19 @@ func TestExistsFreshError(t *testing.T) {
 	vg := &fakeStaleVG{err: errors.New("vgs failed")}
 	_, err := existsFreshOf(context.Background(), vg, vg.rescan, noDebug)
 	require.ErrorContains(t, err, "vgs failed")
+}
+
+// A rescan failing, the check after it failing too, both errors are told: the
+// failure of the rescan is the likely cause of the other.
+func TestExistsFreshRescanAndCheckFailing(t *testing.T) {
+	vg := &fakeStaleVG{before: true, errRescanned: errors.New("vgs failed")}
+	errRescan := errors.New("pvscan failed")
+	failingRescan := func() error {
+		vg.rescanned = true
+		return errRescan
+	}
+	_, err := existsFreshOf(context.Background(), vg, failingRescan, noDebug)
+	require.ErrorIs(t, err, errRescan)
+	require.ErrorContains(t, err, "vgs failed")
+	require.ErrorContains(t, err, "refresh the lvm cache: pvscan failed")
 }

@@ -24,6 +24,7 @@ var AuditSubsystems = []string{
 	daemonenv.ListenerNameFamily,
 	daemonenv.ListenerNameInet,
 	daemonenv.ListenerNameUX,
+	"cachesweep",
 	"ccfg",
 	"collector",
 	"cstat",
