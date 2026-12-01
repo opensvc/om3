@@ -3,6 +3,7 @@ package object
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +28,11 @@ const (
 	// run in parallel, whatever node.max_parallel says: a lower one is too
 	// dangerous to honor.
 	MinNodeMaxParallel = 2
+
+	// MaxNodeMaxParallel is the most CRM actions the daemon runs in
+	// parallel: the runner counts them on 32 bits, and a larger value would
+	// wrap, to 0 for 4294967296, the runner then starting no action.
+	MaxNodeMaxParallel = math.MaxInt32
 )
 
 var (
@@ -2643,6 +2649,9 @@ func validMaxParallel(value string) error {
 	}
 	if i != 0 && i < MinNodeMaxParallel {
 		return fmt.Errorf("%d is below the minimum of %d actions in parallel, 0 being the number of cpus", i, MinNodeMaxParallel)
+	}
+	if i > MaxNodeMaxParallel {
+		return fmt.Errorf("%d is above the maximum of %d actions in parallel", i, MaxNodeMaxParallel)
 	}
 	return nil
 }

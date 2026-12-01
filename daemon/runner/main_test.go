@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -79,4 +80,152 @@ func TestTheActionsHeldBackByMaxRunningAreLogged(t *testing.T) {
 	require.NoError(t, <-firstDone)
 	require.NoError(t, <-secondDone)
 	assert.Regexp(t, `svc2: starting: runs after waiting [0-9.]+m?s \(1 running, 0 waiting\)`, logs.String())
+}
+
+// TestItemBefore pins the order of the queue: the more urgent priority
+// first, then the arrival order.
+func TestItemBefore(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		a, b Item
+		want bool
+	}{
+		{"more urgent first", Item{priority: 10, seq: 2}, Item{priority: 50, seq: 1}, true},
+		{"less urgent after", Item{priority: 50, seq: 1}, Item{priority: 10, seq: 2}, false},
+		{"equal priority, first queued first", Item{priority: 50, seq: 1}, Item{priority: 50, seq: 2}, true},
+		{"equal priority, last queued after", Item{priority: 50, seq: 2}, Item{priority: 50, seq: 1}, false},
+	} {
+		assert.Equal(t, c.want, c.a.Before(c.b), c.name)
+	}
+}
+
+// startBlockedRunner starts a runner of one slot, held by an action until the
+// function returned is called.
+func startBlockedRunner(t *testing.T) (*T, func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	bus := pubsub.NewBus(t.Name())
+	ctx = pubsub.ContextWithBus(ctx, bus)
+	bus.Start(ctx)
+
+	r := New(pubsub.WithQueueSize(100))
+	r.log = plog.NewLogger(zerolog.New(&syncBuffer{}))
+	r.SetMaxRunning(1)
+	r.SetInterval(10 * time.Millisecond)
+	require.NoError(t, r.Start(ctx))
+	t.Cleanup(func() { _ = r.Stop() })
+
+	release := make(chan struct{})
+	started := make(chan struct{})
+	go func() {
+		_ = r.Run(priority.T(50), "blocker", func() error {
+			close(started)
+			<-release
+			return nil
+		})
+	}()
+	<-started
+	return r, func() { close(release) }
+}
+
+// queueRecorded queues one action per label at its priority, each recording
+// its label as it runs, and returns the function waiting for all of them and
+// returning the order they ran in.
+func queueRecorded(r *T, labels []string, prios []priority.T) func() []string {
+	var (
+		mu    sync.Mutex
+		order []string
+		wg    sync.WaitGroup
+	)
+	for i, label := range labels {
+		wg.Add(1)
+		r.Enqueue(prios[i], label, nil, func() error {
+			mu.Lock()
+			order = append(order, label)
+			mu.Unlock()
+			wg.Done()
+			return nil
+		})
+	}
+	return func() []string {
+		wg.Wait()
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string{}, order...)
+	}
+}
+
+// Actions of equal priority run in the order they were queued: the heap of the
+// queue kept no arrival order between them, and ran the last queued first, as
+// provisions queued after preflights running before them.
+func TestActionsOfEqualPriorityRunInArrivalOrder(t *testing.T) {
+	r, release := startBlockedRunner(t)
+	labels := []string{"a", "b", "c", "d", "e"}
+	wait := queueRecorded(r, labels, []priority.T{50, 50, 50, 50, 50})
+	release()
+	assert.Equal(t, labels, wait())
+}
+
+// A more urgent action runs before the ones queued before it, the others in
+// their arrival order.
+func TestAMoreUrgentPriorityRunsFirst(t *testing.T) {
+	r, release := startBlockedRunner(t)
+	wait := queueRecorded(r, []string{"a", "b", "c", "d"}, []priority.T{50, 50, 10, 50})
+	release()
+	assert.Equal(t, []string{"c", "a", "b", "d"}, wait())
+}
+
+// SetMaxRunning is safe while the runner runs, and takes effect: raising the
+// max running starts the actions waiting, the one running not ended.
+func TestSetMaxRunningWhileRunning(t *testing.T) {
+	r, release := startBlockedRunner(t)
+	defer release()
+
+	started := make(chan string, 2)
+	hold := make(chan struct{})
+	defer close(hold)
+	for _, label := range []string{"a", "b"} {
+		r.Enqueue(priority.T(50), label, nil, func() error {
+			started <- label
+			<-hold
+			return nil
+		})
+	}
+	select {
+	case l := <-started:
+		t.Fatalf("%s started with the only slot held", l)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	r.SetMaxRunning(3)
+	var got []string
+	for range 2 {
+		select {
+		case l := <-started:
+			got = append(got, l)
+		case <-time.After(2 * time.Second):
+			t.Fatalf("the actions waiting did not start, started: %v", got)
+		}
+	}
+	assert.Equal(t, []string{"a", "b"}, got, "in arrival order")
+}
+
+// A max running beyond 32 bits is clamped, not wrapped: 4294967296 wrapped to
+// 0, and the runner started no action.
+func TestClampMaxRunning(t *testing.T) {
+	for _, c := range []struct {
+		n    int
+		want int32
+	}{
+		{10, 10},
+		{math.MaxInt32, math.MaxInt32},
+		{math.MaxInt32 + 1, math.MaxInt32},
+		{4294967296, math.MaxInt32},
+	} {
+		assert.Equal(t, c.want, clampMaxRunning(c.n), "%d", c.n)
+	}
+	r := New(pubsub.WithQueueSize(10))
+	r.SetMaxRunning(4294967296)
+	assert.Equal(t, int32(math.MaxInt32), r.maxRunning.Load(), "SetMaxRunning clamps")
 }

@@ -64,6 +64,11 @@ func (t *Manager) getNodeConfig() node.Config {
 		t.log.Warnf("node.max_parallel = %d is raised to %d, the minimum of actions in parallel", cfg.MaxParallel, object.MinNodeMaxParallel)
 		cfg.MaxParallel = object.MinNodeMaxParallel
 	}
+	if cfg.MaxParallel > object.MaxNodeMaxParallel {
+		// A configuration written before the keyword refused it.
+		t.log.Warnf("node.max_parallel = %d is lowered to %d, the maximum of actions in parallel", cfg.MaxParallel, object.MaxNodeMaxParallel)
+		cfg.MaxParallel = object.MaxNodeMaxParallel
+	}
 
 	for _, s := range t.config.SectionStrings() {
 		if !strings.HasPrefix(s, "hook#") {

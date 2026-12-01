@@ -7,12 +7,13 @@ import (
 )
 
 // node.max_parallel takes 0, the number of cpus, or the minimum at least: a
-// lower one the daemon does not honor, and would raise.
+// lower one the daemon does not honor, and would raise. It takes the maximum
+// at most: a larger one would wrap in the runner, which would start no action.
 func TestValidMaxParallel(t *testing.T) {
-	for _, s := range []string{"0", "2", "10", " 4 "} {
+	for _, s := range []string{"0", "2", "10", " 4 ", "2147483647"} {
 		assert.NoError(t, validMaxParallel(s), s)
 	}
-	for _, s := range []string{"1", "-1", "x"} {
+	for _, s := range []string{"1", "-1", "x", "2147483648", "4294967296"} {
 		assert.Error(t, validMaxParallel(s), s)
 	}
 }
