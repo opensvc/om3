@@ -181,13 +181,14 @@ func (t *Manager) setWaitParents() bool {
 // nothing left to do.
 func (t *Manager) setWaitChildren() bool {
 	teardown := slices.Contains([]instance.MonitorGlobalExpect{instance.MonitorGlobalExpectPurged, instance.MonitorGlobalExpectUnprovisioned}, t.state.GlobalExpect)
+	children := t.heldChildren()
 	if teardown {
-		if reason := protectedChild(t.state.Children); reason != "" {
+		if reason := protectedChild(children); reason != "" {
 			t.failTeardownHeldByProtectedChild(reason)
 			return true
 		}
 	}
-	for relation, availStatus := range t.state.Children {
+	for relation, availStatus := range children {
 		reason := ""
 		if !availStatus.Is(status.Down, status.StandbyDown, status.StandbyUp, status.Undef, status.NotApplicable) {
 			reason = fmt.Sprintf("avail status is %s", availStatus)
@@ -481,6 +482,62 @@ func childInstanceBeingDeleted(relation string) string {
 // is gone: a purge of the volume then waits for it all the same, as
 // setWaitChildren does for a child configured. It goes with a later
 // configuration update, once the instance is gone.
+// heldChildren returns the children of the object waited for, with their avail
+// status: all of them, but the ones a vol lists and which released it.
+func (t *Manager) heldChildren() map[string]status.T {
+	if t.path.Kind != naming.KindVol {
+		return t.state.Children
+	}
+	children := make(map[string]status.T, len(t.state.Children))
+	for relation, availStatus := range t.state.Children {
+		if releasedChild(t.path, relation) {
+			t.log.Tracef("child %s uses the volume no more: not waited for", relation)
+			continue
+		}
+		children[relation] = availStatus
+	}
+	return children
+}
+
+// releasedChild says whether the child of a relation released the vol: the
+// children of a vol are the objects whose volume resource claimed it, and the
+// claim stays in the vol configuration when the volume resource leaves the
+// configuration of its object rather than being unprovisioned, so the vol
+// would wait for ever for an object using it no more, its stop and its purge
+// held. The configuration of the child, on the node of the relation, or on
+// every node for a relation to the whole object, using the vol no more says it
+// released it. A child whose configuration is unknown holds it, as before: for
+// a relation to the whole object, a node of its scope whose configuration is
+// unknown, as a node not heard from, may still use it.
+func releasedChild(vol naming.Path, relation string) bool {
+	p, node, err := naming.Relation(relation).Split()
+	if err != nil {
+		return false
+	}
+	uses := func(cfg *instance.Config) bool {
+		return cfg.ActorConfig == nil || slices.Contains(cfg.ActorConfig.Uses, vol.String())
+	}
+	if node != "" {
+		cfg := instance.ConfigData.GetByPathAndNode(p, node)
+		return cfg != nil && !uses(cfg)
+	}
+	configs := instance.ConfigData.GetByPath(p)
+	if len(configs) == 0 {
+		return false
+	}
+	for _, cfg := range configs {
+		if uses(cfg) {
+			return false
+		}
+		for _, scopeNode := range cfg.Scope {
+			if _, ok := configs[scopeNode]; !ok {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func keepsUnconfiguredRelation(name, relation string) string {
 	if name != "Child" {
 		return ""

@@ -439,13 +439,15 @@ func (t *Manager) onLocalInstanceConfigUpdated(srcCmd *msgbus.InstanceConfigUpda
 				}
 				droppedRelations = append(droppedRelations, relationS)
 				t.log.Infof("janitor relations unsubscribe from %s %s avail status updates and deletes", name, relationS)
+				// The filters removed are the ones the relation was
+				// subscribed with.
 				objectPath, node, _ := naming.Relation(relationS).Split()
 				if node == "" {
-					t.sub.DelFilter(&msgbus.InstanceStatusUpdated{}, pubsub.Label{"path", objectPath.String()})
-					t.sub.DelFilter(&msgbus.InstanceStatusDeleted{}, pubsub.Label{"path", objectPath.String()})
+					t.sub.DelFilter(&msgbus.ObjectStatusUpdated{}, pubsub.Label{"path", objectPath.String()})
+					t.sub.DelFilter(&msgbus.ObjectStatusDeleted{}, pubsub.Label{"path", objectPath.String()})
 				} else {
 					t.sub.DelFilter(&msgbus.InstanceStatusUpdated{}, pubsub.Label{"path", objectPath.String()}, pubsub.Label{"node", node})
-					t.sub.DelFilter(&msgbus.InstanceStatusDeleted{}, pubsub.Label{"path", objectPath.String()})
+					t.sub.DelFilter(&msgbus.InstanceStatusDeleted{}, pubsub.Label{"path", objectPath.String()}, pubsub.Label{"node", node})
 				}
 			}
 		}
