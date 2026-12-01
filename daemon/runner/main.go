@@ -28,6 +28,11 @@ type (
 		// queuedAt is when the item was queued behind the max running
 		// actions, zero when a slot was free.
 		queuedAt time.Time
+
+		// seq is the arrival rank of the item, which orders the items of
+		// equal priority: the heap of the queue keeps no arrival order
+		// between them, and ran the last queued first.
+		seq uint64
 	}
 
 	T struct {
@@ -43,11 +48,22 @@ type (
 		subQS      pubsub.QueueSizer
 		log        *plog.Logger
 		status     daemonsubsystem.RunnerImon
+
+		// seq is the arrival rank of the last item queued, set in the
+		// loop only.
+		seq uint64
 	}
 )
 
+// Before orders the items by priority, the more urgent first, then by
+// arrival order: an action queued first runs first, as a preflight a
+// provision of the same priority queued after it must not overtake.
 func (t Item) Before(other prioqueue.Interface) bool {
-	return t.priority < other.(Item).priority
+	o := other.(Item)
+	if t.priority != o.priority {
+		return t.priority < o.priority
+	}
+	return t.seq < o.seq
 }
 
 var (
@@ -145,7 +161,9 @@ func (t *T) do(ctx context.Context) {
 				}
 			}
 		case item := <-t.stage:
-			// serialize pushes
+			// serialize pushes, in arrival order
+			t.seq++
+			item.seq = t.seq
 			if running := t.running.Load(); int(running)+t.queue.Len() >= t.maxRunning {
 				// The max running actions are reached, counting the ones
 				// queued for the free slots: the item waits for one of them
@@ -213,7 +231,7 @@ func (t *T) Start(ctx context.Context) error {
 }
 
 // Enqueue queues f, the action label names in the logs, to run when one of
-// the max running slots is free, by priority.
+// the max running slots is free, by priority, then by arrival order.
 func (t *T) Enqueue(p priority.T, label string, errC chan error, f func() error) {
 	item := Item{
 		f:        f,
@@ -225,7 +243,8 @@ func (t *T) Enqueue(p priority.T, label string, errC chan error, f func() error)
 }
 
 // Run runs f, the action label names in the logs, when one of the max
-// running slots is free, by priority, and returns its error.
+// running slots is free, by priority, then by arrival order, and returns its
+// error.
 func (t *T) Run(p priority.T, label string, f func() error) error {
 	errC := make(chan error)
 	t.Enqueue(p, label, errC, f)
