@@ -540,6 +540,15 @@ func (t *Manager) onRemoteConfigUpdated(p naming.Path, node string, remoteInstan
 			return
 		}
 	}
+	if _, ok := t.disableRecover[p]; ok && !file.Exists(p.ConfigFile()) {
+		// The icfg of the file removed as foreign is not done: the
+		// config fetched now would land before its end, and get a
+		// second icfg. Fetched once it is, by the check of the
+		// foreign config.
+		log.Infof("cfg: wait the end of the icfg of the foreign config file removed to fetch %s from %s", pathS, node)
+		t.scheduleForeignRecheck(p, 0)
+		return
+	}
 	var needStoppedFlag bool
 	if !p.Exists() && remoteInstanceConfig.ActorConfig != nil && daemonStartsOnItsOwn(remoteInstanceConfig.ActorConfig.Orchestrate) && len(remoteInstanceConfig.Scope) > 1 {
 		needStoppedFlag = true

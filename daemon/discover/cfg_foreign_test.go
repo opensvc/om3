@@ -310,3 +310,55 @@ func TestForeignConfigForKeptChecksAgainACancelledFetch(t *testing.T) {
 	assert.Contains(t, m.foreignPending, p, "and the config checked again")
 }
 
+// removeAsForeign installs the config of p at updatedAt, its icfg running,
+// and has a stale peer remove it as foreign, as on a node joining.
+func removeAsForeign(t *testing.T, m *Manager, p naming.Path, updatedAt time.Time) string {
+	t.Helper()
+	cfgFile := installTestConfig(t, p, updatedAt)
+	m.cfgMTime[p.String()] = updatedAt
+	stale := setPeerConfig(t, p, "n3", updatedAt, "n1", "n3")
+	m.onRemoteConfigUpdated(p, "n3", stale)
+	require.NoFileExists(t, cfgFile, "removed as foreign")
+	require.Contains(t, m.disableRecover, p, "its icfg not to recover it")
+	return cfgFile
+}
+
+// The check of a config removed as foreign waits for the end of the icfg of the
+// file removed: fetched before, the config landed before that end, and got a
+// second icfg, the end of the first one dropping its instance config.
+func TestForeignRecheckWaitsTheIcfgOfTheRemovedFile(t *testing.T) {
+	testhelper.Setup(t)
+	shortForeignRecheckDelay(t)
+	p := naming.Path{Namespace: "root", Kind: naming.KindSvc, Name: "s1"}
+	updatedAt := time.Now().Add(-time.Hour).Truncate(time.Second)
+	m := newForeignTestManager(t)
+	cfgFile := removeAsForeign(t, m, p, updatedAt)
+	setPeerConfig(t, p, "n1", updatedAt, "n1", "n2", "n3")
+
+	m.onForeignRecheck(waitForeignRecheck(t, m))
+	assert.Empty(t, m.fetcherFrom, "nothing fetched while the icfg of the file removed runs")
+	assert.Equal(t, 1, m.foreignPending[p], "checked again")
+
+	m.onInstanceConfigManagerDone(&msgbus.InstanceConfigManagerDone{Path: p, File: cfgFile})
+	assert.Empty(t, m.disableRecover, "the icfg is done")
+
+	m.onForeignRecheck(waitForeignRecheck(t, m))
+	assert.Equal(t, "n1", m.fetcherFrom[p.String()], "fetched once the icfg is done")
+}
+
+// A peer publishing the config removed as foreign with this node in its scope,
+// before the end of the icfg of the file removed, schedules the check of the
+// foreign config instead of a fetch: fetched at once, the config landed before
+// that end, and the first icfg never ended, keeping the recovery disabled.
+func TestForeignRemovedWaitsTheIcfgEndOnAPeerUpdate(t *testing.T) {
+	testhelper.Setup(t)
+	p := naming.Path{Namespace: "root", Kind: naming.KindSvc, Name: "s1"}
+	updatedAt := time.Now().Add(-time.Hour).Truncate(time.Second)
+	m := newForeignTestManager(t)
+	removeAsForeign(t, m, p, updatedAt)
+
+	fresh := setPeerConfig(t, p, "n1", updatedAt, "n1", "n2", "n3")
+	m.onRemoteConfigUpdated(p, "n1", fresh)
+	assert.Empty(t, m.fetcherFrom, "not fetched before the end of the icfg")
+	assert.Contains(t, m.foreignPending, p, "the check of the foreign config scheduled")
+}
