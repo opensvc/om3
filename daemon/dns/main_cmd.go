@@ -95,6 +95,10 @@ func (t *Manager) onClusterConfigUpdated(c *msgbus.ClusterConfigUpdated) {
 	}
 	// Refresh the indexed SOA/NS records, they depend on clusterConfig.DNS
 	t.setClusterRecords()
+	t.markAllDirty()
+	if t.primaryAddrC != nil {
+		t.pushPrimaryAddr()
+	}
 }
 
 func (t *Manager) pubDeleted(record Record, p naming.Path, node string) {
@@ -165,6 +169,9 @@ func (t *Manager) onInstanceStatusUpdated(c *msgbus.InstanceStatusUpdated) {
 	t.stageInstance(c.Path, c.Node, c.Value, t.objectAddrs(c.Path, c.Node, &c.Value))
 	t.restageInstances(c.Path, c.Node, &c.Value)
 	t.endOrphansReplacedBy(c.Path, c.Node, c.Value)
+	if c.Node == t.localhost && t.status.RefreshedAt.IsZero() && !t.startedAt.IsZero() {
+		t.checkComplete(time.Now())
+	}
 }
 
 // restageInstances stages every instance of the object but the one named,
@@ -767,6 +774,7 @@ func (t *Manager) setStateRecords(key stateKey, recordMap map[recordKey]Record) 
 // addIndexRecord adds a record to the name index
 func (t *Manager) addIndexRecord(record Record) {
 	t.nameIndex[record.Name] = append(t.nameIndex[record.Name], record)
+	t.markDirty(record.Name)
 }
 
 // delIndexRecord removes one occurrence of record from the name index.
@@ -777,6 +785,7 @@ func (t *Manager) delIndexRecord(record Record) {
 	if !ok {
 		return
 	}
+	t.markDirty(record.Name)
 	key := record.Key()
 	for i, indexed := range records {
 		if indexed.Key() != key {

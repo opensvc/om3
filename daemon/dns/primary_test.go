@@ -1,0 +1,266 @@
+package dns
+
+import (
+	"context"
+	"encoding/binary"
+	"net"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/miekg/dns"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/opensvc/om3/v3/core/cluster"
+	"github.com/opensvc/om3/v3/core/instance"
+	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
+	"github.com/opensvc/om3/v3/daemon/msgbus"
+	"github.com/opensvc/om3/v3/testhelper"
+	"github.com/opensvc/om3/v3/util/plog"
+)
+
+// primaryManager returns a manager serving the cluster zone and a reverse
+// zone, its serials loaded, its zones complete.
+func primaryManager(t *testing.T) *Manager {
+	t.Helper()
+	testhelper.Setup(t)
+	m := dnsManager(t)
+	m.clusterConfig.DNS = []string{"10.29.0.11"}
+	prev := reverseZonesOf
+	reverseZonesOf = func(cluster.Config, *plog.Logger) []string { return []string{"100.10.in-addr.arpa"} }
+	t.Cleanup(func() { reverseZonesOf = prev })
+	m.setClusterRecords()
+	m.loadSerial()
+	m.flushDirtyZones()
+	m.status.CompletedAt = time.Now()
+	return m
+}
+
+// The serial grows by one at each change, never stays behind the time, and
+// a manager started again starts past the values reserved on disk.
+func TestTheSerialNeverGoesBack(t *testing.T) {
+	testhelper.Setup(t)
+	m := dnsManager(t)
+	m.loadSerial()
+	first := m.serial
+	assert.GreaterOrEqual(t, first, uint32(time.Now().Unix()))
+	a := m.nextSerial()
+	b := m.nextSerial()
+	assert.Less(t, a, b)
+
+	future := uint32(time.Now().Unix()) + 1_000_000
+	buf := make([]byte, 4)
+	binary.BigEndian.PutUint32(buf, future)
+	require.NoError(t, os.WriteFile(serialFile(), buf, 0o644))
+	restarted := dnsManager(t)
+	restarted.loadSerial()
+	assert.GreaterOrEqual(t, restarted.serial, future, "past the values reserved")
+
+	reserved := restarted.serialReserved
+	for i := uint32(0); i <= serialReserve; i++ {
+		restarted.nextSerial()
+	}
+	assert.Greater(t, restarted.serialReserved, reserved, "a new block reserved once one is used")
+}
+
+// A record changed gives its zone, and its zone only, a new serial.
+func TestARecordChangeGivesItsZoneANewSerial(t *testing.T) {
+	m := primaryManager(t)
+	clusterZone, reverseZone := "cluster1.", "100.10.in-addr.arpa."
+	assert.Equal(t, clusterZone, m.zoneOfName("web.ns1.svc.cluster1."))
+	assert.Equal(t, reverseZone, m.zoneOfName("7.0.100.10.in-addr.arpa."))
+	assert.Empty(t, m.zoneOfName("example.com."))
+
+	before, beforeReverse := m.zoneSerial(clusterZone), m.zoneSerial(reverseZone)
+	m.addIndexRecord(Record{Name: "web.ns1.svc.cluster1.", Type: "A", TTL: 60, Content: "10.100.0.7"})
+	m.flushDirtyZones()
+	assert.Greater(t, m.zoneSerial(clusterZone), before)
+	assert.Equal(t, beforeReverse, m.zoneSerial(reverseZone))
+}
+
+// The primary answers the SOA of a served zone, with its serial, and its
+// records for a transfer, refuses any other query, and every query until
+// the zones are complete.
+func TestThePrimaryAnswers(t *testing.T) {
+	m := primaryManager(t)
+	m.addIndexRecord(Record{Name: "web.ns1.svc.cluster1.", Type: "A", TTL: 60, Content: "10.100.0.7"})
+	m.flushDirtyZones()
+
+	a := m.primaryAnswerOf("cluster1.", dns.TypeSOA)
+	require.Equal(t, dns.RcodeSuccess, a.rcode)
+	assert.Equal(t, m.zoneSerial("cluster1."), a.soa.(*dns.SOA).Serial)
+
+	a = m.primaryAnswerOf("cluster1.", dns.TypeAXFR)
+	require.Equal(t, dns.RcodeSuccess, a.rcode)
+	names := make([]string, 0)
+	for _, rr := range a.records {
+		names = append(names, rr.Header().Name)
+	}
+	assert.Contains(t, names, "web.ns1.svc.cluster1.")
+	assert.Contains(t, names, "ns1.cluster1.")
+	assert.NotContains(t, names, "100.10.in-addr.arpa.", "another zone")
+
+	assert.Equal(t, dns.RcodeRefused, m.primaryAnswerOf("web.ns1.svc.cluster1.", dns.TypeA).rcode, "a lookup")
+	assert.Equal(t, dns.RcodeRefused, m.primaryAnswerOf("example.com.", dns.TypeSOA).rcode, "a zone not served")
+	m.status.CompletedAt = time.Time{}
+	assert.Equal(t, dns.RcodeRefused, m.primaryAnswerOf("cluster1.", dns.TypeSOA).rcode, "zones not complete")
+}
+
+// primaryRun is a manager loop answering the primary queries and recording
+// the states of its listener, and the listener serving, until the test ends.
+type primaryRun struct {
+	mu      sync.Mutex
+	primary string
+	err     string
+}
+
+func (r *primaryRun) state() (string, string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.primary, r.err
+}
+
+// runPrimary starts the manager loop and the primary listener on addr, both
+// stopped and waited for when the test ends, before its other cleanups.
+func runPrimary(t *testing.T, m *Manager, addr string) *primaryRun {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	m.ctx = ctx
+	m.cmdC = make(chan any)
+	m.primaryAddrC = make(chan string, 1)
+	run := &primaryRun{}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case i := <-m.cmdC:
+				switch c := i.(type) {
+				case cmdPrimary:
+					m.onCmdPrimary(c)
+				case cmdPrimaryState:
+					run.mu.Lock()
+					run.primary, run.err = c.addr, ""
+					if c.err != nil {
+						run.primary, run.err = "", c.err.Error()
+					}
+					run.mu.Unlock()
+				}
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		m.runPrimary(ctx)
+	}()
+	m.primaryAddrC <- addr
+	t.Cleanup(func() {
+		cancel()
+		wg.Wait()
+	})
+	return run
+}
+
+// freePort returns a tcp and udp port free on the loopback.
+func freePort(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	addr := ln.Addr().String()
+	require.NoError(t, ln.Close())
+	return addr
+}
+
+// A nameserver transfers the zone from the primary over tcp, and asks its
+// SOA over udp.
+func TestANameserverTransfersTheZone(t *testing.T) {
+	m := primaryManager(t)
+	m.addIndexRecord(Record{Name: "web.ns1.svc.cluster1.", Type: "A", TTL: 60, Content: "10.100.0.7"})
+	m.flushDirtyZones()
+	addr := freePort(t)
+	runPrimary(t, m, addr)
+
+	c := &dns.Client{Timeout: time.Second}
+	q := new(dns.Msg)
+	q.SetQuestion("cluster1.", dns.TypeSOA)
+	var r *dns.Msg
+	require.Eventually(t, func() bool {
+		var err error
+		r, _, err = c.Exchange(q, addr)
+		return err == nil
+	}, 3*time.Second, 50*time.Millisecond)
+	require.Len(t, r.Answer, 1)
+	assert.Equal(t, m.zoneSerial("cluster1."), r.Answer[0].(*dns.SOA).Serial)
+
+	tr := new(dns.Transfer)
+	axfr := new(dns.Msg)
+	axfr.SetAxfr("cluster1.")
+	envelopes, err := tr.In(axfr, addr)
+	require.NoError(t, err)
+	names := make([]string, 0)
+	for e := range envelopes {
+		require.NoError(t, e.Error)
+		for _, rr := range e.RR {
+			names = append(names, rr.Header().Name)
+		}
+	}
+	assert.Contains(t, names, "web.ns1.svc.cluster1.")
+	assert.Equal(t, "cluster1.", names[0], "the SOA first")
+	assert.Equal(t, "cluster1.", names[len(names)-1], "the SOA last")
+}
+
+// An address the primary can not bind, as one another program holds, fails
+// nothing: the error is said in the status, and the bind tried again.
+func TestAPortHeldElsewhereFailsNothing(t *testing.T) {
+	prev := primaryRetryInterval
+	primaryRetryInterval = 100 * time.Millisecond
+	t.Cleanup(func() { primaryRetryInterval = prev })
+	m := primaryManager(t)
+	held, err := net.ListenPacket("udp", "127.0.0.1:0")
+	require.NoError(t, err)
+	addr := held.LocalAddr().String()
+	run := runPrimary(t, m, addr)
+	require.Eventually(t, func() bool { _, e := run.state(); return e != "" }, 3*time.Second, 20*time.Millisecond)
+
+	require.NoError(t, held.Close())
+	require.Eventually(t, func() bool { p, _ := run.state(); return p == addr }, 3*time.Second, 20*time.Millisecond, "bound once freed")
+}
+
+// The zones are complete once every instance of the node posted its status
+// since the daemon started, and every peer published its zones refreshed, or
+// once node.rejoin_grace_period passed.
+func TestTheZonesAreCompleteOnceEveryNodeRefreshed(t *testing.T) {
+	m := primaryManager(t)
+	m.status.CompletedAt = time.Time{}
+	m.localhost = "node1"
+	m.clusterConfig.Nodes = []string{"node1", "node2"}
+	m.startedAt = time.Now()
+	p := webPath
+	instance.ConfigData.Set(p, "node1", &instance.Config{})
+	t.Cleanup(func() { daemonsubsystem.DataDns.Unset("node2") })
+
+	m.checkComplete(time.Now())
+	assert.True(t, m.status.RefreshedAt.IsZero(), "the local instance not refreshed")
+
+	update(m, &msgbus.InstanceStatusUpdated{Path: p, Node: "node1", Value: instance.Status{UpdatedAt: time.Now()}})
+	m.checkComplete(time.Now())
+	assert.False(t, m.status.RefreshedAt.IsZero(), "refreshed")
+	assert.True(t, m.status.CompletedAt.IsZero(), "node2 not refreshed")
+
+	daemonsubsystem.DataDns.Set("node2", &daemonsubsystem.Dns{RefreshedAt: time.Now()})
+	m.checkComplete(time.Now())
+	assert.False(t, m.status.CompletedAt.IsZero(), "complete")
+
+	m = primaryManager(t)
+	m.status.CompletedAt = time.Time{}
+	m.localhost = "node1"
+	m.clusterConfig.Nodes = []string{"node1", "node3"}
+	m.startedAt = time.Now()
+	m.checkComplete(time.Now().Add(defaultRejoinGracePeriod))
+	assert.False(t, m.status.CompletedAt.IsZero(), "complete past node.rejoin_grace_period")
+}

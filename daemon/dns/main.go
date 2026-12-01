@@ -93,6 +93,21 @@ type (
 		// nodesBack are the nodes holding orphans back answering their
 		// objects, and since when.
 		nodesBack map[string]time.Time
+
+		// serial is the counter the serials of the zones take their
+		// value from, serialReserved the value reserved on disk it
+		// stays below.
+		serial         uint32
+		serialReserved uint32
+
+		// zoneSerials are the serials of the zones served, dirtyZones
+		// the zones changed since their serial was given.
+		zoneSerials map[string]uint32
+		dirtyZones  map[string]struct{}
+
+		// primaryAddrC hands the address to serve the zones on to the
+		// primary listener.
+		primaryAddrC chan string
 	}
 
 	cmdGet struct {
@@ -129,6 +144,9 @@ func NewManager(d time.Duration, subQS pubsub.QueueSizer) *Manager {
 		nameIndex:     make(map[string][]Record),
 		orphans:       make(map[stateKey]orphan),
 		nodesBack:     make(map[string]time.Time),
+		zoneSerials:   make(map[string]uint32),
+		dirtyZones:    make(map[string]struct{}),
+		primaryAddrC:  make(chan string, 1),
 		subQS:         subQS,
 
 		status: daemonsubsystem.Dns{
@@ -152,9 +170,20 @@ func (t *Manager) Start(parent context.Context) error {
 	t.clusterConfig = *cluster.ConfigData.Get()
 	t.setClusterRecords()
 
+	// A dns routine failing fails nothing else of the daemon: the pdns
+	// backend socket not listening only leaves the pdns nameserver of the
+	// DNS template v3 without the zones.
 	if err := t.startUDSListener(); err != nil {
-		return err
+		t.log.Errorf("the pdns backend socket does not listen, the pdns nameserver can not read the zones: %s", err)
 	}
+
+	t.loadSerial()
+	t.wg.Add(1)
+	go func() {
+		defer t.wg.Done()
+		t.runPrimary(t.ctx)
+	}()
+	t.pushPrimaryAddr()
 
 	t.wg.Add(1)
 	go func() {
@@ -218,6 +247,7 @@ func (t *Manager) worker() {
 			return
 		case now := <-orphanSweep.C:
 			t.expireOrphans(now)
+			t.checkComplete(now)
 		case i := <-t.sub.C:
 			switch c := i.(type) {
 			case *msgbus.AuditStart:
@@ -243,8 +273,13 @@ func (t *Manager) worker() {
 				t.onCmdGetZone(c)
 			case cmdGet:
 				t.onCmdGet(c)
+			case cmdPrimary:
+				t.onCmdPrimary(c)
+			case cmdPrimaryState:
+				t.onCmdPrimaryState(c)
 			}
 		}
+		t.flushDirtyZones()
 	}
 }
 

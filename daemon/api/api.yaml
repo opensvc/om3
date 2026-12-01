@@ -9943,6 +9943,30 @@ components:
               items:
                 type: string
               description: list of nameservers
+            refreshed_at:
+              type: string
+              format: date-time
+              description: |
+                when the zones of the node first held every instance of the
+                node since the daemon started, zero until then
+            completed_at:
+              type: string
+              format: date-time
+              description: |
+                when the zones of the node were first complete since the
+                daemon started, every peer refreshed or given
+                node.rejoin_grace_period: the daemon serves them to the
+                nameserver of the node from then on, zero until then
+            primary:
+              type: string
+              description: |
+                the address the daemon serves the zones on, empty while it
+                does not serve them
+            primary_error:
+              type: string
+              description: |
+                why the daemon does not serve the zones, as its port held by
+                another program
           required:
             - nameservers
 

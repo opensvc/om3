@@ -970,6 +970,34 @@ var (
 		Section: "listener",
 		Text:    keywords.NewText(fs, "text/kw/node/listener.dns_sock_gid"),
 	}
+	kwNodeListenerDNSAddr = keywords.Keyword{
+		Default:  "127.0.0.1",
+		Option:   "dns_addr",
+		Group:    nodeGroupDNS.ID,
+		Scopable: true,
+		Section:  "listener",
+		Text:     keywords.NewText(fs, "text/kw/node/listener.dns_addr"),
+	}
+	kwNodeListenerDNSPort = keywords.Keyword{
+		Converter: converters.Int,
+		Default:   "53",
+		Option:    "dns_port",
+		Group:     nodeGroupDNS.ID,
+		Scopable:  true,
+		Section:   "listener",
+		Validate:  validDNSPort,
+		Text:      keywords.NewText(fs, "text/kw/node/listener.dns_port"),
+	}
+	kwNodeListenerDNSNotifyPort = keywords.Keyword{
+		Converter: converters.Int,
+		Default:   "53",
+		Option:    "dns_notify_port",
+		Group:     nodeGroupDNS.ID,
+		Scopable:  true,
+		Section:   "listener",
+		Validate:  validDNSPort,
+		Text:      keywords.NewText(fs, "text/kw/node/listener.dns_notify_port"),
+	}
 	kwNodeListenerUXOwnerGroup = keywords.Keyword{
 		Default: "opensvc",
 		Example: "osvc-users",
@@ -2480,6 +2508,9 @@ var (
 		&kwNodeListenerCRL,
 		&kwNodeListenerDNSSockUID,
 		&kwNodeListenerDNSSockGID,
+		&kwNodeListenerDNSAddr,
+		&kwNodeListenerDNSPort,
+		&kwNodeListenerDNSNotifyPort,
 		&kwNodeListenerUXOwnerGroup,
 		&kwNodeListenerPublicMetrics,
 		&kwNodeListenerVsockPort,
@@ -2718,6 +2749,19 @@ func validMinDuration(value string, minimum time.Duration) error {
 func validAIAgentURL(value string) error {
 	_, err := cluster.ParseAIAgentURL(value)
 	return err
+}
+
+// validDNSPort refuses a port above 65535, which no socket binds nor
+// reaches. A negative listener.dns_port serves the zones on no port.
+func validDNSPort(value string) error {
+	port, err := strconv.Atoi(value)
+	if err != nil {
+		return err
+	}
+	if port > 65535 {
+		return fmt.Errorf("%d is not a port: above 65535", port)
+	}
+	return nil
 }
 
 func validShare(value string) error {

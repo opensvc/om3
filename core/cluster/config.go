@@ -69,14 +69,23 @@ type (
 	}
 
 	ConfigListener struct {
-		CRL            string            `json:"crl"`
-		Addr           string            `json:"addr"`
-		Port           int               `json:"port"`
-		OpenIDIssuer   string            `json:"openid_issuer"`
-		OpenIDClientID string            `json:"openid_client_id"`
-		DNSSockGID     string            `json:"dns_sock_gid"`
-		DNSSockUID     string            `json:"dns_sock_uid"`
-		RateLimiter    RateLimiterConfig `json:"rate_limiter"`
+		CRL            string `json:"crl"`
+		Addr           string `json:"addr"`
+		Port           int    `json:"port"`
+		OpenIDIssuer   string `json:"openid_issuer"`
+		OpenIDClientID string `json:"openid_client_id"`
+		DNSSockGID     string `json:"dns_sock_gid"`
+		DNSSockUID     string `json:"dns_sock_uid"`
+
+		// DNSAddr and DNSPort are where the daemon serves the cluster
+		// zones to the nameserver of the node, by zone transfer.
+		DNSAddr string `json:"dns_addr"`
+		DNSPort int    `json:"dns_port"`
+
+		// DNSNotifyPort is the port the nameserver of the node listens
+		// on, which the daemon notifies of each change of a zone.
+		DNSNotifyPort int               `json:"dns_notify_port"`
+		RateLimiter   RateLimiterConfig `json:"rate_limiter"`
 
 		// TLSSecs are the secs whose certificates the listener presents
 		// to the clients asking one of their names.

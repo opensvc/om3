@@ -61,3 +61,14 @@ func TestNodeAndClusterKeywordLookup(t *testing.T) {
 		})
 	}
 }
+
+// A dns port above 65535 is refused, a negative listener.dns_port, serving
+// the zones on no port, is not.
+func TestValidDNSPort(t *testing.T) {
+	for _, v := range []string{"53", "953", "65535", "0", "-1"} {
+		require.NoError(t, validDNSPort(v), v)
+	}
+	for _, v := range []string{"65536", "100000", "x"} {
+		require.Error(t, validDNSPort(v), v)
+	}
+}
