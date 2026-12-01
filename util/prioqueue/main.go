@@ -4,13 +4,21 @@
 // items for which Before returns true come first. This means lower priority values
 // (as defined by the Before implementation) are popped before higher values.
 //
-// For example, the daemon/runner implements:
+// The heap keeps no arrival order between items Before does not order: of
+// equal items, the last pushed may pop first. The daemon/runner breaks the
+// ties with an arrival rank, for its items of equal priority to run in the
+// order they were queued:
 //
-//	func (a *MyItem) Before(b prioqueue.Interface) bool {
-//	    return a.Priority < b.(*MyItem).Priority
+//	func (t Item) Before(other prioqueue.Interface) bool {
+//	    o := other.(Item)
+//	    if t.priority != o.priority {
+//	        return t.priority < o.priority
+//	    }
+//	    return t.seq < o.seq
 //	}
 //
-// Then an item with Priority=1 will be popped before an item with Priority=2.
+// Then an item of priority 1 pops before an item of priority 2, and of two
+// items of priority 2, the one queued first pops first.
 package prioqueue
 
 import (
