@@ -320,3 +320,71 @@ func TestPurgeLeavesTheLockFilesToAnotherUser(t *testing.T) {
 	assert.Len(t, ownLockFiles(t), 1, "the lock file of a session in use kept")
 	assert.DirExists(t, cacheDir())
 }
+
+// A process clearing an output uses the cache, as one reading it: it holds the
+// shared lock of the users file before it opens the lock file of the cache
+// file, which a purge or a sweep does not remove under it then.
+func TestClearUsesTheCache(t *testing.T) {
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	defer func() { _ = PurgeCache() }()
+
+	assert.Nil(t, Clear("vgs"))
+	assert.True(t, inUse.Load(), "the clearing process uses the cache")
+	assert.FileExists(t, filepath.Join(cacheDir(), usersFileName))
+}
+
+// A purge holds the mutexes of the keys, and the one of a key asked
+// meanwhile, until it is done with the lock files.
+func TestPurgeHoldsTheKeysAskedMeanwhile(t *testing.T) {
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	defer func() { _ = PurgeCache() }()
+
+	unlock := lockAllKeys()
+	got := make(chan struct{})
+	go func() {
+		mu := lockKey("a-key-new-during-the-purge")
+		mu.Unlock()
+		close(got)
+	}()
+	select {
+	case <-got:
+		t.Fatal("a key asked during the purge was granted")
+	case <-time.After(50 * time.Millisecond):
+	}
+	unlock()
+	select {
+	case <-got:
+	case <-time.After(time.Second):
+		t.Fatal("the key was not granted after the purge")
+	}
+}
+
+// A goroutine past use when the purge of its process begins runs its command
+// without the cache once its key granted: it opens no lock file the purge
+// removes, nor makes a cache file of a cache purged.
+func TestOutputDuringAPurgeLeavesTheCache(t *testing.T) {
+	assert.Nil(t, PurgeCache())
+	rawconfig.Load(map[string]string{"OSVC_ROOT_PATH": t.TempDir()})
+	defer rawconfig.Load(map[string]string{})
+	defer func() { _ = PurgeCache() }()
+
+	assert.Nil(t, use())
+	// The purge begun, as PurgeCache does before it waits for the keys.
+	inUse.Store(false)
+	defer inUse.Store(true)
+
+	var calls int
+	out, err := Output(outputterFunc(func() ([]byte, error) {
+		calls++
+		return []byte("out"), nil
+	}), "vgs")
+	assert.Nil(t, err)
+	assert.Equal(t, []byte("out"), out)
+	assert.Equal(t, 1, calls)
+	assert.Empty(t, ownLockFiles(t), "no lock file opened")
+	assert.NoFileExists(t, filepath.Join(cacheDir(), "vgs.out"), "no cache file made")
+}

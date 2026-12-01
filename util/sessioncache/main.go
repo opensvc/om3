@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -35,6 +36,13 @@ var (
 	// process holds a shared lock on, nil when it does not use the cache.
 	users   *fcntllock.Lock
 	usersMu sync.Mutex
+
+	// inUse says the process holds the shared lock of the users file, read
+	// with the key mutex held, without usersMu, which a purge holds while it
+	// waits for the key mutexes: a goroutine past use when a purge begins
+	// finds it unset once its key mutex taken, and leaves the cache files
+	// and their lock files alone, the purge removing them.
+	inUse atomic.Bool
 
 	// keyMu holds a mutex per signature: the lock of a cache file is a
 	// fcntl one, held by the process, which does not exclude the
@@ -69,6 +77,10 @@ func Output(o fcache.Outputter, sig string) (out []byte, err error) {
 	}
 	mu := lockKey(sig)
 	defer mu.Unlock()
+	if !inUse.Load() {
+		// Purged meanwhile, by this process exiting.
+		return o.Output()
+	}
 	r := &onceOutputter{Outputter: o}
 	out, err = fcache.Output(r, sig, cacheDir(), maxLockDuration, outputLockP)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -96,9 +108,21 @@ func (t *onceOutputter) Output() ([]byte, error) {
 }
 
 // Clear removes the current cached output
+//
+// The process uses the cache to clear it, as to read it: it holds the shared
+// lock of the users file before it opens the lock file of the cache file, so
+// a purge or a sweep does not remove the lock file under it. A use failing,
+// the output is cleared still, for the other processes of the session not to
+// read it.
 func Clear(sig string) error {
+	usable := use() == nil
 	mu := lockKey(sig)
 	defer mu.Unlock()
+	if usable && !inUse.Load() {
+		// Purged meanwhile, by this process exiting: nothing left to
+		// clear.
+		return nil
+	}
 	return fcache.Clear(sig, cacheDir(), maxLockDuration, outputLockP)
 }
 
@@ -164,6 +188,7 @@ func use() error {
 			pi, err2 := os.Stat(path)
 			if err1 == nil && err2 == nil && os.SameFile(fi, pi) {
 				users = l
+				inUse.Store(true)
 				return nil
 			}
 		}
@@ -184,6 +209,7 @@ func PurgeCache() error {
 	}
 	l := users
 	users = nil
+	inUse.Store(false)
 	defer closeLock(l)
 	cacheDir := cacheDir()
 	if !strings.Contains(cacheDir, "/cache/") {
@@ -221,20 +247,20 @@ func PurgeCache() error {
 
 // lockAllKeys locks the mutexes of all the signatures, waiting for the
 // goroutines using a cache file, and returns the function unlocking them.
+// keyMu is held until then: a goroutine asking a key meanwhile, its mutex new,
+// waits too, and finds inUse unset once it gets it.
 func lockAllKeys() func() {
 	keyMu.Lock()
 	l := make([]*sync.Mutex, 0, len(keyMuOf))
 	for _, mu := range keyMuOf {
-		l = append(l, mu)
-	}
-	keyMu.Unlock()
-	for _, mu := range l {
 		mu.Lock()
+		l = append(l, mu)
 	}
 	return func() {
 		for _, mu := range l {
 			mu.Unlock()
 		}
+		keyMu.Unlock()
 	}
 }
 
