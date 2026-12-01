@@ -681,6 +681,8 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
 ### Network & Storage
 
+* **The SOA of the cluster zones fits secondaries and holds a negative answer 5s**: it names the first nameserver, `ns1.<clustername>.`, and the mailbox `cluster.dns_contact` says, the hostmaster of the zone by default, instead of `dns.<clustername>.` and the malformed `contact\@opensvc.com.`. It asks a refresh of 60s and a retry of 5s, expires after `cluster.dns_expire`, 1h by default, instead of 5 days, and its negative TTL is 5s, instead of the 60s its own TTL allowed: a name looked up before its record existed, as an object started after a client asked, resolves 5s later. The SRV records of the `expose` keyword weigh 10 for every instance, instead of the score of its node as last sampled, so that the records of an instance are the same on every node.
+
 * **Modern firewall management**: Configuration now uses nftables exclusively, with better support for large subnets including IPv6 via the new `mask_per_node` keyword.
 
 * **Improved mount monitoring**: New daemon manager (`mntmon`) for monitoring mount events and refreshing instance status when mounts change.

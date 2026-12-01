@@ -548,3 +548,75 @@ func TestTheZoneOfAReaderHoldsTheObjectsOfItsNamespaces(t *testing.T) {
 	require.Equal(t, len(m.clusterRecordZone()), len(m.zoneOf(func(string) bool { return false })),
 		"the records of the cluster name no object, and are every reader's")
 }
+
+// The SOA of the cluster zones names the first nameserver, the hostmaster of
+// the zone unless cluster.dns_contact says another mailbox, and a refresh of
+// 60s, a retry of 5s, the expiry cluster.dns_expire says, 1h by default, and
+// a negative TTL of 5s: a name looked up before its record exists is not
+// held unanswered for longer.
+func TestTheSOAOfTheClusterZones(t *testing.T) {
+	m := dnsManager(t)
+	m.clusterConfig.DNS = []string{"10.29.0.11"}
+	soa := func() string {
+		for _, record := range m.zoneApex("cluster1.") {
+			if record.Type == "SOA" {
+				return record.Content
+			}
+		}
+		return ""
+	}
+	require.Equal(t, "ns1.cluster1. hostmaster.cluster1. 1 60 5 3600 5", soa())
+
+	m.clusterConfig.DNSExpire = 2 * time.Hour
+	m.clusterConfig.DNSContact = "dns.admin@example.com"
+	require.Equal(t, `ns1.cluster1. dns\.admin.example.com. 1 60 5 7200 5`, soa())
+}
+
+// A mailbox is written in the SOA as a domain name, its local part the first
+// label, its dots escaped.
+func TestSOARName(t *testing.T) {
+	cases := []struct{ mailbox, want string }{
+		{"", "hostmaster.cluster1."},
+		{"admin@example.com", "admin.example.com."},
+		{"dns.admin@example.com.", `dns\.admin.example.com.`},
+		{"admin.example.com", "admin.example.com."},
+	}
+	for _, c := range cases {
+		require.Equal(t, c.want, soaRName(c.mailbox, "cluster1"), c.mailbox)
+	}
+}
+
+// The SRV records of an exposed port weigh the same for every instance, on
+// every node: they are the same records whatever the node scores when it
+// stages them.
+func TestAnSRVRecordWeighsTheSameOnEveryNode(t *testing.T) {
+	m := dnsManager(t)
+	p := naming.Path{Name: "web", Namespace: "ns1", Kind: naming.KindSvc}
+	for i, node := range []string{"node1", "node2"} {
+		update(m, &msgbus.InstanceStatusUpdated{
+			Path: p,
+			Node: node,
+			Value: instance.Status{
+				Avail: status.Up,
+				Resources: instance.ResourceStatuses{
+					"ip#1": resource.Status{
+						Status: status.Up,
+						Info: map[string]any{
+							resource.IPAddrInfoKey: []string{"10.100.0.7", "10.100.0.8"}[i],
+							exposeInfoKey:          []any{"8080:80/tcp"},
+						},
+					},
+				},
+			},
+		})
+	}
+	srvs := make([]string, 0)
+	for _, record := range m.nameIndex["_8080._tcp.web.ns1.svc.cluster1."] {
+		srvs = append(srvs, record.Content)
+	}
+	sort.Strings(srvs)
+	require.Equal(t, []string{
+		"0 10 80 web.ns1.svc.node1.node.cluster1.",
+		"0 10 80 web.ns1.svc.node2.node.cluster1.",
+	}, srvs)
+}

@@ -26,14 +26,23 @@ var (
 	hostnameInfoKey = "hostname"
 	exposeInfoKey   = "expose"
 
-	// SOA records properties
-	contact = "contact@opensvc.com"
+	// The SOA of the cluster zones. A secondary asks its primary for
+	// changes every refresh seconds, and retry seconds after a failed ask,
+	// a NOTIFY asking it at once. The minimum is the TTL of a negative
+	// answer: a name looked up before its record exists, as an object
+	// started after the client asked, is answered again 5s later.
 	serial  = 1
-	refresh = 7200
-	retry   = 3600
-	expire  = 432000
-	minimum = 86400
+	refresh = 60
+	retry   = 5
+	minimum = 5
 
+	// defaultExpire is the expiry of the zones when cluster.dns_expire
+	// says none.
+	defaultExpire = time.Hour
+
+	// The priority and the weight of the SRV records: the same for every
+	// instance, so that the records of an instance are the same on every
+	// node, whatever the node scores when they are staged.
 	defaultPrio   = 0
 	defaultWeight = 10
 )
@@ -56,10 +65,6 @@ type recordKey struct {
 // DomainID changes don't affect.
 func (t Record) Key() recordKey {
 	return recordKey{t.Name, t.Type, t.Content}
-}
-
-func (t *Manager) onNodeStatsUpdated(c *msgbus.NodeStatsUpdated) {
-	t.score[c.Node] = c.Value.Score
 }
 
 func (t *Manager) onClusterConfigUpdated(c *msgbus.ClusterConfigUpdated) {
@@ -250,18 +255,12 @@ func (t *Manager) stageInstance(path naming.Path, node string, value instance.St
 		if err != nil {
 			return err
 		}
-		var weight int
-		if i, ok := t.score[c.Node]; ok {
-			weight = int(i)
-		} else {
-			weight = defaultWeight
-		}
 		stage(Record{
 			Name:     fmt.Sprintf("_%d._%s.%s", expose.FrontendPort, expose.Network, name),
 			DomainID: -1,
 			Type:     "SRV",
 			TTL:      60,
-			Content:  fmt.Sprintf("%d %d %d %s", defaultPrio, weight, expose.BackendPort, nameOnNode),
+			Content:  fmt.Sprintf("%d %d %d %s", defaultPrio, defaultWeight, expose.BackendPort, nameOnNode),
 		})
 		return nil
 	}
@@ -611,7 +610,11 @@ func (t *Manager) zoneApex(zoneName string) Zone {
 	if len(t.clusterConfig.DNS) == 0 {
 		return zone
 	}
-	soaContent := fmt.Sprintf("dns.%s. %s %d %d %d %d %d", t.clusterConfig.Name, contact, serial, refresh, retry, expire, minimum)
+	expire := t.clusterConfig.DNSExpire
+	if expire <= 0 {
+		expire = defaultExpire
+	}
+	soaContent := fmt.Sprintf("%s %s %d %d %d %d %d", t.nsName(0), t.soaContact(), serial, refresh, retry, int(expire.Seconds()), minimum)
 	zone = append(zone, Record{
 		Name:     zoneName,
 		DomainID: -1,
@@ -629,6 +632,28 @@ func (t *Manager) zoneApex(zoneName string) Zone {
 		})
 	}
 	return zone
+}
+
+// soaContact returns the mailbox the SOA of the cluster zones names, as a
+// domain name: cluster.dns_contact, its local part dots escaped, or the
+// hostmaster of the cluster zone.
+func (t *Manager) soaContact() string {
+	return soaRName(t.clusterConfig.DNSContact, t.clusterConfig.Name)
+}
+
+// soaRName returns the mailbox as the SOA writes it, a domain name whose
+// first label is the local part, as dns-admin.example.com. for
+// dns-admin@example.com, the hostmaster of the zone when mailbox is empty.
+// A mailbox without @ is taken as written so already.
+func soaRName(mailbox, zone string) string {
+	if mailbox == "" {
+		return "hostmaster." + strings.TrimSuffix(zone, ".") + "."
+	}
+	local, domain, ok := strings.Cut(mailbox, "@")
+	if !ok {
+		return strings.TrimSuffix(mailbox, ".") + "."
+	}
+	return strings.ReplaceAll(local, ".", "\\.") + "." + strings.TrimSuffix(domain, ".") + "."
 }
 
 // zones returns the reverse zones the nameservers answer for.

@@ -93,6 +93,8 @@ func getClusterConfig() (*cluster.Config, error) {
 		keyNodes      = key.New("cluster", "nodes")
 		keyDNS        = key.New("cluster", "dns")
 		keyDNSReverse = key.New("cluster", "dns_reverse")
+		keyDNSExpire  = key.New("cluster", "dns_expire")
+		keyDNSContact = key.New("cluster", "dns_contact")
 		keyCASecPaths = key.New("cluster", "ca")
 		keyQuorum     = key.New("cluster", "quorum")
 
@@ -127,6 +129,10 @@ func getClusterConfig() (*cluster.Config, error) {
 	cfg.ID = c.GetString(keyID)
 	cfg.DNS = c.GetStrings(keyDNS)
 	cfg.DNSReverse = c.GetBool(keyDNSReverse)
+	if d := c.GetDuration(keyDNSExpire); d != nil {
+		cfg.DNSExpire = *d
+	}
+	cfg.DNSContact = c.GetString(keyDNSContact)
 	cfg.Nodes = c.GetStrings(keyNodes)
 	cfg.Name = c.GetString(keyName)
 	cfg.CASecPaths = c.GetStrings(keyCASecPaths)

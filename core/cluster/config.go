@@ -16,12 +16,22 @@ type (
 	// The cluster name is used as the right most part of cluster dns
 	// names.
 	Config struct {
-		Issues     []string       `json:"issues"`
-		ID         string         `json:"id"`
-		Name       string         `json:"name"`
-		Nodes      Nodes          `json:"nodes"`
-		DNS        []string       `json:"dns"`
-		DNSReverse bool           `json:"dns_reverse"`
+		Issues     []string `json:"issues"`
+		ID         string   `json:"id"`
+		Name       string   `json:"name"`
+		Nodes      Nodes    `json:"nodes"`
+		DNS        []string `json:"dns"`
+		DNSReverse bool     `json:"dns_reverse"`
+
+		// DNSExpire is the expiry the SOA of the cluster zones says: how
+		// long a secondary answers from its copy of a zone without its
+		// primary.
+		DNSExpire time.Duration `json:"dns_expire"`
+
+		// DNSContact is the mailbox of the people in charge of the
+		// cluster zones, which their SOA names, empty for the hostmaster
+		// of the zone.
+		DNSContact string         `json:"dns_contact"`
 		CASecPaths []string       `json:"ca_sec_paths"`
 		Listener   ConfigListener `json:"listener"`
 		AI         ConfigAI       `json:"ai"`

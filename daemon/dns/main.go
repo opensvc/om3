@@ -61,9 +61,6 @@ type (
 		// read by the backend socket handlers, which run apart.
 		reverseZones atomic.Pointer[[]string]
 
-		// score stores the node.Stats.Score values, to use as weight in SRV records
-		score map[string]int
-
 		clusterConfig cluster.Config
 		ctx           context.Context
 		cancel        context.CancelFunc
@@ -122,7 +119,6 @@ func NewManager(d time.Duration, subQS pubsub.QueueSizer) *Manager {
 		drainDuration: d,
 		state:         make(map[stateKey]map[recordKey]Record),
 		nameIndex:     make(map[string][]Record),
-		score:         make(map[string]int),
 		subQS:         subQS,
 
 		status: daemonsubsystem.Dns{
@@ -186,7 +182,6 @@ func (t *Manager) startSubscriptions() {
 	sub.AddFilter(&msgbus.InstanceStatusUpdated{})
 	sub.AddFilter(&msgbus.InstanceStatusDeleted{})
 	sub.AddFilter(&msgbus.ClusterConfigUpdated{})
-	sub.AddFilter(&msgbus.NodeStatsUpdated{})
 	sub.Start()
 	t.sub = sub
 }
@@ -217,8 +212,6 @@ func (t *Manager) worker() {
 				t.onInstanceStatusDeleted(c)
 			case *msgbus.ClusterConfigUpdated:
 				t.onClusterConfigUpdated(c)
-			case *msgbus.NodeStatsUpdated:
-				t.onNodeStatsUpdated(c)
 			}
 		case i := <-t.cmdC:
 			switch c := i.(type) {

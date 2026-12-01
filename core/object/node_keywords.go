@@ -1123,6 +1123,21 @@ var (
 		Section:   "cluster",
 		Text:      keywords.NewText(fs, "text/kw/node/cluster.dns_reverse"),
 	}
+	kwNodeClusterDNSExpire = keywords.Keyword{
+		Converter: converters.Duration,
+		Default:   "1h",
+		Option:    "dns_expire",
+		Group:     nodeGroupDNS.ID,
+		Section:   "cluster",
+		Text:      keywords.NewText(fs, "text/kw/node/cluster.dns_expire"),
+	}
+	kwNodeClusterDNSContact = keywords.Keyword{
+		Example: "dns-admin@example.com",
+		Option:  "dns_contact",
+		Group:   nodeGroupDNS.ID,
+		Section: "cluster",
+		Text:    keywords.NewText(fs, "text/kw/node/cluster.dns_contact"),
+	}
 	kwNodeClusterCA = keywords.Keyword{
 		DefaultText: keywords.NewText(fs, "text/kw/node/cluster.ca.default"),
 		Converter:   converters.List,
@@ -2476,6 +2491,8 @@ var (
 		&kwNodeSyslogPort,
 		&kwNodeClusterDNS,
 		&kwNodeClusterDNSReverse,
+		&kwNodeClusterDNSExpire,
+		&kwNodeClusterDNSContact,
 		&kwNodeClusterCA,
 		&kwNodeClusterCert,
 		&kwNodeClusterID,
