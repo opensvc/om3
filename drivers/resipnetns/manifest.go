@@ -221,7 +221,7 @@ func (t *T) Manifest() *manifest.T {
 		manifest.ContextObjectPath,
 		manifest.ContextObjectID,
 		manifest.ContextTopology,
-		manifest.ContextObjectFQDN,
+		manifest.ContextObjectDNSFQDN,
 		manifest.ContextDNS,
 	)
 	m.AddKeywords(kws...)

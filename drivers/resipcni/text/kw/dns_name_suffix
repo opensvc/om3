@@ -1,5 +1,7 @@
 Appended as is to the hostname of the container pointed by `netns` to form the DNS record name of this address, in the cluster dns zone:
 
-* `<hostname><dns_name_suffix>.<name>.<namespace>.<kind>.<clustername>`
+* `<hostname><dns_name_suffix>.<name>.<namespace>.<kind>.<zone>`
 
 Include the separator in the value, for example `-backend2`. Ignored if the container has no hostname.
+
+`<zone>` is `cluster.dns_zone`, else the cluster name.

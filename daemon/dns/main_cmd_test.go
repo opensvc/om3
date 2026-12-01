@@ -620,3 +620,39 @@ func TestAnSRVRecordWeighsTheSameOnEveryNode(t *testing.T) {
 		"0 10 80 web.ns1.svc.node2.node.cluster1.",
 	}, srvs)
 }
+
+// With cluster.dns_zone set, the records are published under it: the objects,
+// the names on the nodes, the nameservers and the SOA, the cluster name
+// naming none.
+func TestTheRecordsAreUnderTheConfiguredZone(t *testing.T) {
+	m := dnsManager(t)
+	m.clusterConfig.DNSZone = "prod1.example.com"
+	m.clusterConfig.DNS = []string{"10.29.0.11"}
+	update(m, &msgbus.InstanceStatusUpdated{
+		Path: naming.Path{Name: "web", Namespace: "ns1", Kind: naming.KindSvc},
+		Node: "node1",
+		Value: instance.Status{
+			Avail: status.Up,
+			Resources: instance.ResourceStatuses{
+				"ip#1": resource.Status{Status: status.Up, Info: map[string]any{resource.IPAddrInfoKey: "10.100.0.7"}},
+			},
+		},
+	})
+	require.NotEmpty(t, m.nameIndex["web.ns1.svc.prod1.example.com."])
+	require.NotEmpty(t, m.nameIndex["web.ns1.svc.node1.node.prod1.example.com."])
+	for name := range m.nameIndex {
+		require.NotContains(t, name, "cluster1", name)
+	}
+	soa := ""
+	for _, record := range m.zoneApex(m.dnsZone() + ".") {
+		if record.Type == "SOA" {
+			soa = record.Content
+		}
+	}
+	require.Equal(t, "ns1.prod1.example.com. hostmaster.prod1.example.com. 1 60 5 3600 5", soa)
+	names := make([]string, 0)
+	for _, record := range m.clusterRecordZone() {
+		names = append(names, record.Name)
+	}
+	require.Contains(t, names, "ns1.prod1.example.com.")
+}

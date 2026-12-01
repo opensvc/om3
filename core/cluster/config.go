@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"strings"
 	"time"
 
 	"golang.org/x/time/rate"
@@ -27,6 +28,11 @@ type (
 		// long a secondary answers from its copy of a zone without its
 		// primary.
 		DNSExpire time.Duration `json:"dns_expire"`
+
+		// DNSZone is the apex of the cluster zone, under which the
+		// cluster nameservers publish the objects, the cluster name when
+		// empty: the Zone method says it.
+		DNSZone string `json:"dns_zone"`
 
 		// DNSContact is the mailbox of the people in charge of the
 		// cluster zones, which their SOA names, empty for the hostmaster
@@ -94,6 +100,15 @@ type (
 		VsockPort int `json:"vsock_port"`
 	}
 )
+
+// Zone returns the apex of the cluster zone, without its final dot:
+// cluster.dns_zone, else the cluster name.
+func (t *Config) Zone() string {
+	if t.DNSZone != "" {
+		return strings.TrimSuffix(t.DNSZone, ".")
+	}
+	return t.Name
+}
 
 func (t *Config) Secret() string {
 	return t.secret

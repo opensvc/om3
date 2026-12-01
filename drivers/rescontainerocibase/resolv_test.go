@@ -58,7 +58,7 @@ func TestNetNameservers(t *testing.T) {
 	nodeNameservers = func() []netip.Addr { return addrs("127.0.0.53") }
 
 	newBT := func(t *testing.T, dns, dnsExtra []string, resources ...resource.Driver) *BT {
-		bt := &BT{DNS: dns, DNSExtra: dnsExtra, ObjectDomain: "ns1.svc.c1"}
+		bt := &BT{DNS: dns, DNSExtra: dnsExtra, ObjectDNSDomain: "ns1.svc.c1"}
 		require.NoError(t, bt.SetRID("container#1"))
 		bt.SetObject(resourcesObject{resources: resources})
 		return bt

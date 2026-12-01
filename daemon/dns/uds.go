@@ -91,7 +91,7 @@ func (t *Manager) getAllDomainMetadata(b []byte) getAllDomainMetadataResponse {
 // the reverse zones of the addresses the cluster networks hand out.
 func (t *Manager) getAllDomains(b []byte) getAllDomainsResponse {
 	l := getAllDomainsResponse{
-		domain{Zone: t.clusterConfig.Name},
+		domain{Zone: t.dnsZone()},
 	}
 	for _, zone := range t.zones() {
 		l = append(l, domain{Zone: zone})
@@ -126,7 +126,7 @@ func (t *Manager) list(b []byte) Zone {
 // names in the zone, one PTR a reverse name, as a lookup answers.
 func (t *Manager) getList(zonename string) Zone {
 	zone := strings.TrimSuffix(zonename, ".")
-	if zone != t.clusterConfig.Name && !slices.Contains(t.zones(), zone) {
+	if zone != t.dnsZone() && !slices.Contains(t.zones(), zone) {
 		return Zone{}
 	}
 	err := make(chan error, 1)

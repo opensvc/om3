@@ -1,6 +1,7 @@
 package naming
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -28,5 +29,25 @@ func TestIsValid(t *testing.T) {
 		t.Logf("%s", test.s)
 		v := IsValidFQDN(test.s)
 		assert.Equalf(t, test.v, v, "%s", test.s)
+	}
+}
+
+// An fqdn is <name>.<namespace>.<kind>.<zone>, the zone of as many labels as
+// it has, a final dot accepted, and is written back the same.
+func TestParseFQDN(t *testing.T) {
+	for s, want := range map[string]FQDN{
+		"web.ns1.svc.c1":                     {Path: Path{Name: "web", Namespace: "ns1", Kind: KindSvc}, Cluster: "c1"},
+		"web.ns1.svc.prod1.dc1.example.com.": {Path: Path{Name: "web", Namespace: "ns1", Kind: KindSvc}, Cluster: "prod1.dc1.example.com"},
+		"data.root.vol.c1":                   {Path: Path{Name: "data", Namespace: "root", Kind: KindVol}, Cluster: "c1"},
+	} {
+		got, err := ParseFQDN(s)
+		if assert.NoError(t, err, s) {
+			assert.Equal(t, want, *got, s)
+			assert.Equal(t, strings.TrimSuffix(s, "."), got.String(), s)
+		}
+	}
+	for _, s := range []string{"web.ns1.svc", "web..svc.c1", "web.ns1.svc.", ""} {
+		_, err := ParseFQDN(s)
+		assert.Error(t, err, s)
 	}
 }

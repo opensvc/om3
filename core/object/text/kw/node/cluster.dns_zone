@@ -1,0 +1,12 @@
+The apex of the cluster zone, under which the cluster nameservers publish
+the objects, as `<name>.<namespace>.<kind>.<zone>`, and the nodes the
+instances run on, as `<name>.<namespace>.<kind>.<node>.node.<zone>`.
+
+A zone under a domain the site owns, as `prod1.dc1.example.com`, lets its
+nameservers delegate the zone to the cluster nameservers, or forward it to
+them. Unset, the zone is the cluster name.
+
+The `{fqdn}` and `{domain}` references keep the cluster name: they name
+paths and devices, as the image of a loop disk or the name of a crypt
+device, which a change of zone must not rename. The `{dnszone}` reference
+gives the zone.

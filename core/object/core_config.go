@@ -114,6 +114,33 @@ func (t *core) Domain() string {
 	return t.fqdn().Domain()
 }
 
+// DNSFQDN returns the name the cluster nameservers publish the object under,
+// <name>.<namespace>.<kind>.<zone>, the zone being cluster.dns_zone, else the
+// cluster name, as FQDN says it.
+func (t *core) DNSFQDN() string {
+	if fqdn := t.dnsFQDN(); fqdn != nil {
+		return fqdn.String()
+	}
+	return ""
+}
+
+// DNSDomain returns the domain of the name the cluster nameservers publish
+// the object under, <namespace>.<kind>.<zone>.
+func (t *core) DNSDomain() string {
+	if fqdn := t.dnsFQDN(); fqdn != nil {
+		return fqdn.Domain()
+	}
+	return ""
+}
+
+func (t *core) dnsFQDN() *naming.FQDN {
+	cluster, err := t.Cluster()
+	if err != nil {
+		return nil
+	}
+	return naming.NewFQDN(t.path, cluster.DNSZone())
+}
+
 func (t *core) fqdn() *naming.FQDN {
 	if cluster, err := t.Cluster(); err != nil {
 		return nil
@@ -523,6 +550,12 @@ func (t *core) Dereference(ref string) (string, error) {
 			return "", err
 		} else {
 			return cluster.Name(), nil
+		}
+	case "dnszone":
+		if cluster, err := t.Cluster(); err != nil {
+			return "", err
+		} else {
+			return cluster.DNSZone(), nil
 		}
 	case "clusternodes":
 		if cluster, err := t.Cluster(); err != nil {

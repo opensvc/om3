@@ -413,7 +413,7 @@ func (t *BT) ManifestWithID(drvID driver.ID) *manifest.T {
 	m.Add(
 		manifest.ContextObjectPath,
 		manifest.ContextObjectID,
-		manifest.ContextObjectDomain,
+		manifest.ContextObjectDNSDomain,
 		manifest.ContextDNS,
 	)
 	m.AddKeywords(manifest.SCSIPersistentReservationKeywords...)

@@ -132,11 +132,11 @@ func TestResolvConfMount(t *testing.T) {
 	newArg := func(dns, dnsExtra []string) (*ExecutorArg, *[]string) {
 		var written []string
 		bt := &BT{
-			T:            resource.T{ResourceID: &resourceid.T{Name: "container#1"}},
-			Path:         naming.Path{Namespace: "bug", Name: "dns", Kind: naming.KindSvc},
-			ObjectDomain: "bug.svc.demov3",
-			DNS:          dns,
-			DNSExtra:     dnsExtra,
+			T:               resource.T{ResourceID: &resourceid.T{Name: "container#1"}},
+			Path:            naming.Path{Namespace: "bug", Name: "dns", Kind: naming.KindSvc},
+			ObjectDNSDomain: "bug.svc.demov3",
+			DNS:             dns,
+			DNSExtra:        dnsExtra,
 		}
 		ea := &ExecutorArg{
 			BT: bt,

@@ -30,7 +30,7 @@ func (t *BT) resolvConf() rescontainer.ResolvConf {
 	}
 	return rescontainer.ResolvConf{
 		Nameservers: rescontainer.Nameservers(nameservers, t.DNSExtra),
-		Searches:    rescontainer.SearchDomains(t.ObjectDomain, t.DNSSearch),
+		Searches:    rescontainer.SearchDomains(t.ObjectDNSDomain, t.DNSSearch),
 		Options:     rescontainer.ResolvConfOptions,
 	}
 }

@@ -51,7 +51,7 @@ type (
 		CNIConfig     string
 		CNIPlugins    string
 		ObjectID      uuid.UUID
-		ObjectFQDN    string
+		ObjectDNSFQDN string
 		WaitDNS       *time.Duration `json:"wait_dns"`
 		DNSNameSuffix string
 	}
@@ -334,7 +334,7 @@ func (t *T) Start(ctx context.Context) error {
 	if err := t.startPublish(ctx); err != nil {
 		return err
 	}
-	if err := resip.WaitDNSRecord(ctx, t.WaitDNS, t.ObjectFQDN, t.DNS); err != nil {
+	if err := resip.WaitDNSRecord(ctx, t.WaitDNS, t.ObjectDNSFQDN, t.DNS); err != nil {
 		return err
 	}
 	return nil

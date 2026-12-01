@@ -53,7 +53,7 @@ type (
 		resource.T
 		resource.Restart
 		resource.SCSIPersistentReservation
-		ObjectDomain    string         `json:"object_domain"`
+		ObjectDNSDomain string         `json:"object_dns_domain"`
 		PG              pg.Config      `json:"pg"`
 		Path            naming.Path    `json:"path"`
 		ObjectID        uuid.UUID      `json:"object_id"`

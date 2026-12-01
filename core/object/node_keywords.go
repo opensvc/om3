@@ -1123,6 +1123,13 @@ var (
 		Section:   "cluster",
 		Text:      keywords.NewText(fs, "text/kw/node/cluster.dns_reverse"),
 	}
+	kwNodeClusterDNSZone = keywords.Keyword{
+		Example: "prod1.dc1.example.com",
+		Option:  "dns_zone",
+		Group:   nodeGroupDNS.ID,
+		Section: "cluster",
+		Text:    keywords.NewText(fs, "text/kw/node/cluster.dns_zone"),
+	}
 	kwNodeClusterDNSExpire = keywords.Keyword{
 		Converter: converters.Duration,
 		Default:   "1h",
@@ -2491,6 +2498,7 @@ var (
 		&kwNodeSyslogPort,
 		&kwNodeClusterDNS,
 		&kwNodeClusterDNSReverse,
+		&kwNodeClusterDNSZone,
 		&kwNodeClusterDNSExpire,
 		&kwNodeClusterDNSContact,
 		&kwNodeClusterCA,

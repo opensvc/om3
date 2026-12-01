@@ -3,6 +3,8 @@ the CRM starts.
 
 If set, the search will also be set to:
 
-1/ `<name>.<namespace>.svc.<clustername>`
-2/ `<namespace>.svc.<clustername>`
-3/ `<clustername>`.
+1/ `<name>.<namespace>.svc.<zone>`
+2/ `<namespace>.svc.<zone>`
+3/ `<zone>`.
+
+`<zone>` is `cluster.dns_zone`, else the cluster name.

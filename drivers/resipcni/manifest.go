@@ -90,7 +90,7 @@ func (t *T) Manifest() *manifest.T {
 		manifest.ContextCNIConfig,
 		manifest.ContextObjectID,
 		manifest.ContextObjectPath,
-		manifest.ContextObjectFQDN,
+		manifest.ContextObjectDNSFQDN,
 		manifest.ContextDNS,
 	)
 	m.AddKeywords(kws...)

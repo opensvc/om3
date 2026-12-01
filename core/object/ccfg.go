@@ -63,6 +63,15 @@ func (t *Ccfg) Name() string {
 	return t.config.GetString(k)
 }
 
+// DNSZone returns the apex of the cluster zone, without its final dot:
+// cluster.dns_zone, else the cluster name.
+func (t *Ccfg) DNSZone() string {
+	if s := t.config.GetString(key.New("cluster", "dns_zone")); s != "" {
+		return strings.TrimSuffix(s, ".")
+	}
+	return t.Name()
+}
+
 // Nodes implements Nodes() ([]string, error) to retrieve cluster nodes from config cluster.nodes
 // This is required because embedded implementation from core is not valid for ccfg
 func (t *Ccfg) Nodes() ([]string, error) {
@@ -95,6 +104,7 @@ func getClusterConfig() (*cluster.Config, error) {
 		keyDNSReverse = key.New("cluster", "dns_reverse")
 		keyDNSExpire  = key.New("cluster", "dns_expire")
 		keyDNSContact = key.New("cluster", "dns_contact")
+		keyDNSZone    = key.New("cluster", "dns_zone")
 		keyCASecPaths = key.New("cluster", "ca")
 		keyQuorum     = key.New("cluster", "quorum")
 
@@ -133,6 +143,7 @@ func getClusterConfig() (*cluster.Config, error) {
 		cfg.DNSExpire = *d
 	}
 	cfg.DNSContact = c.GetString(keyDNSContact)
+	cfg.DNSZone = c.GetString(keyDNSZone)
 	cfg.Nodes = c.GetStrings(keyNodes)
 	cfg.Name = c.GetString(keyName)
 	cfg.CASecPaths = c.GetStrings(keyCASecPaths)

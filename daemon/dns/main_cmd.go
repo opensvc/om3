@@ -231,8 +231,8 @@ func (t *Manager) objectAddrs(p naming.Path, node string, value *instance.Status
 func (t *Manager) stageInstance(path naming.Path, node string, value instance.Status, objectAddrs map[string]objectAddr) {
 	c := &msgbus.InstanceStatusUpdated{Path: path, Node: node, Value: value}
 	key := t.stateKey(c.Path, c.Node)
-	name := naming.NewFQDN(c.Path, t.clusterConfig.Name).String() + "."
-	nameOnNode := fmt.Sprintf("%s.%s.%s.%s.node.%s.", c.Path.Name, c.Path.Namespace, c.Path.Kind, c.Node, t.clusterConfig.Name)
+	name := naming.NewFQDN(c.Path, t.dnsZone()).String() + "."
+	nameOnNode := fmt.Sprintf("%s.%s.%s.%s.node.%s.", c.Path.Name, c.Path.Namespace, c.Path.Kind, c.Node, t.dnsZone())
 	newRecordsMap := make(map[recordKey]Record)
 	existingRecordsMap := t.state[key]
 
@@ -474,7 +474,7 @@ func isReverseName(name string) bool {
 // isNodeAffine says whether the name is a node affine one, naming the
 // instance of an object on a node.
 func (t *Manager) isNodeAffine(name string) bool {
-	return strings.HasSuffix(name, ".node."+t.clusterConfig.Name+".")
+	return strings.HasSuffix(name, ".node."+t.dnsZone()+".")
 }
 
 // onePTR keeps one PTR record of the address a reverse name is of: the name
@@ -577,7 +577,7 @@ func (t *Manager) zoneOf(sees func(namespace string) bool) Zone {
 // the cluster zone and of the reverse zones, and the address of each
 // configured nameserver.
 func (t *Manager) clusterRecordZone() Zone {
-	zoneName := t.clusterConfig.Name + "."
+	zoneName := t.dnsZone() + "."
 	zone := t.zoneApex(zoneName)
 	for i, dns := range t.clusterConfig.DNS {
 		recordType := "A"
@@ -598,9 +598,15 @@ func (t *Manager) clusterRecordZone() Zone {
 	return zone
 }
 
+// dnsZone returns the apex of the cluster zone, without its final dot:
+// cluster.dns_zone, else the cluster name.
+func (t *Manager) dnsZone() string {
+	return t.clusterConfig.Zone()
+}
+
 // nsName returns the name of the configured nameserver at index i.
 func (t *Manager) nsName(i int) string {
-	return fmt.Sprintf("ns%d.%s.", i+1, t.clusterConfig.Name)
+	return fmt.Sprintf("ns%d.%s.", i+1, t.dnsZone())
 }
 
 // zoneApex returns the SOA of a zone, once, and its NS, one per configured
@@ -638,7 +644,7 @@ func (t *Manager) zoneApex(zoneName string) Zone {
 // domain name: cluster.dns_contact, its local part dots escaped, or the
 // hostmaster of the cluster zone.
 func (t *Manager) soaContact() string {
-	return soaRName(t.clusterConfig.DNSContact, t.clusterConfig.Name)
+	return soaRName(t.clusterConfig.DNSContact, t.dnsZone())
 }
 
 // soaRName returns the mailbox as the SOA writes it, a domain name whose
