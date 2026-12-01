@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -134,7 +135,7 @@ func (t *T) do(ctx context.Context) {
 
 	if nodeConfig := node.ConfigData.GetByNode(hostname.Hostname()); nodeConfig != nil {
 		if nodeConfig.MaxParallel > 0 {
-			t.maxRunning.Store(int32(nodeConfig.MaxParallel))
+			t.maxRunning.Store(clampMaxRunning(nodeConfig.MaxParallel))
 			t.status.MaxRunning = nodeConfig.MaxParallel
 		} else {
 			t.log.Warnf("ignore node config with MaxParallel value 0")
@@ -154,7 +155,7 @@ func (t *T) do(ctx context.Context) {
 				t.log.HandleAuditStop(c.Q, c.Subsystems, "runner")
 			case *msgbus.NodeConfigUpdated:
 				if n := c.Value.MaxParallel; n > 0 {
-					t.maxRunning.Store(int32(n))
+					t.maxRunning.Store(clampMaxRunning(n))
 
 					if t.status.MaxRunning != n {
 						t.log.Infof("max running changed %d -> %d", t.status.MaxRunning, n)
@@ -260,7 +261,17 @@ func (t *T) Run(p priority.T, label string, f func() error) error {
 // SetMaxRunning sets the number of the actions running at once, from any
 // goroutine, the runner started or not.
 func (t *T) SetMaxRunning(n int) {
-	t.maxRunning.Store(int32(n))
+	t.maxRunning.Store(clampMaxRunning(n))
+}
+
+// clampMaxRunning returns n as the max running the runner stores, on 32 bits:
+// a larger n is clamped, not wrapped, a wrap to 0 or below having the runner
+// start no action.
+func clampMaxRunning(n int) int32 {
+	if n > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	return int32(n)
 }
 
 // SetInterval sets the pace of the checks of the queue: set before Start,

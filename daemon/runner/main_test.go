@@ -3,6 +3,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -208,4 +209,23 @@ func TestSetMaxRunningWhileRunning(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []string{"a", "b"}, got, "in arrival order")
+}
+
+// A max running beyond 32 bits is clamped, not wrapped: 4294967296 wrapped to
+// 0, and the runner started no action.
+func TestClampMaxRunning(t *testing.T) {
+	for _, c := range []struct {
+		n    int
+		want int32
+	}{
+		{10, 10},
+		{math.MaxInt32, math.MaxInt32},
+		{math.MaxInt32 + 1, math.MaxInt32},
+		{4294967296, math.MaxInt32},
+	} {
+		assert.Equal(t, c.want, clampMaxRunning(c.n), "%d", c.n)
+	}
+	r := New(pubsub.WithQueueSize(10))
+	r.SetMaxRunning(4294967296)
+	assert.Equal(t, int32(math.MaxInt32), r.maxRunning.Load(), "SetMaxRunning clamps")
 }
