@@ -305,3 +305,28 @@ func TestSweepLocksOfARecentSession(t *testing.T) {
 	require.FileExists(t, lock)
 	require.DirExists(t, dir)
 }
+
+// A lock file gone before its sweep is not made again: it is opened as it is,
+// never created.
+func TestSweepLockMakesNoFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), uuid.New().String()+"-out-vgs")
+	done, err := sweepLock(path)
+	require.NoError(t, err)
+	require.False(t, done)
+	require.NoFileExists(t, path, "a lock file gone is not made again")
+
+	require.NoError(t, os.WriteFile(path, nil, 0600))
+	done, err = sweepLock(path)
+	require.NoError(t, err)
+	require.True(t, done)
+	require.NoFileExists(t, path)
+
+	// A symlink is not followed.
+	target := filepath.Join(t.TempDir(), "target")
+	require.NoError(t, os.WriteFile(target, nil, 0600))
+	require.NoError(t, os.Symlink(target, path))
+	done, err = sweepLock(path)
+	require.NoError(t, err)
+	require.False(t, done)
+	require.FileExists(t, target)
+}

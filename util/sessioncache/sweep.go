@@ -3,6 +3,7 @@ package sessioncache
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -469,32 +470,34 @@ func outLockSession(name string) (string, bool) {
 // it is still the file at path once locked: under the exclusive lock of the
 // users of its session, no process of a version locking the users holds it,
 // and one of a version not locking them is not cut off a lock it holds.
+//
+// The file is opened as it is, never made: a file gone meanwhile is not made
+// again to be removed, nor left behind, a removal failing, with a new
+// modification time.
 func sweepLock(path string) (bool, error) {
-	l, ok := fcntllock.New(path).(*fcntllock.Lock)
-	if !ok {
-		return false, fmt.Errorf("lock %s: not a fcntl lock", path)
+	f, err := os.OpenFile(path, os.O_RDWR|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ELOOP) {
+			return false, nil
+		}
+		return false, err
 	}
-	if err := l.TryLock(); err != nil {
+	// Closing the file releases the lock.
+	defer func() { _ = f.Close() }()
+	ft := &syscall.Flock_t{Type: syscall.F_WRLCK, Whence: io.SeekStart}
+	if err := syscall.FcntlFlock(f.Fd(), syscall.F_SETLK, ft); err != nil {
 		if errors.Is(err, syscall.EAGAIN) || errors.Is(err, syscall.EACCES) {
 			// In use.
 			return false, nil
 		}
-		if errors.Is(err, fs.ErrNotExist) {
-			return false, nil
-		}
 		return false, err
-	}
-	defer func() {
-		_ = l.UnLock()
-		_ = l.Close()
-	}()
-	f, ok := l.ReadWriteSeekCloser.(*os.File)
-	if !ok {
-		return false, fmt.Errorf("lock %s: not a file", path)
 	}
 	locked, err := f.Stat()
 	if err != nil {
 		return false, err
+	}
+	if !locked.Mode().IsRegular() {
+		return false, nil
 	}
 	current, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
