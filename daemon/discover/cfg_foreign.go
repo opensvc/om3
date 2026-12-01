@@ -128,6 +128,18 @@ func (t *Manager) onForeignRecheck(c *foreignRecheck) {
 		delete(t.foreignPending, p)
 		return
 	}
+	if _, ok := t.disableRecover[p]; ok {
+		// The icfg of the file removed as foreign is not done, and
+		// its end recovers nothing: fetched now, the config landed
+		// before that end, and its new icfg was started over the old
+		// one, or lost. Checked again once it is done.
+		//
+		// Waiting for that end is not a check of the peers: the last
+		// attempt is kept rather than the check dropped, for an icfg
+		// ending late still to have the config fetched.
+		t.scheduleForeignRecheck(p, min(c.attempt+1, foreignRecheckMax-1))
+		return
+	}
 	if _, ok := t.cfgMTime[s]; ok {
 		// An icfg of the config runs, or is ending on its file
 		// removed: the config is not foreign, it is here or was, and

@@ -540,6 +540,15 @@ func (t *Manager) onRemoteConfigUpdated(p naming.Path, node string, remoteInstan
 			return
 		}
 	}
+	if _, ok := t.disableRecover[p]; ok && !file.Exists(p.ConfigFile()) {
+		// The icfg of the file removed as foreign is not done: the
+		// config fetched now would land before its end, and get a
+		// second icfg. Fetched once it is, by the check of the
+		// foreign config.
+		log.Infof("cfg: wait the end of the icfg of the foreign config file removed to fetch %s from %s", pathS, node)
+		t.scheduleForeignRecheck(p, 0)
+		return
+	}
 	var needStoppedFlag bool
 	if !p.Exists() && remoteInstanceConfig.ActorConfig != nil && daemonStartsOnItsOwn(remoteInstanceConfig.ActorConfig.Orchestrate) && len(remoteInstanceConfig.Scope) > 1 {
 		needStoppedFlag = true
@@ -647,6 +656,9 @@ func (t *Manager) isBeingRemoved(p naming.Path, peer string) bool {
 // onInstanceConfigFor is called on InstanceConfigFor event.
 //
 // It cancels obsolete fetcher if any.
+// A peer's foreign config without this node in its scope is not judged when
+// another peer publishes a version as recent with this node in it: the config
+// is kept, and its recovery.
 // If more recent local exists it returns
 // else it calls onInstanceConfigForFromLocalhost or onInstanceConfigForFromPeer
 func (t *Manager) onInstanceConfigFor(c *msgbus.InstanceConfigFor) {
@@ -663,6 +675,22 @@ func (t *Manager) onInstanceConfigFor(c *msgbus.InstanceConfigFor) {
 			log.Infof("cfg: cancel current fetcher because of more recent config file from %s@%s%s (was fetching from %s)",
 				c.Path, c.Node, c.Scope, t.fetcherFrom[pathS])
 			t.cancelFetcher(pathS)
+		}
+	}
+
+	if c.Node != t.localhost && !inList(t.localhost, c.Scope) {
+		if peer, ok := t.inScopeElsewhere(c.Path, c.Node, c.UpdatedAt); ok {
+			// The scope of the file node holds is the one it
+			// evaluated: a peer publishes a config as recent with
+			// this node in it. The config is kept, and its icfg
+			// keeps recovering it.
+			log.Infof("cfg: keep %s: the foreign config file of node %s has not this node in its scope (%s), node %s has", pathS, c.Node, strings.Join(c.Scope, ","), peer)
+			if !file.Exists(c.Path.ConfigFile()) && t.fetcherFrom[pathS] == "" {
+				// As after the cancel of the fetch of an older
+				// version above.
+				t.scheduleForeignRecheck(c.Path, 0)
+			}
+			return
 		}
 	}
 
