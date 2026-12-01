@@ -276,6 +276,10 @@ func (t *Manager) stageInstance(path naming.Path, node string, value instance.St
 	existingRecordsMap := t.state[key]
 
 	stage := func(record Record) {
+		if err := checkRecord(record); err != nil {
+			t.warnInvalidRecord(c.Path, c.Node, record, err)
+			return
+		}
 		recKey := record.Key()
 
 		// Check if this record already exists (by identity, not by TTL/DomainID)

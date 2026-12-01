@@ -2,6 +2,6 @@ Appended as is to the hostname of the container pointed by `netns` to form the D
 
 * `<hostname><dns_name_suffix>.<name>.<namespace>.<kind>.<zone>`
 
-Include the separator in the value, for example `-backend2`. Ignored if the container has no hostname.
+Include the separator in the value, for example `-backend2` or `.backend2`: letters, digits, hyphens, underscores and dots between labels, no final dot. Ignored if the container has no hostname. A container whose name of the address is not made of plain labels, as one from a hostname set before this check, publishes no record for it.
 
 `<zone>` is `cluster.dns_zone`, else the cluster name.

@@ -39,6 +39,7 @@ func TestParseFQDN(t *testing.T) {
 		"web.ns1.svc.c1":                     {Path: Path{Name: "web", Namespace: "ns1", Kind: KindSvc}, Cluster: "c1"},
 		"web.ns1.svc.prod1.dc1.example.com.": {Path: Path{Name: "web", Namespace: "ns1", Kind: KindSvc}, Cluster: "prod1.dc1.example.com"},
 		"data.root.vol.c1":                   {Path: Path{Name: "data", Namespace: "root", Kind: KindVol}, Cluster: "c1"},
+		"web.ns1.svc.dev-2":                  {Path: Path{Name: "web", Namespace: "ns1", Kind: KindSvc}, Cluster: "dev-2"},
 	} {
 		got, err := ParseFQDN(s)
 		if assert.NoError(t, err, s) {
@@ -46,7 +47,7 @@ func TestParseFQDN(t *testing.T) {
 			assert.Equal(t, strings.TrimSuffix(s, "."), got.String(), s)
 		}
 	}
-	for _, s := range []string{"web.ns1.svc", "web..svc.c1", "web.ns1.svc.", ""} {
+	for _, s := range []string{"web.ns1.svc", "web..svc.c1", "web.ns1.svc.", "", "web.ns1.svc.c1..", "web.ns1.svc.c1/evil", "web.ns1.svc.c 1"} {
 		_, err := ParseFQDN(s)
 		assert.Error(t, err, s)
 	}

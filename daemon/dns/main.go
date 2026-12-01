@@ -115,6 +115,10 @@ type (
 
 		// refusals says the users the primary refuses.
 		refusals refusalLog
+
+		// invalidNames are the records of instances refused for their
+		// names, said once.
+		invalidNames map[string]struct{}
 	}
 
 	cmdGet struct {

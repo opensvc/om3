@@ -290,12 +290,7 @@ func (t *Manager) soaRR(zone string) (dns.RR, error) {
 		if record.Type != "SOA" {
 			continue
 		}
-		fields := strings.Fields(record.Content)
-		if len(fields) != 7 {
-			return nil, fmt.Errorf("the SOA of %s is malformed: %s", zone, record.Content)
-		}
-		fields[2] = strconv.FormatUint(uint64(t.zoneSerial(zone)), 10)
-		return dns.NewRR(fmt.Sprintf("%s %d IN SOA %s", zone, record.TTL, strings.Join(fields, " ")))
+		return rrOf(record, t.zoneSerial(zone))
 	}
 	return nil, fmt.Errorf("no SOA for %s", zone)
 }
@@ -331,7 +326,7 @@ func (t *Manager) zoneRRs(zone string) []dns.RR {
 	})
 	rrs := make([]dns.RR, 0, len(records))
 	for _, record := range records {
-		rr, err := dns.NewRR(fmt.Sprintf("%s %d IN %s %s", record.Name, record.TTL, record.Type, record.Content))
+		rr, err := rrOf(record, 0)
 		if err != nil {
 			t.log.Warnf("zone %s: skip the record %s %s %s: %s", zone, record.Name, record.Type, record.Content, err)
 			continue

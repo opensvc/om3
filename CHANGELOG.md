@@ -920,6 +920,18 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
 ### Object Configuration
 
+* **A container hostname and an ip `dns_name_suffix` are plain labels:**
+    The `hostname` of the containers and of the oci tasks, and the
+    `dns_name_suffix` of the `ip.netns` and `ip.cni` resources, take
+    letters, digits, hyphens and underscores, in labels separated by dots,
+    of 63 characters at most each: a value of another form is refused by
+    the validation of the configuration. The cluster nameservers publish
+    them in the names of the addresses, which a space or a semicolon let
+    carry another record, published under any name of the cluster zone. A
+    name of the address not made of plain labels, as one from a container
+    name or a configuration written before, publishes no record, the
+    daemon saying so once in its log.
+
 * **Keywords renamed** (with backward compatibility)
 
     * `resinfo_schedule` => `info_schedule`

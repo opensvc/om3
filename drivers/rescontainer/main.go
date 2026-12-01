@@ -5,6 +5,7 @@ import (
 
 	"github.com/opensvc/om3/v3/core/keywords"
 	"github.com/opensvc/om3/v3/util/converters"
+	"github.com/opensvc/om3/v3/util/dnsname"
 )
 
 var (
@@ -65,6 +66,7 @@ var (
 		Option:   "hostname",
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/hostname"),
+		Validate: dnsname.CheckHostname,
 	}
 	KWStartTimeout = keywords.Keyword{
 		Attr:      "StartTimeout",

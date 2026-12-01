@@ -10,6 +10,7 @@ import (
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/drivers/rescontainer"
 	"github.com/opensvc/om3/v3/util/converters"
+	"github.com/opensvc/om3/v3/util/dnsname"
 )
 
 var (
@@ -34,6 +35,7 @@ var (
 			Scopable: true,
 			Example:  "nginx1",
 			Text:     keywords.NewText(fs, "text/kw/hostname"),
+			Validate: dnsname.CheckHostname,
 		},
 		{
 			Option:    "dns",

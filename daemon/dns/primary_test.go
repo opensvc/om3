@@ -16,9 +16,13 @@ import (
 
 	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/instance"
+	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/core/resource"
+	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/testhelper"
+	"github.com/opensvc/om3/v3/util/dnsname"
 	"github.com/opensvc/om3/v3/util/plog"
 )
 
@@ -305,4 +309,76 @@ func TestTheZonesAreCompleteOnceEveryNodeRefreshed(t *testing.T) {
 	m.startedAt = time.Now()
 	m.checkComplete(time.Now().Add(defaultRejoinGracePeriod))
 	assert.False(t, m.status.CompletedAt.IsZero(), "complete past node.rejoin_grace_period")
+}
+
+// A hostname carrying the text of another record, or a zone file directive,
+// publishes nothing: its record is refused for its names, and the transfer
+// holds no record its text named. The names of the object stay published.
+func TestAHostnameCanNotCarryAnotherRecord(t *testing.T) {
+	for _, hostname := range []string{
+		"victim.ns2.svc.cluster1. 60 IN A 6.6.6.6 ;",
+		"$INCLUDE /etc/shadow",
+		"a\tb",
+		"web(1)",
+	} {
+		m := primaryManager(t)
+		update(m, &msgbus.InstanceStatusUpdated{
+			Path: naming.Path{Name: "web", Namespace: "ns1", Kind: naming.KindSvc},
+			Node: "node1",
+			Value: instance.Status{
+				Avail: status.Up,
+				Resources: instance.ResourceStatuses{
+					"ip#1": resource.Status{
+						Status: status.Up,
+						Info:   map[string]any{resource.IPAddrInfoKey: "10.100.0.7", hostnameInfoKey: hostname},
+					},
+				},
+			},
+		})
+		m.flushDirtyZones()
+		for name := range m.nameIndex {
+			require.NoError(t, dnsname.CheckName(name), "%q: indexed %q", hostname, name)
+		}
+		names := make([]string, 0)
+		for _, rr := range m.zoneRRs("cluster1.") {
+			names = append(names, rr.Header().Name)
+			if a, ok := rr.(*dns.A); ok {
+				require.NotEqual(t, "6.6.6.6", a.A.String(), hostname)
+			}
+		}
+		require.NotContains(t, names, "victim.ns2.svc.cluster1.", hostname)
+		require.Contains(t, names, "web.ns1.svc.cluster1.", hostname)
+	}
+}
+
+// The records are built from their fields: each type the zones hold comes
+// out as it went in, and a record whose names are not plain labels is
+// refused.
+func TestARecordIsBuiltFromItsFields(t *testing.T) {
+	for _, c := range []struct {
+		record Record
+		want   string
+	}{
+		{Record{Name: "web.ns1.svc.cluster1.", Type: "A", TTL: 60, Content: "10.100.0.7"}, "web.ns1.svc.cluster1.\t60\tIN\tA\t10.100.0.7"},
+		{Record{Name: "web.ns1.svc.cluster1.", Type: "AAAA", TTL: 60, Content: "fd00::7"}, "web.ns1.svc.cluster1.\t60\tIN\tAAAA\tfd00::7"},
+		{Record{Name: "7.0.100.10.in-addr.arpa.", Type: "PTR", TTL: 60, Content: "web.ns1.svc.cluster1."}, "7.0.100.10.in-addr.arpa.\t60\tIN\tPTR\tweb.ns1.svc.cluster1."},
+		{Record{Name: "_80._tcp.web.ns1.svc.cluster1.", Type: "SRV", TTL: 60, Content: "10 10 8080 web.ns1.svc.node1.node.cluster1."}, "_80._tcp.web.ns1.svc.cluster1.\t60\tIN\tSRV\t10 10 8080 web.ns1.svc.node1.node.cluster1."},
+		{Record{Name: "cluster1.", Type: "NS", TTL: 60, Content: "ns1.cluster1."}, "cluster1.\t60\tIN\tNS\tns1.cluster1."},
+		{Record{Name: "cluster1.", Type: "SOA", TTL: 60, Content: "ns1.cluster1. first\\.last.example.com. 0 60 5 3600 5"}, "cluster1.\t60\tIN\tSOA\tns1.cluster1. first\\.last.example.com. 42 60 5 3600 5"},
+	} {
+		rr, err := rrOf(c.record, 42)
+		require.NoError(t, err, c.record)
+		assert.Equal(t, c.want, rr.String())
+	}
+	for _, record := range []Record{
+		{Name: "victim.ns2.svc.cluster1. 60 IN A 6.6.6.6 ;.web.ns1.svc.cluster1.", Type: "A", TTL: 60, Content: "10.100.0.7"},
+		{Name: "web.ns1.svc.cluster1.", Type: "A", TTL: 60, Content: "10.100.0.7 ; x"},
+		{Name: "web.ns1.svc.cluster1.", Type: "A", TTL: 60, Content: "fd00::7"},
+		{Name: "7.0.100.10.in-addr.arpa.", Type: "PTR", TTL: 60, Content: "a b.cluster1."},
+		{Name: "_80._tcp.web.ns1.svc.cluster1.", Type: "SRV", TTL: 60, Content: "10 10 8080 a;b.cluster1."},
+		{Name: "web.ns1.svc.cluster1.", Type: "TXT", TTL: 60, Content: "x"},
+	} {
+		_, err := rrOf(record, 0)
+		assert.Error(t, err, "%+v", record)
+	}
 }

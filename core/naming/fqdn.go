@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/opensvc/om3/v3/util/dnsname"
 )
 
 const regexStringRFC1123 = `^([a-zA-Z0-9]{1}[a-zA-Z0-9_-]{0,62})(\.[a-zA-Z0-9_]{1}[a-zA-Z0-9_-]{0,62})*?(\.[a-zA-Z]{1}[a-zA-Z0-9]{0,62})\.?$`
@@ -32,11 +34,14 @@ func NewFQDN(path Path, cluster string) *FQDN {
 
 // ParseFQDN returns the FQDN s says, <name>.<namespace>.<kind>.<zone>, the
 // zone holding as many labels as it has, as prod1.dc1.example.com, and a
-// final dot accepted.
+// final dot accepted. The zone is a name of labels.
 func ParseFQDN(s string) (*FQDN, error) {
 	l := strings.SplitN(strings.TrimSuffix(s, "."), ".", 4)
 	if len(l) != 4 || slices.Contains(l, "") {
 		return nil, fmt.Errorf("%s: an fqdn is <name>.<namespace>.<kind>.<zone>", s)
+	}
+	if err := dnsname.CheckHostname(l[3]); err != nil {
+		return nil, fmt.Errorf("%s: the zone: %w", s, err)
 	}
 	p, err := NewPathFromStrings(l[1], l[2], l[0])
 	if err != nil {
