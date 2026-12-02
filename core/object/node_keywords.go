@@ -957,18 +957,18 @@ var (
 		Text:    keywords.NewText(fs, "text/kw/node/listener.crl"),
 	}
 	kwNodeListenerDNSSockUID = keywords.Keyword{
-		Default: "953",
-		Option:  "dns_sock_uid",
-		Group:   nodeGroupDNS.ID,
-		Section: "listener",
-		Text:    keywords.NewText(fs, "text/kw/node/listener.dns_sock_uid"),
+		Deprecated: "v3.0.0-rc73",
+		Option:     "dns_sock_uid",
+		Group:      nodeGroupDNS.ID,
+		Section:    "listener",
+		Text:       keywords.NewText(fs, "text/kw/node/listener.dns_sock_uid"),
 	}
 	kwNodeListenerDNSSockGID = keywords.Keyword{
-		Default: "953",
-		Option:  "dns_sock_gid",
-		Group:   nodeGroupDNS.ID,
-		Section: "listener",
-		Text:    keywords.NewText(fs, "text/kw/node/listener.dns_sock_gid"),
+		Deprecated: "v3.0.0-rc73",
+		Option:     "dns_sock_gid",
+		Group:      nodeGroupDNS.ID,
+		Section:    "listener",
+		Text:       keywords.NewText(fs, "text/kw/node/listener.dns_sock_gid"),
 	}
 	kwNodeListenerDNSAddr = keywords.Keyword{
 		Default:  "127.0.0.1",

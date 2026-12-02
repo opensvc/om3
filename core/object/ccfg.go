@@ -118,8 +118,6 @@ func getClusterConfig() (*cluster.Config, error) {
 		keyListenerPort           = key.New("listener", "port")
 		keyListenerOpenIDIssuer   = key.New("listener", "openid_issuer")
 		keyListenerOpenIDClientID = key.New("listener", "openid_client_id")
-		keyListenerDNSSockUID     = key.New("listener", "dns_sock_uid")
-		keyListenerDNSSockGID     = key.New("listener", "dns_sock_gid")
 		keyListenerDNSAddr        = key.New("listener", "dns_addr")
 		keyListenerDNSPort        = key.New("listener", "dns_port")
 		keyListenerDNSUID         = key.New("listener", "dns_uid")
@@ -172,8 +170,6 @@ func getClusterConfig() (*cluster.Config, error) {
 	}
 	cfg.Listener.OpenIDIssuer = c.GetString(keyListenerOpenIDIssuer)
 	cfg.Listener.OpenIDClientID = c.GetString(keyListenerOpenIDClientID)
-	cfg.Listener.DNSSockGID = c.GetString(keyListenerDNSSockGID)
-	cfg.Listener.DNSSockUID = c.GetString(keyListenerDNSSockUID)
 	cfg.Listener.DNSAddr = c.GetString(keyListenerDNSAddr)
 	cfg.Listener.DNSPort = c.GetInt(keyListenerDNSPort)
 	cfg.Listener.DNSNotifyPort = c.GetInt(keyListenerDNSNotifyPort)

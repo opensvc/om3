@@ -73,14 +73,7 @@ func (t *Manager) onClusterConfigUpdated(c *msgbus.ClusterConfigUpdated) {
 	if len(t.clusterConfig.Nodes) > 0 {
 		t.endOrphansOfLeftNodes()
 	}
-	change, err := t.sockChown()
-	if err != nil {
-		// TODO: change status.state to warning ? for om mon -w
-		t.log.Errorf("sock chown error: %s", err)
-	}
-	if change {
-		t.status.ConfiguredAt = time.Now()
-	}
+	change := false
 	if len(t.clusterConfig.DNS) != len(t.status.Nameservers) {
 		change = true
 	} else {
@@ -92,6 +85,7 @@ func (t *Manager) onClusterConfigUpdated(c *msgbus.ClusterConfigUpdated) {
 		}
 	}
 	if change {
+		t.status.ConfiguredAt = time.Now()
 		t.publishSubsystemDnsUpdated()
 	}
 	// Refresh the indexed SOA/NS records, they depend on clusterConfig.DNS
@@ -507,82 +501,6 @@ func isNameUnder(name, parent string) bool {
 	name = strings.TrimSuffix(name, ".")
 	parent = strings.TrimSuffix(parent, ".")
 	return name == parent || strings.HasSuffix(name, "."+parent)
-}
-
-// isReverseName says whether the name is a reverse one, a PTR record names.
-func isReverseName(name string) bool {
-	name = strings.TrimSuffix(name, ".")
-	return strings.HasSuffix(name, ".in-addr.arpa") || strings.HasSuffix(name, ".ip6.arpa")
-}
-
-// isNodeAffine says whether the name is a node affine one, naming the
-// instance of an object on a node.
-func (t *Manager) isNodeAffine(name string) bool {
-	return strings.HasSuffix(name, ".node."+t.dnsZone()+".")
-}
-
-// onePTR keeps one PTR record of the address a reverse name is of: the name
-// of the object when an instance serving it stages it, else the first node
-// affine one. Each instance stages the PTR of its addresses, and a client
-// asking an address is given one name, not one per node.
-func (t *Manager) onePTR(zone Zone) Zone {
-	var kept *Record
-	for i, record := range zone {
-		if record.Type != "PTR" {
-			continue
-		}
-		switch {
-		case kept == nil:
-		case t.isNodeAffine(kept.Content) && !t.isNodeAffine(record.Content):
-		case t.isNodeAffine(kept.Content) == t.isNodeAffine(record.Content) && record.Content < kept.Content:
-		default:
-			continue
-		}
-		kept = &zone[i]
-	}
-	if kept == nil {
-		return zone
-	}
-	l := make(Zone, 0, len(zone))
-	for _, record := range zone {
-		if record.Type != "PTR" || record == *kept {
-			l = append(l, record)
-		}
-	}
-	return l
-}
-
-func (t *Manager) onCmdGet(c cmdGet) {
-	// A reverse name outside the zones the nameservers answer for is not
-	// answered, whoever asks the backend: none is when cluster.dns_reverse is
-	// false. pdns asks none of them, as it serves those zones only.
-	if isReverseName(c.Name) && !network.InReverseZones(c.Name, t.zones()) {
-		c.errC <- nil
-		c.resp <- Zone{}
-		return
-	}
-	// Use nameIndex for O(1) lookup
-	records, ok := t.nameIndex[c.Name]
-	if !ok {
-		c.errC <- nil
-		c.resp <- Zone{}
-		return
-	}
-	// Pre-size slice with estimated capacity (Fix 3)
-	zone := make(Zone, 0, len(records))
-	seen := make(map[recordKey]bool)
-	for _, record := range records {
-		if (c.Type != "ANY") && (record.Type != c.Type) {
-			continue
-		}
-		key := record.Key()
-		if !seen[key] {
-			zone = append(zone, record)
-			seen[key] = true
-		}
-	}
-	c.errC <- nil
-	c.resp <- t.onePTR(zone)
 }
 
 func (t *Manager) onCmdGetZone(c cmdGetZone) {

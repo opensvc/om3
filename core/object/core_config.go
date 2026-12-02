@@ -19,7 +19,6 @@ import (
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/placement"
 	"github.com/opensvc/om3/v3/core/priority"
-	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/core/resource"
 	"github.com/opensvc/om3/v3/core/topology"
 	"github.com/opensvc/om3/v3/core/xconfig"
@@ -606,10 +605,6 @@ func (t *core) Dereference(ref string) (string, error) {
 			return hostname.Hostname(), nil
 		}
 		return strings.Join(l, " "), nil
-	case "dnsuxsock":
-		return rawconfig.DNSUDSFile(), nil
-	case "dnsuxsockd":
-		return rawconfig.DNSUDSDir(), nil
 	}
 	switch {
 	case strings.HasPrefix(ref, "safe://"):

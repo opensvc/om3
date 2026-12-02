@@ -68,7 +68,7 @@ var (
 
 // recordsFile is the file the records published are written to.
 func recordsFile() string {
-	return filepath.Join(rawconfig.DNSUDSDir(), "records.json")
+	return filepath.Join(rawconfig.DNSDir(), "records.json")
 }
 
 // saveRecords writes the records published to the file, if they changed

@@ -123,7 +123,7 @@ var (
 
 // serialFile is the file the serials reserved are recorded in.
 func serialFile() string {
-	return filepath.Join(rawconfig.DNSUDSDir(), "serial")
+	return filepath.Join(rawconfig.DNSDir(), "serial")
 }
 
 // loadSerial starts the counter of the serials past any value it gave, and

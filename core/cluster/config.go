@@ -74,8 +74,6 @@ type (
 		Port           int    `json:"port"`
 		OpenIDIssuer   string `json:"openid_issuer"`
 		OpenIDClientID string `json:"openid_client_id"`
-		DNSSockGID     string `json:"dns_sock_gid"`
-		DNSSockUID     string `json:"dns_sock_uid"`
 
 		// DNSAddr and DNSPort are where the daemon serves the cluster
 		// zones to the nameserver of the node, by zone transfer.

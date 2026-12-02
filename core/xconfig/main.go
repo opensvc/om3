@@ -1714,8 +1714,6 @@ func (t T) dereferenceWellKnown(ref string, section string, impersonate string, 
 		impersonate = hostname.Hostname()
 	}
 	switch ref {
-	case "dns_janitor_major":
-		return "3", nil
 	case "nodename":
 		return impersonate, nil
 	case "short_nodename":

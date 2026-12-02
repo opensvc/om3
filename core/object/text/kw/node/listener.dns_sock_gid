@@ -1,1 +1,4 @@
-The gid owning the unix socket serving the remote backend to the pdns authoritative server.
+The gid of the unix socket the daemon served the pdns authoritative server of
+the DNS template v3 on. The daemon serves no such socket any more: the
+nameserver of the node, as the Unbound of the DNS template v4, transfers the
+zones from listener.dns_addr and listener.dns_port. Ignored.

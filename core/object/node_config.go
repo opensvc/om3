@@ -152,10 +152,6 @@ func (t *Node) Dereference(ref string) (string, error) {
 		return hostname.Hostname(), nil
 	case "short_name", "short_nodename":
 		return strings.SplitN(hostname.Hostname(), ".", 2)[0], nil
-	case "dnsuxsock":
-		return rawconfig.DNSUDSFile(), nil
-	case "dnsuxsockd":
-		return rawconfig.DNSUDSDir(), nil
 	}
 	switch {
 	case strings.HasPrefix(ref, "safe://"):

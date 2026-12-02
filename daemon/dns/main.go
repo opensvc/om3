@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/instance"
+	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
 	"github.com/opensvc/om3/v3/daemon/draincommand"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
@@ -143,12 +146,6 @@ type (
 		zoneRRCache map[string]zoneRRsCache
 	}
 
-	cmdGet struct {
-		errC
-		Name string
-		Type string
-		resp chan Zone
-	}
 	cmdGetZone struct {
 		errC
 		resp chan Zone
@@ -208,12 +205,12 @@ func (t *Manager) Start(parent context.Context) error {
 	t.startSubscriptions()
 	t.clusterConfig = *cluster.ConfigData.Get()
 	t.setClusterRecords()
+	t.status.ConfiguredAt = time.Now()
 
-	// A dns routine failing fails nothing else of the daemon: the pdns
-	// backend socket not listening only leaves the pdns nameserver of the
-	// DNS template v3 without the zones.
-	if err := t.startUDSListener(); err != nil {
-		t.log.Errorf("the pdns backend socket does not listen, the pdns nameserver can not read the zones: %s", err)
+	// The socket the daemon served the pdns nameserver of the DNS template
+	// v3 on, left by a former version.
+	if err := os.Remove(filepath.Join(rawconfig.DNSDir(), "pdns.sock")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.log.Warnf("remove the former pdns backend socket: %s", err)
 	}
 
 	t.loadSerial()
@@ -314,8 +311,6 @@ func (t *Manager) worker() {
 			switch c := i.(type) {
 			case cmdGetZone:
 				t.onCmdGetZone(c)
-			case cmdGet:
-				t.onCmdGet(c)
 			case cmdPrimary:
 				t.onCmdPrimary(c)
 			case cmdPrimaryState:
