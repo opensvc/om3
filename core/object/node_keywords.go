@@ -957,14 +957,14 @@ var (
 		Text:    keywords.NewText(fs, "text/kw/node/listener.crl"),
 	}
 	kwNodeListenerDNSSockUID = keywords.Keyword{
-		Deprecated: "v3.0.0-rc73",
+		Deprecated: "v3.0.0-rc76",
 		Option:     "dns_sock_uid",
 		Group:      nodeGroupDNS.ID,
 		Section:    "listener",
 		Text:       keywords.NewText(fs, "text/kw/node/listener.dns_sock_uid"),
 	}
 	kwNodeListenerDNSSockGID = keywords.Keyword{
-		Deprecated: "v3.0.0-rc73",
+		Deprecated: "v3.0.0-rc76",
 		Option:     "dns_sock_gid",
 		Group:      nodeGroupDNS.ID,
 		Section:    "listener",
