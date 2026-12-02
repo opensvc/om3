@@ -11,6 +11,7 @@ import (
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/drivers/resip"
 	"github.com/opensvc/om3/v3/util/converters"
+	"github.com/opensvc/om3/v3/util/dnsname"
 )
 
 var (
@@ -29,6 +30,7 @@ var (
 			Group:    resip.GroupDNS.ID,
 			Scopable: true,
 			Text:     keywords.NewText(fs, "text/kw/dns_name_suffix"),
+			Validate: dnsname.CheckSuffix,
 		},
 		{
 			Attr:      "Expose",
@@ -90,7 +92,7 @@ func (t *T) Manifest() *manifest.T {
 		manifest.ContextCNIConfig,
 		manifest.ContextObjectID,
 		manifest.ContextObjectPath,
-		manifest.ContextObjectFQDN,
+		manifest.ContextObjectDNSFQDN,
 		manifest.ContextDNS,
 	)
 	m.AddKeywords(kws...)

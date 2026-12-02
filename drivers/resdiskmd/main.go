@@ -244,7 +244,7 @@ func (t *T) ProvisionAsLeader(ctx context.Context) error {
 	if err := devIntf.Create(ctx, t.Level, devs, t.Spares, t.Layout, t.Chunk, t.Bitmap); err != nil {
 		return err
 	}
-	actionrollback.Register(ctx, func(ctx context.Context) error {
+	resource.RegisterProvisionUndo(ctx, t, func(ctx context.Context) error {
 		return devIntf.Remove(ctx)
 	})
 	t.Log().Infof("md uuid is %s", dev.UUID())

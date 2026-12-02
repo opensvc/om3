@@ -3716,6 +3716,11 @@ paths:
         For internal use only.
 
         Used by the CRM to send to a node a drbd configuration file fragment to install.
+
+        A configuration replacing one of the node is to name its members
+        still, as one a member joining sends, else it is refused, 409. A
+        resource up on the node is adjusted to it, the former configuration
+        put back when the adjust fails.
       tags:
         - node
       security:
@@ -3740,6 +3745,8 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        409:
+          $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
       x-internal: true
@@ -8200,9 +8207,10 @@ paths:
         denied, its key the keyword, or the section ended by a dot, and its
         comment the reason. A resource up that the draft would leak, a claim
         the namespace would overrun, a value another object's resources
-        hold, are error alerts too, of the kinds "resource up", "claim
-        overrun" and "held by another object". The holds are judged only of a
-        draft the keyword policy allows, as a write judges them.
+        hold, alt_names of system/sec/cert not naming the cluster nodes, are
+        error alerts too, of the kinds "resource up", "claim overrun", "held
+        by another object" and "certificate names". The holds are judged only
+        of a draft the keyword policy allows, as a write judges them.
 
         The caller is one allowed to write the configuration of the object:
         an administrator of its namespace, who may validate a create there.
@@ -9935,6 +9943,32 @@ components:
               items:
                 type: string
               description: list of nameservers
+            refreshed_at:
+              type: string
+              format: date-time
+              description: |
+                when the zones of the node first held every instance of the
+                node since the daemon started, zero until then
+            completed_at:
+              type: string
+              format: date-time
+              description: |
+                when the zones of the node were first complete since the
+                daemon started, every peer refreshed or given
+                node.rejoin_grace_period: the daemon serves them to the
+                nameserver of the node from then on, zero until then
+            primary:
+              type: string
+              description: |
+                the address the daemon serves the zones on, empty while it
+                does not serve them
+            primary_error:
+              type: string
+              description: |
+                why the daemon does not serve the zones, as its port held by
+                another program, or, serving them, that its port is not
+                privileged, so any user of the node may bind it while the
+                daemon is down
           required:
             - nameservers
 

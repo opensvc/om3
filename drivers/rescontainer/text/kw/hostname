@@ -1,1 +1,6 @@
 Set the container hostname. If not set, the container `name` is used.
+
+Labels of letters, digits, hyphens and underscores, separated by dots, of 63
+characters at most each: the cluster nameservers publish the hostname in the
+name of the address of the container, and a name of another form would let it
+carry another record.

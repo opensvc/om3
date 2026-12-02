@@ -8,14 +8,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/miekg/dns"
+
 	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/instance"
+	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
 	"github.com/opensvc/om3/v3/daemon/draincommand"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
@@ -61,9 +66,6 @@ type (
 		// read by the backend socket handlers, which run apart.
 		reverseZones atomic.Pointer[[]string]
 
-		// score stores the node.Stats.Score values, to use as weight in SRV records
-		score map[string]int
-
 		clusterConfig cluster.Config
 		ctx           context.Context
 		cancel        context.CancelFunc
@@ -88,14 +90,63 @@ type (
 		status daemonsubsystem.Dns
 
 		localhost string
+
+		// orphans are the instances whose records stay published while
+		// their node is away.
+		orphans map[stateKey]orphan
+
+		// nodesBack are the nodes holding orphans back answering their
+		// objects, and since when.
+		nodesBack map[string]time.Time
+
+		// serial is the counter the serials of the zones take their
+		// value from, serialReserved the value reserved on disk it
+		// stays below.
+		serial         uint32
+		serialReserved uint32
+
+		// zoneSerials are the serials of the zones served, dirtyZones
+		// the zones changed since their serial was given.
+		zoneSerials map[string]uint32
+		dirtyZones  map[string]struct{}
+
+		// primaryAddrC hands the address to serve the zones on to the
+		// primary listener.
+		primaryAddrC chan string
+
+		// primaryUID is listener.dns_uid, the user the primary answers
+		// beside root, read by the goroutines of the listener.
+		primaryUID atomic.Int64
+
+		// refusals says the users the primary refuses.
+		refusals refusalLog
+
+		// refusedClients are the udp clients the primary refused lately.
+		refusedClients refusedCache
+
+		// invalidNames are the records of instances refused for their
+		// names, said once.
+		invalidNames map[string]struct{}
+
+		// nameserverAsked says the nameserver of the node told its
+		// serials once, or had none to tell: the zones are not complete
+		// before.
+		nameserverAsked bool
+
+		// stateChanged says the records published changed since they
+		// were last saved.
+		stateChanged bool
+
+		// nodesSaved are the peers whose instances the records hold
+		// all of: the ones the file read at start held all of, and the
+		// ones that published their zones refreshed since.
+		nodesSaved map[string]struct{}
+
+		// zoneRRCache are the records of the zones as last built, by
+		// zone, with the serial they were built for.
+		zoneRRCache map[string]zoneRRsCache
 	}
 
-	cmdGet struct {
-		errC
-		Name string
-		Type string
-		resp chan Zone
-	}
 	cmdGetZone struct {
 		errC
 		resp chan Zone
@@ -106,6 +157,11 @@ type (
 	}
 
 	errC draincommand.ErrC
+
+	zoneRRsCache struct {
+		serial uint32
+		rrs    []dns.RR
+	}
 )
 
 var (
@@ -122,7 +178,12 @@ func NewManager(d time.Duration, subQS pubsub.QueueSizer) *Manager {
 		drainDuration: d,
 		state:         make(map[stateKey]map[recordKey]Record),
 		nameIndex:     make(map[string][]Record),
-		score:         make(map[string]int),
+		orphans:       make(map[stateKey]orphan),
+		nodesBack:     make(map[string]time.Time),
+		nodesSaved:    make(map[string]struct{}),
+		zoneSerials:   make(map[string]uint32),
+		dirtyZones:    make(map[string]struct{}),
+		primaryAddrC:  make(chan string, 1),
 		subQS:         subQS,
 
 		status: daemonsubsystem.Dns{
@@ -145,10 +206,21 @@ func (t *Manager) Start(parent context.Context) error {
 	t.startSubscriptions()
 	t.clusterConfig = *cluster.ConfigData.Get()
 	t.setClusterRecords()
+	t.status.ConfiguredAt = time.Now()
 
-	if err := t.startUDSListener(); err != nil {
-		return err
+	// The socket the daemon served the pdns nameserver of the DNS template
+	// v3 on, left by a former version.
+	if err := os.Remove(filepath.Join(rawconfig.DNSDir(), "pdns.sock")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.log.Warnf("remove the former pdns backend socket: %s", err)
 	}
+
+	t.loadSerial()
+	t.wg.Add(1)
+	go func() {
+		defer t.wg.Done()
+		t.runPrimary(t.ctx)
+	}()
+	t.pushPrimaryAddr()
 
 	t.wg.Add(1)
 	go func() {
@@ -186,7 +258,9 @@ func (t *Manager) startSubscriptions() {
 	sub.AddFilter(&msgbus.InstanceStatusUpdated{})
 	sub.AddFilter(&msgbus.InstanceStatusDeleted{})
 	sub.AddFilter(&msgbus.ClusterConfigUpdated{})
-	sub.AddFilter(&msgbus.NodeStatsUpdated{})
+	sub.AddFilter(&msgbus.NodeMonitorUpdated{})
+	sub.AddFilter(&msgbus.InstanceConfigDeleted{})
+	sub.AddFilter(&msgbus.ForgetPeer{})
 	sub.Start()
 	t.sub = sub
 }
@@ -195,16 +269,26 @@ func (t *Manager) startSubscriptions() {
 func (t *Manager) worker() {
 	defer t.log.Tracef("done")
 
+	t.loadRecords()
 	for _, v := range instance.StatusData.GetAll() {
 		t.onInstanceStatusUpdated(&msgbus.InstanceStatusUpdated{Node: v.Node, Path: v.Path, Value: *v.Value})
 	}
 
 	t.startedAt = time.Now()
 
+	orphanSweep := time.NewTicker(orphanSweepInterval)
+	defer orphanSweep.Stop()
+
 	for {
 		select {
 		case <-t.ctx.Done():
+			t.saveRecords()
 			return
+		case now := <-orphanSweep.C:
+			t.expireOrphans(now)
+			t.expireUnheardOrphans(now)
+			t.checkComplete(now)
+			t.saveRecords()
 		case i := <-t.sub.C:
 			switch c := i.(type) {
 			case *msgbus.AuditStart:
@@ -217,17 +301,26 @@ func (t *Manager) worker() {
 				t.onInstanceStatusDeleted(c)
 			case *msgbus.ClusterConfigUpdated:
 				t.onClusterConfigUpdated(c)
-			case *msgbus.NodeStatsUpdated:
-				t.onNodeStatsUpdated(c)
+			case *msgbus.NodeMonitorUpdated:
+				t.onNodeMonitorUpdated(c)
+			case *msgbus.InstanceConfigDeleted:
+				t.onInstanceConfigDeleted(c)
+			case *msgbus.ForgetPeer:
+				t.onForgetPeer(c)
 			}
 		case i := <-t.cmdC:
 			switch c := i.(type) {
 			case cmdGetZone:
 				t.onCmdGetZone(c)
-			case cmdGet:
-				t.onCmdGet(c)
+			case cmdPrimary:
+				t.onCmdPrimary(c)
+			case cmdPrimaryState:
+				t.onCmdPrimaryState(c)
+			case cmdNameserverSerials:
+				t.onCmdNameserverSerials(c)
 			}
 		}
+		t.flushDirtyZones()
 	}
 }
 

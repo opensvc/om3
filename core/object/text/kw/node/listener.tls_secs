@@ -9,5 +9,12 @@ A sec is named by its path, as `system/sec/public`, or by its name in the
 certificate of `system/sec/cert`.
 
 A certificate renewed is presented from the next connection, on every node.
-`om <sec> certificate renew` obtains the certificate of a listed sec through
-the listener, which serves the http-01 challenge on `listener.acme_port`.
+The daemon speaker renews the ones the secs generate, self-signed or signed
+by a ca of their own namespace, as it does `system/sec/cert`, when they
+expire within 30 days or their names are not their `alt_names`, as the
+listener certificate of a v2 cluster, which `om cluster config migrate`
+lists here. The ones a ca of another namespace signs are renewed by
+`om <sec> certificate renew`, which asks for an admin of the namespace of
+the ca, and so are the acme ones: it obtains the certificate of a listed
+sec through the listener, which serves the http-01 challenge on
+`listener.acme_port`.

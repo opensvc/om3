@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/opensvc/om3/v3/core/client"
@@ -165,18 +166,37 @@ func runTestDaemonStartup(t *testing.T, hasConfig bool) {
 
 	logf("check daemon status with url %s", cli.URL())
 	t.Run("check daemon status", func(t *testing.T) {
-		logf("get daemon status")
-		logf("give extra time for objects get pushed to daemon")
-		time.Sleep(150 * time.Millisecond)
-
-		var b []byte
-		b, err = cli.NewGetClusterStatus().Get()
-		require.NoError(t, err)
-		logf("get daemon status response: %s", b)
-		cData := clusterdump.Data{}
-		err = json.Unmarshal(b, &cData)
-		require.NoErrorf(t, err, "unmarshall daemon status response: %s", b)
-		logf("get daemon status response: %+v", cData)
+		// The daemon lists an object once its instance is discovered,
+		// some time after the start: the status is asked again until
+		// it lists them all, as a fixed delay was too short on a loaded
+		// runner.
+		objectNames := []string{
+			naming.SecCert.String(),
+			naming.SecCa.String(),
+			naming.Cluster.String(),
+		}
+		var cData clusterdump.Data
+		listsAll := func() bool {
+			b, err := cli.NewGetClusterStatus().Get()
+			if err != nil {
+				logf("get daemon status: %s", err)
+				return false
+			}
+			cData = clusterdump.Data{}
+			if err := json.Unmarshal(b, &cData); err != nil {
+				logf("unmarshall daemon status response: %s: %s", err, b)
+				return false
+			}
+			for _, objectName := range objectNames {
+				if _, ok := cData.Cluster.Object[objectName]; !ok {
+					return false
+				}
+			}
+			return true
+		}
+		if !assert.Eventually(t, listsAll, 10*time.Second, 100*time.Millisecond) {
+			logf("get daemon status response: %+v", cData)
+		}
 		if hasConfig {
 			require.Equal(t, "cluster1", cData.Cluster.Config.Name)
 		} else {
@@ -187,11 +207,7 @@ func runTestDaemonStartup(t *testing.T, hasConfig bool) {
 				cData.Cluster.Config.Name)
 			// TODO: check for automatically defined heartbeat hb#1.type=unicast
 		}
-		for _, objectName := range []string{
-			naming.SecCert.String(),
-			naming.SecCa.String(),
-			naming.Cluster.String(),
-		} {
+		for _, objectName := range objectNames {
 			logf("search object %s", objectName)
 			_, ok := cData.Cluster.Object[objectName]
 			require.Truef(t, ok, "unable to detect object %s", objectName)

@@ -53,7 +53,7 @@ type (
 		resource.T
 		resource.Restart
 		resource.SCSIPersistentReservation
-		ObjectDomain    string         `json:"object_domain"`
+		ObjectDNSDomain string         `json:"object_dns_domain"`
 		PG              pg.Config      `json:"pg"`
 		Path            naming.Path    `json:"path"`
 		ObjectID        uuid.UUID      `json:"object_id"`
@@ -105,6 +105,8 @@ type (
 		QuiesceTimeout  *time.Duration `json:"quiesce_timeout"`
 		Sysctl          []string       `json:"sysctl"`
 		Limit           ulimit.Config  `json:"limit"`
+		CapAdd          []string       `json:"cap_add"`
+		CapDrop         []string       `json:"cap_drop"`
 		LogOutputs      bool           `json:"log_outputs"`
 		UXGrant         []string       `json:"uxgrant"`
 

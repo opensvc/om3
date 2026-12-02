@@ -268,7 +268,7 @@ func (t *T) provision(ctx context.Context) error {
 			return err
 		}
 		defer f.Close()
-		actionrollback.Register(ctx, func(ctx context.Context) error {
+		resource.RegisterProvisionUndo(ctx, t, func(ctx context.Context) error {
 			t.Log().Infof("unlink file %s", t.File)
 			return os.Remove(t.File)
 		})

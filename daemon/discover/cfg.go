@@ -45,6 +45,12 @@ func (t *Manager) startSubscriptions() *pubsub.Subscription {
 
 	sub.AddFilter(&msgbus.HeartbeatMessageTypeUpdated{}, t.labelLocalhost)
 
+	// The events saying a peer may serve the configurations again, which
+	// the fetches parked from it are probed on: see cfg_park.go.
+	sub.AddFilter(&msgbus.DaemonListenerCertificateUpdated{})
+	sub.AddFilter(&msgbus.DaemonListenerUpdated{})
+	sub.AddFilter(&msgbus.NodeAlive{}, t.labelLocalhost)
+
 	sub.AddFilter(&msgbus.InstanceConfigDeleting{}, t.labelLocalhost)
 	sub.AddFilter(&msgbus.InstanceConfigFor{})
 	sub.AddFilter(&msgbus.InstanceConfigManagerDone{}, t.labelLocalhost)
@@ -107,6 +113,13 @@ func (t *Manager) cfg(started chan<- bool) {
 			case *msgbus.HeartbeatMessageTypeUpdated:
 				t.onHeartbeatMessageTypeUpdated(c)
 
+			case *msgbus.DaemonListenerCertificateUpdated:
+				t.probeNow(c.Node)
+			case *msgbus.DaemonListenerUpdated:
+				t.probeNow(c.Node)
+			case *msgbus.NodeAlive:
+				t.probeNow(c.Node)
+
 			case *msgbus.InstanceConfigDeleting:
 				t.onInstanceConfigDeleting(c)
 			case *msgbus.InstanceConfigFor:
@@ -136,6 +149,8 @@ func (t *Manager) cfg(started chan<- bool) {
 				t.onFetchRetry(c)
 			case *foreignRecheck:
 				t.onForeignRecheck(c)
+			case *peerProbe:
+				t.onPeerProbe(c)
 			case *initialScan:
 				t.onInitialScan(c)
 			default:
@@ -157,6 +172,16 @@ func (t *Manager) onClusterConfigUpdated(c *msgbus.ClusterConfigUpdated) {
 	t.clusterConfig = c.Value
 	t.nodeList.Add(c.NodesAdded...)
 	t.nodeList.Del(c.NodesRemoved...)
+	// The fetches parked: the ones from a node gone are forgotten, the
+	// ones waiting for a change are fetched again, their nodes evaluated
+	// with this configuration, and the peers are probed, the cluster
+	// authorities it names possibly changed.
+	for _, peer := range c.NodesRemoved {
+		t.dropParkedPeer(peer)
+	}
+	t.replayParkedObjects()
+	t.probeAllNow()
+	t.drainReplay()
 }
 
 func (t *Manager) onInstanceStatusUpdated(c *msgbus.InstanceStatusUpdated) {
@@ -445,6 +470,12 @@ func (t *Manager) mostRecentPeerConfig(p naming.Path) (peer string, cfg *instanc
 
 func (t *Manager) onInstanceConfigUpdated(c *msgbus.InstanceConfigUpdated) {
 	if c.Node == t.localhost {
+		if c.Path == naming.SecCa || c.Path == naming.SecCert {
+			// The certificates the node presents and verifies the
+			// peers with changed: the peers whose fetches are parked
+			// may be served now.
+			t.probeAllNow()
+		}
 		t.onLocalConfigUpdated(c.Path, c.Value)
 		return
 	}
@@ -818,6 +849,7 @@ func (t *Manager) onRemoteConfigFetched(c *msgbus.RemoteFileConfig) {
 		return nil
 	}
 
+	defer t.drainReplay()
 	defer t.endFetcher(c.Path.String(), c.Ctx)
 	select {
 	case <-c.Ctx.Done():
@@ -857,6 +889,7 @@ func (t *Manager) onRemoteConfigFetched(c *msgbus.RemoteFileConfig) {
 			// before is obsolete, and fetching it again once
 			// removed is the work of the recovery, after its icfg.
 			delete(t.foreignPending, c.Path)
+			t.onFetched(c.Path, c.Node)
 			// Said now rather than by the filesystem watcher, which
 			// debounces the events of a file for 200ms: the node that wrote
 			// the configuration waits for this one to report it installed.
@@ -959,9 +992,9 @@ func fetch(ctx context.Context, cli *client.T, a fetchArgs, cmdC chan<- any) {
 	// failed tells the manager the fetch ended with no configuration to
 	// install, and whether to fetch again. A fetch cancelled is not said:
 	// whoever cancelled it ended it.
-	failed := func(err error, retry bool) {
+	failed := func(err error, retry, peerFault bool) {
 		select {
-		case cmdC <- &fetchFailed{fetchArgs: a, ctx: ctx, err: err, retry: retry}:
+		case cmdC <- &fetchFailed{fetchArgs: a, ctx: ctx, err: err, retry: retry, peerFault: peerFault}:
 		case <-ctx.Done():
 		}
 	}
@@ -971,18 +1004,18 @@ func fetch(ctx context.Context, cli *client.T, a fetchArgs, cmdC chan<- any) {
 		time.Sleep(250 * time.Millisecond)
 		url := daemonsubsystem.PeerURL(peer)
 		if url == cli.URL() {
-			failed(err, true)
+			failed(err, true, isPeerFault(err))
 			return
 		} else {
 			log.Infof("detected updated %s url: recreate client to fetch %s", peer, id)
 			if cli, err = newDaemonClient(peer); err != nil {
 				log.Errorf("unable to recreate client: %s", err)
-				failed(err, true)
+				failed(err, true, true)
 				return
 			}
 			if tmpFilename, updated, err = remoteconfig.FetchObjectConfigFile(cli, p); err != nil {
 				log.Infof("unable to retrieve %s from outdated url %s: %s", id, cli.URL(), err)
-				failed(err, true)
+				failed(err, true, isPeerFault(err))
 				return
 			}
 		}
@@ -994,13 +1027,13 @@ func fetch(ctx context.Context, cli *client.T, a fetchArgs, cmdC chan<- any) {
 	configure, err := object.NewConfigurer(p, object.WithConfigFile(tmpFilename), object.WithVolatile(true))
 	if err != nil {
 		log.Errorf("can't configure %s: %s", p, err)
-		failed(err, true)
+		failed(err, true, false)
 		return
 	}
 	nodes, err := configure.Config().Referrer.Nodes()
 	if err != nil {
 		log.Errorf("can't eval nodes for %s: %s", p, err)
-		failed(err, true)
+		failed(err, true, false)
 		return
 	}
 	validScope := false
@@ -1013,7 +1046,7 @@ func fetch(ctx context.Context, cli *client.T, a fetchArgs, cmdC chan<- any) {
 	if !validScope {
 		// Not for this node anymore: nothing to fetch again.
 		log.Infof("invalid scope %s", nodes)
-		failed(fmt.Errorf("invalid scope %s", nodes), false)
+		failed(fmt.Errorf("invalid scope %s", nodes), false, false)
 		return
 	}
 	select {

@@ -96,7 +96,26 @@ func (ea *ExecutorArg) RemoveImageArgs() *args.T {
 }
 
 func (ea *ExecutorArg) PullArgs() *args.T {
-	return args.New("image", "pull", ea.BT.Image)
+	return args.New("image", "pull", pullReference(ea.BT.Image))
+}
+
+// pullReference is the image reference a pull asks the engine: the image
+// as written, its tag left out when it names a digest too. The digest says
+// the image alone, which docker pulls ignoring the tag, and podman before
+// 4 refuses a reference with both ("Docker references with both a tag and
+// digest are currently not supported"), the start of a pinned image
+// failing on RHEL 7. The engine verifies the digest of what it pulls, and
+// the store finds the image by the reference as written after.
+func pullReference(image string) string {
+	i := strings.IndexByte(image, '@')
+	if i < 0 {
+		return image
+	}
+	name := image[:i]
+	if j := strings.LastIndexByte(name, ':'); j > strings.LastIndexByte(name, '/') {
+		name = name[:j]
+	}
+	return name + image[i:]
 }
 
 // RemoveArgs removes the container with its anonymous volumes, those the
@@ -218,6 +237,11 @@ func (ea *ExecutorArg) RunArgsBase(ctx context.Context) (*args.T, error) {
 	a.Append(ea.runArgsCGroupParent()...)
 	a.Append(ea.runArgsSysctl()...)
 	a.Append(ea.runArgsUlimit(runArgs)...)
+	if caps, err := ea.runArgsCapabilities(runArgs); err != nil {
+		return nil, err
+	} else {
+		a.Append(caps...)
+	}
 
 	for _, v := range bt.Devices {
 		runArgs.DropOptionAndExactValue("--device", v)

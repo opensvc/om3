@@ -132,11 +132,11 @@ func TestResolvConfMount(t *testing.T) {
 	newArg := func(dns, dnsExtra []string) (*ExecutorArg, *[]string) {
 		var written []string
 		bt := &BT{
-			T:            resource.T{ResourceID: &resourceid.T{Name: "container#1"}},
-			Path:         naming.Path{Namespace: "bug", Name: "dns", Kind: naming.KindSvc},
-			ObjectDomain: "bug.svc.demov3",
-			DNS:          dns,
-			DNSExtra:     dnsExtra,
+			T:               resource.T{ResourceID: &resourceid.T{Name: "container#1"}},
+			Path:            naming.Path{Namespace: "bug", Name: "dns", Kind: naming.KindSvc},
+			ObjectDNSDomain: "bug.svc.demov3",
+			DNS:             dns,
+			DNSExtra:        dnsExtra,
 		}
 		ea := &ExecutorArg{
 			BT: bt,
@@ -221,5 +221,24 @@ func TestNetNSResource(t *testing.T) {
 	} {
 		bt.NetNS = netns
 		require.Equal(t, want, bt.netnsResource(), netns)
+	}
+}
+
+// A pull asks the image by its digest alone when it names a tag too, which
+// podman before 4 refuses, and as written otherwise: a registry port is not
+// a tag, and a name with no registry is left to the engine to resolve.
+func TestPullArgsLeaveTheTagOfAPinnedImage(t *testing.T) {
+	digest := "@sha256:cf09530b86335b060c68979de56d0cb680a14534374c93c58de7ff7839709c49"
+	for image, want := range map[string]string{
+		"forge.opensvc.com/opensvc/unbound:1.26.2-1" + digest: "forge.opensvc.com/opensvc/unbound" + digest,
+		"forge.opensvc.com/opensvc/unbound" + digest:          "forge.opensvc.com/opensvc/unbound" + digest,
+		"registry:5000/opensvc/unbound:1.26" + digest:         "registry:5000/opensvc/unbound" + digest,
+		"registry:5000/opensvc/unbound" + digest:              "registry:5000/opensvc/unbound" + digest,
+		"unbound:1.26" + digest:                               "unbound" + digest,
+		"registry:5000/opensvc/unbound:1.26":                  "registry:5000/opensvc/unbound:1.26",
+		"nginx":                                               "nginx",
+	} {
+		ea := &ExecutorArg{BT: &BT{Image: image}}
+		require.Equal(t, []string{"image", "pull", want}, ea.PullArgs().Get(), image)
 	}
 }

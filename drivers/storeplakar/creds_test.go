@@ -22,7 +22,6 @@ import (
 	"github.com/opensvc/om3/v3/core/backup"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/object"
-	"github.com/opensvc/om3/v3/util/capabilities"
 	"github.com/opensvc/om3/v3/util/executable"
 	"github.com/opensvc/om3/v3/util/plog"
 )
@@ -595,7 +594,7 @@ func TestWithTheRealPlakarOverHTTPS(t *testing.T) {
 	}
 	e := newCredsEnv(t)
 	getPath = func(string) string { return bin }
-	t.Cleanup(func() { getPath = capabilities.GetPath })
+	t.Cleanup(func() { getPath = defaultGetPath })
 	om := filepath.Join(t.TempDir(), "om")
 	require.NoError(t, os.WriteFile(om, []byte("#!/bin/sh\necho "+passphrase+"\n"), 0755))
 	t.Setenv(executable.ExecutableKey, om)

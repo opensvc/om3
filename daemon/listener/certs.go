@@ -235,14 +235,16 @@ func (t *T) installCaFiles(clusterName string) error {
 }
 
 func (t *T) installCertFiles(clusterName string) error {
+	// The listener certificate of a v2 cluster, system/sec/cert-<cluster>,
+	// is not system/sec/cert: its alt_names are the names its clients
+	// asked, as the one of the virtual address, where the peers of v3
+	// verify the names of the nodes. It is kept as it is, presented to
+	// the clients asking its names once om cluster config migrate lists it
+	// in listener.tls_secs, and system/sec/cert is made for the nodes.
 	if !certPath.Exists() {
-		if ok, err := t.migrateCertPathV2(clusterName); err != nil {
-			return err
-		} else if !ok {
-			t.log.Infof("install cert files bootstrap initial %s", certPath)
-			if err := t.bootStrapCertPath(); err != nil {
-				return fmt.Errorf("install cert files can't bootstrap %s: %w", certPath, err)
-			}
+		t.log.Infof("install cert files bootstrap initial %s", certPath)
+		if err := t.bootStrapCertPath(); err != nil {
+			return fmt.Errorf("install cert files can't bootstrap %s: %w", certPath, err)
 		}
 	}
 	certSec, err := object.NewSec(certPath, object.WithVolatile(true))
@@ -337,38 +339,4 @@ func getClusterName() (string, error) {
 		return "", err
 	}
 	return clusterCfg.Name(), nil
-}
-
-// migrateCertPathV2 migrates v2 cert to v3+ cert
-//
-//	return true, nil when v2 cert is migrated to v3
-//	return false, nil when no v2 cert exists
-//	return true, != nil when migration fails
-func (t *T) migrateCertPathV2(clusterName string) (hasV2cert bool, err error) {
-	certPathV2 := naming.Path{Name: "cert-" + clusterName, Namespace: naming.NsSys, Kind: naming.KindSec}
-	hasV2cert = certPathV2.Exists()
-	if !hasV2cert {
-		return
-	}
-	t.log.Infof("migrate cert %s to %s", certPathV2, certPath)
-	if err = os.Rename(certPathV2.ConfigFile(), certPath.ConfigFile()); err != nil {
-		t.log.Errorf("migrate cert %s to %s: %s", certPathV2, certPath, err)
-		return
-	}
-	certSec, err2 := object.NewSec(certPath, object.WithVolatile(false))
-	if err2 != nil {
-		err = err2
-		t.log.Errorf("create %s: %s", certPath, err)
-		return
-	}
-	t.log.Infof("update migrated cert ca keyword to %s", caPath)
-	op := keyop.New(key.New("DEFAULT", "ca"), keyop.Set, caPath.String(), 0)
-	if err = certSec.Config().Set(*op); err != nil {
-		return
-	}
-	if err := os.RemoveAll(certPathV2.VarDir()); err != nil {
-		// Ignore errors when deleting the directory; log a warning instead.
-		t.log.Warnf("migrate previous cert %s can't remove directory %s: %s", certPathV2, certPathV2.VarDir(), err)
-	}
-	return
 }

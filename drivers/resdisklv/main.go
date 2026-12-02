@@ -198,7 +198,7 @@ func (t *T) ProvisionAsLeader(ctx context.Context) error {
 	} else if err := lvi.Create(ctx, t.Size, t.CreateOptions); err != nil {
 		return err
 	}
-	actionrollback.Register(ctx, func(ctx context.Context) error {
+	resource.RegisterProvisionUndo(ctx, t, func(ctx context.Context) error {
 		if lvi, ok := lv.(LVDriverWiper); ok && !createsFromAnOrigin(t.CreateOptions) {
 			_ = lvi.Wipe(ctx)
 		}

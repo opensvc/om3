@@ -444,12 +444,29 @@ func (t *T) partition() string {
 
 // withPartition returns the virt-install command placing the guest in the
 // process group of the resource from its first start.
-func (t *T) withPartition(args []string) []string {
+//
+// A virt-install older than 3.0 has no --xml option to say it with: the
+// guest it starts runs in the partition libvirt gives it, out of the caps,
+// until its next start places it, as v2 did. The provision is refused when a
+// claim or a cap counts on the guest being capped, and goes on otherwise,
+// saying so.
+func (t *T) withPartition(args []string) ([]string, error) {
 	partition := t.partition()
 	if partition == "" || !isVirtInstall(args) {
-		return args
+		return args, nil
 	}
-	return append(slices.Clone(args), "--xml", "./resource/partition="+partition)
+	if !hasVirtInstXML() {
+		what, err := t.cappedBy()
+		if err != nil {
+			return nil, err
+		}
+		if what != "" {
+			return nil, fmt.Errorf("%s, and the virt-install of this node has no --xml option to start the guest in its process group: upgrade virt-install to 3.0 or later, then om node capabilities scan", what)
+		}
+		t.Log().Infof("the virt-install of this node has no --xml option: the guest joins its process group at its next start")
+		return args, nil
+	}
+	return append(slices.Clone(args), "--xml", "./resource/partition="+partition), nil
 }
 
 var _ resource.ProvisionStarter = (*T)(nil)
@@ -1146,7 +1163,10 @@ func (t *T) ProvisionAsLeader(ctx context.Context) (err error) {
 	if err := t.ApplyPG(ctx); err != nil {
 		return err
 	}
-	virtInst := t.withPartition(t.virtInstWithVsock(ctx, base))
+	virtInst, err := t.withPartition(t.virtInstWithVsock(ctx, base))
+	if err != nil {
+		return err
+	}
 	cmd := command.New(
 		command.WithContext(ctx),
 		command.WithName(virtInst[0]),
@@ -1514,8 +1534,7 @@ func (t *T) virtInstWithVsock(ctx context.Context, args []string) []string {
 		t.Log().Infof("this hypervisor has no %s: the guest has no vsock device", hostVsockDevice)
 		return args
 	}
-	b, err := exec.CommandContext(ctx, args[0], "--help").CombinedOutput()
-	if err != nil || !bytes.Contains(b, []byte("--vsock")) {
+	if !hasVirtInstOption(virtInstVsockCap) {
 		t.Log().Infof("%s has no --vsock option: the guest has no vsock device", args[0])
 		return args
 	}

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/opensvc/om3/v3/core/actionrollback"
 	"github.com/opensvc/om3/v3/core/provisioned"
 	"github.com/opensvc/om3/v3/core/trigger"
 	"github.com/opensvc/om3/v3/util/file"
@@ -483,6 +484,54 @@ func setProvisionedValue(v bool, r Driver) error {
 		return err
 	}
 	return os.Rename(tmp, p)
+}
+
+// RegisterProvisionUndo registers fn, the undo of what the provision of r
+// made, as actionrollback.Register does, and the forgetting of the record of
+// the provision once fn succeeded.
+//
+// The provision records r provisioned, and made by it, once its driver
+// returns: a later resource failing, the rollback unmakes it, as a logical
+// volume removed, and a record left saying provisioned would be false, the
+// state file being the truth. An instance read provisioned has its standby
+// resources started again, on what is not there anymore, and a provision
+// again finds it provisioned and makes nothing. The record is removed rather
+// than set false: the next status asks the driver.
+//
+// It is for an undo unmaking what the provision made, not for one stopping
+// what a start of the provision started: the resource stays provisioned then.
+//
+// A record that can not be forgotten is warned about, and does not stop the
+// rollback of the resources provisioned before: what the undo unmade is
+// gone, and theirs would be left made. The record left says provisioned, so
+// an unprovision undoes the resource again.
+func RegisterProvisionUndo(ctx context.Context, r Driver, fn func(context.Context) error) {
+	actionrollback.Register(ctx, func(ctx context.Context) error {
+		if err := fn(ctx); err != nil {
+			return err
+		}
+		if err := forgetProvisioned(r); err != nil {
+			r.Log().Warnf("forget the provisioned state, its provision undone: %s", err)
+		}
+		return nil
+	})
+}
+
+// forgetProvisioned removes the provisioned flag and the provision record of
+// the resource, the one failing leaving the other removed.
+func forgetProvisioned(r Driver) error {
+	var errs []error
+	if err := os.Remove(provisionedFile(r)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		errs = append(errs, err)
+	}
+	if err := setProvisionRecorded(false, r); err != nil {
+		errs = append(errs, err)
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	r.Log().Infof("forget the provisioned state, its provision undone")
+	return nil
 }
 
 // SetProvisioned creates a flag file in the resource var dir to remember that the provision is done.

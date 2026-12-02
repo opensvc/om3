@@ -12,10 +12,9 @@ import (
 
 // nodePaths contains lazy initialized object paths on the node filesystem.
 type nodePaths struct {
-	varDir    string
-	logDir    string
-	tmpDir    string
-	dnsUDSDir string
+	varDir string
+	logDir string
+	tmpDir string
 }
 
 func (t *Node) VarDir() string {
@@ -51,15 +50,4 @@ func (t *Node) TmpDir() string {
 		log.Error().Msgf("%s", err)
 	}
 	return t.paths.tmpDir
-}
-
-func (t *Node) DNSUDSDir() string {
-	if t.paths.dnsUDSDir != "" {
-		return t.paths.dnsUDSDir
-	}
-	t.paths.dnsUDSDir = rawconfig.DNSUDSDir()
-	if err := os.MkdirAll(t.paths.dnsUDSDir, os.ModePerm); err != nil {
-		log.Error().Msgf("%s", err)
-	}
-	return t.paths.dnsUDSDir
 }

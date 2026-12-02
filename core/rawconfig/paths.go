@@ -39,12 +39,10 @@ type (
 	}
 )
 
-func DNSUDSDir() string {
+// DNSDir is the directory of the files of the dns manager of the daemon:
+// the serials it reserves and the records it publishes.
+func DNSDir() string {
 	return filepath.Join(Paths.Var, "dns")
-}
-
-func DNSUDSFile() string {
-	return filepath.Join(Paths.Var, "dns", "pdns.sock")
 }
 
 func NodeVarDir() string {
@@ -79,7 +77,7 @@ func CreateMandatoryDirectories() error {
 		CollectorSentDir(),
 		CollectorResInfoSentDir(),
 		CollectorActionPendingDir(),
-		DNSUDSDir(),
+		DNSDir(),
 		Paths.Certs,
 		Paths.Etc,
 		Paths.EtcNs,

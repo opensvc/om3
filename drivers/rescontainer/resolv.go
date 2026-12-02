@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/opensvc/om3/v3/util/netif"
 )
 
 type (
@@ -93,16 +95,21 @@ func NetworkNameservers(netns string, addrs []NetNSAddresser) []string {
 }
 
 // Nameservers returns the nameservers of a container: the ones of the cluster,
-// then the extra ones its configuration adds.
+// the one the node runs first, then the extra ones its configuration adds.
 //
 // The order is not a preference, it is what makes both work. A resolver tries
 // the nameservers in order and moves to the next only when one does not
 // answer: a name it is told does not exist is an answer. So a nameserver that
 // does not serve the cluster zone, asked first, would answer NXDOMAIN for
 // every object of the cluster and the search would stop there.
+//
+// The nameserver of the node, an address of cluster.dns an interface of the
+// host holds, comes first: the record of an instance started on the node is
+// the one it answers first, which wait_dns waits for, and it is among the
+// ones a resolver reads, however many cluster.dns lists.
 func Nameservers(cluster, extra []string) []string {
 	l := make([]string, 0, len(cluster)+len(extra))
-	l = append(l, cluster...)
+	l = append(l, netif.LocalFirst(cluster)...)
 	l = append(l, extra...)
 	return l
 }

@@ -522,6 +522,14 @@ func (t *actor) configureResource(r resource.Driver, rid string) error {
 			if err := attr.SetValue(r, c.Attr, s); err != nil {
 				return err
 			}
+		case c.Ref == "object.dns_domain":
+			if err := attr.SetValue(r, c.Attr, t.DNSDomain()); err != nil {
+				return err
+			}
+		case c.Ref == "object.dns_fqdn":
+			if err := attr.SetValue(r, c.Attr, t.DNSFQDN()); err != nil {
+				return err
+			}
 		case c.Ref == "object.env":
 			if err := attr.SetValue(r, c.Attr, t.Env()); err != nil {
 				return err

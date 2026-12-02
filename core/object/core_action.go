@@ -739,8 +739,10 @@ func (t *actor) doAction(ctx context.Context, fn resourceset.DoFunc) error {
 					}
 				}
 
+				// The errors of the linkers are theirs: the set of r
+				// does not ignore them as the error of r, r optional.
 				doDependentResources := func() error {
-					return t.ResourceSets().Do(ctx, resourceSelector, barrier, "linked-"+action.Name, progressWrap(onDependantResource(fn)))
+					return resourceset.Linked(t.ResourceSets().Do(ctx, resourceSelector, barrier, "linked-"+action.Name, progressWrap(onDependantResource(fn))))
 				}
 
 				if isDesc {
@@ -755,12 +757,19 @@ func (t *actor) doAction(ctx context.Context, fn resourceset.DoFunc) error {
 				} else {
 					// On ascending actions, do action on linkers last.
 					// e.g. start container#1 ip#1 ip#2
-					if err := fn(ctx, r); err != nil {
+					//
+					// The linkers of an optional resource that failed
+					// are still acted on, as in v2: one that can not
+					// start without it fails on its own, and is not
+					// optional for being linked to it.
+					err := fn(ctx, r)
+					if err != nil && !r.IsOptional() {
 						return err
 					}
-					if err := doDependentResources(); err != nil {
-						return err
+					if depErr := doDependentResources(); depErr != nil {
+						return depErr
 					}
+					return err
 				}
 				return nil
 			}
@@ -861,7 +870,7 @@ func (t *actor) doAction(ctx context.Context, fn resourceset.DoFunc) error {
 				ctxWithTimeout, cancelCtxWithTimeout := t.withRollbackTimeout(ctx)
 				defer cancelCtxWithTimeout()
 				if errRollback := rb.Rollback(ctxWithTimeout); errRollback != nil {
-					t.Log().Errorf("rollback: %s", err)
+					t.Log().Errorf("rollback: %s", errRollback)
 				}
 			}
 		}

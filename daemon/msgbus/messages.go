@@ -115,7 +115,8 @@ var (
 
 		"DaemonHeartbeatUpdated": func() any { return &DaemonHeartbeatUpdated{} },
 
-		"DaemonListenerUpdated": func() any { return &DaemonListenerUpdated{} },
+		"DaemonListenerCertificateUpdated": func() any { return &DaemonListenerCertificateUpdated{} },
+		"DaemonListenerUpdated":            func() any { return &DaemonListenerUpdated{} },
 
 		"DaemonRunnerImonUpdated": func() any { return &DaemonRunnerImonUpdated{} },
 
@@ -465,6 +466,23 @@ type (
 		pubsub.Msg `yaml:",inline"`
 		Node       string                   `json:"node" yaml:"node"`
 		Value      daemonsubsystem.Listener `json:"listener" yaml:"listener"`
+	}
+
+	// DaemonListenerCertificateUpdated is published by the listener of a
+	// node when it installs the certificate of system/sec/cert, renewed
+	// or received, which it presents from the next connection, and for a
+	// peer by the daemon data when the peer forwards it. The nodes whose
+	// fetches from that node failed on its certificate try it again.
+	DaemonListenerCertificateUpdated struct {
+		pubsub.Msg `yaml:",inline"`
+		Node       string `json:"node" yaml:"node"`
+
+		// Names are the names the certificate is issued for.
+		Names []string `json:"names" yaml:"names"`
+
+		// InstalledAt is when the listener installed it, by the clock
+		// of its node.
+		InstalledAt time.Time `json:"installed_at" yaml:"installed_at"`
 	}
 
 	DaemonRunnerImonUpdated struct {
@@ -1556,6 +1574,14 @@ func (e *DaemonHeartbeatUpdated) Kind() string {
 
 func (e *DaemonHeartbeatUpdated) Key() string {
 	return fmt.Sprintf("DaemonHeartbeatUpdated,node=%s", e.Node)
+}
+
+func (e *DaemonListenerCertificateUpdated) Kind() string {
+	return "DaemonListenerCertificateUpdated"
+}
+
+func (e *DaemonListenerCertificateUpdated) Key() string {
+	return fmt.Sprintf("DaemonListenerCertificateUpdated,node=%s", e.Node)
 }
 
 func (e *DaemonListenerUpdated) Kind() string {

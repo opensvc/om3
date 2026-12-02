@@ -11,6 +11,7 @@ import (
 	"github.com/opensvc/om3/v3/drivers/restask"
 	"github.com/opensvc/om3/v3/drivers/shared/netwarden"
 	"github.com/opensvc/om3/v3/util/converters"
+	"github.com/opensvc/om3/v3/util/dnsname"
 )
 
 var (
@@ -50,6 +51,7 @@ var (
 			Group:    rescontainer.GroupIdentity.ID,
 			Scopable: true,
 			Text:     keywords.NewText(fs, "text/kw/hostname"),
+			Validate: dnsname.CheckHostname,
 		},
 		{
 			Attr:      "DNSExtra",
@@ -321,5 +323,5 @@ var (
 			Scopable:   true,
 			Text:       keywords.NewText(fs, "text/kw/configs_environment"),
 		},
-	}, slices.Concat(rescontainerocibase.LimitKeywords, netwarden.Keywords(rescontainerocibase.GroupIsolation.ID))...)
+	}, slices.Concat(rescontainerocibase.LimitKeywords, rescontainerocibase.CapabilityKeywords, netwarden.Keywords(rescontainerocibase.GroupIsolation.ID))...)
 )

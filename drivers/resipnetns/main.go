@@ -43,11 +43,11 @@ type (
 		resource.T
 		resource.Restart
 
-		Path       naming.Path
-		ObjectID   uuid.UUID
-		Topology   topology.T
-		ObjectFQDN string
-		DNS        []string
+		Path          naming.Path
+		ObjectID      uuid.UUID
+		Topology      topology.T
+		ObjectDNSFQDN string
+		DNS           []string
 
 		// config
 		DNSNameSuffix string         `json:"dns_name_suffix"`
@@ -262,7 +262,7 @@ func (t *T) Start(ctx context.Context) error {
 	} else if err := resip.StartPublish(ctx, t.Log(), t.publishKey(), t.Publish, t.ipaddr(), t.ipnet()); err != nil {
 		return err
 	}
-	if err := resip.WaitDNSRecord(ctx, t.WaitDNS, t.ObjectFQDN, t.DNS); err != nil {
+	if err := resip.WaitDNSRecord(ctx, t.WaitDNS, t.ObjectDNSFQDN, t.DNS, t.ipaddr(), t.GetObject()); err != nil {
 		return err
 	}
 	return nil

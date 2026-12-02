@@ -704,3 +704,17 @@ func TestUpdatesOfAnObjectDueAtOnceAreHeldTogether(t *testing.T) {
 		assert.Equal(t, s.job(t, sync1).entry.NextRunAt, s.job(t, e).entry.NextRunAt, "%s keeps the period of the others", e.Key)
 	}
 }
+
+// A change of the cluster configuration of the node runs the entries on
+// ClusterConfigUpdated, as a task installing again the files rendered from
+// the networks or the dns settings, and no entry on another event.
+func TestAClusterConfigChangeRunsTheEntriesOnIt(t *testing.T) {
+	s := newTestScheduler(t)
+	s.enabled = true
+	s.scheduleEntries(testPath, []schedule.Config{
+		{Action: "run", Key: "task#refresh.schedule", On: []string{"ClusterConfigUpdated"}, Pace: "@10s"},
+		{Action: "run", Key: "task#peers.schedule", On: []string{"NetworkPeersUpdated"}, Pace: "@10s"},
+	})
+	s.onClusterConfigUpdated(&msgbus.ClusterConfigUpdated{Node: s.localhost})
+	assert.Equal(t, 1, s.ranCount(), "the entry on ClusterConfigUpdated alone")
+}

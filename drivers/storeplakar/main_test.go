@@ -75,6 +75,10 @@ exit $s
 
 var fakeDir string
 
+// defaultGetPath is the lookup of the fake plakar the tests run, which a
+// test replacing getPath sets back.
+var defaultGetPath = lookPath
+
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "plakar.")
 	if err != nil {
@@ -84,8 +88,9 @@ func TestMain(m *testing.M) {
 	if err := os.WriteFile(filepath.Join(dir, "plakar"), []byte(fakePlakar), 0755); err != nil {
 		panic(err)
 	}
+	defaultGetPath = func(base string) string { return filepath.Join(dir, base) }
+	getPath = defaultGetPath
 	caps, _ := json.Marshal([]string{
-		capabilities.MakePath("plakar", filepath.Join(dir, "plakar")),
 		drvID.Cap(),
 	})
 	if err := os.WriteFile(filepath.Join(dir, "capabilities.json"), caps, 0644); err != nil {
@@ -962,7 +967,7 @@ func TestWithTheRealPlakarNotRunningACommand(t *testing.T) {
 	disableSecurityCheck = runDisableSecurityCheck
 	warmUp = runWarmUp
 	getPath = func(string) string { return bin }
-	t.Cleanup(func() { getPath = capabilities.GetPath })
+	t.Cleanup(func() { getPath = defaultGetPath })
 	om := filepath.Join(t.TempDir(), "om")
 	require.NoError(t, os.WriteFile(om, []byte("#!/bin/sh\necho "+passphrase+"\n"), 0755))
 	t.Setenv(executable.ExecutableKey, om)
@@ -1153,7 +1158,7 @@ func TestMissingBinaryIsRefused(t *testing.T) {
 	e := newTestEnv(t)
 	e.createStore(t)
 	getPath = func(string) string { return "" }
-	t.Cleanup(func() { getPath = capabilities.GetPath })
+	t.Cleanup(func() { getPath = defaultGetPath })
 	err := e.store.Check(context.Background(), backup.RunFilter{})
 	assert.ErrorIs(t, err, errPlakarNotInstalled)
 }
@@ -1164,7 +1169,7 @@ func TestCapabilitiesNeedPlakarInThePath(t *testing.T) {
 	t.Setenv("PATH", fakeDir)
 	caps, err := capabilitiesScanner(context.Background())
 	require.NoError(t, err)
-	assert.Equal(t, []string{"drivers.store.plakar", "node.x.path.plakar=" + filepath.Join(fakeDir, "plakar")}, caps)
+	assert.Equal(t, []string{"drivers.store.plakar"}, caps)
 
 	t.Setenv("PATH", t.TempDir())
 	caps, err = capabilitiesScanner(context.Background())

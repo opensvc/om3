@@ -19,7 +19,6 @@ import (
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/placement"
 	"github.com/opensvc/om3/v3/core/priority"
-	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/core/resource"
 	"github.com/opensvc/om3/v3/core/topology"
 	"github.com/opensvc/om3/v3/core/xconfig"
@@ -112,6 +111,33 @@ func (t *core) FQDN() string {
 
 func (t *core) Domain() string {
 	return t.fqdn().Domain()
+}
+
+// DNSFQDN returns the name the cluster nameservers publish the object under,
+// <name>.<namespace>.<kind>.<zone>, the zone being cluster.dns_zone, else the
+// cluster name, as FQDN says it.
+func (t *core) DNSFQDN() string {
+	if fqdn := t.dnsFQDN(); fqdn != nil {
+		return fqdn.String()
+	}
+	return ""
+}
+
+// DNSDomain returns the domain of the name the cluster nameservers publish
+// the object under, <namespace>.<kind>.<zone>.
+func (t *core) DNSDomain() string {
+	if fqdn := t.dnsFQDN(); fqdn != nil {
+		return fqdn.Domain()
+	}
+	return ""
+}
+
+func (t *core) dnsFQDN() *naming.FQDN {
+	cluster, err := t.Cluster()
+	if err != nil {
+		return nil
+	}
+	return naming.NewFQDN(t.path, cluster.DNSZone())
 }
 
 func (t *core) fqdn() *naming.FQDN {
@@ -524,6 +550,36 @@ func (t *core) Dereference(ref string) (string, error) {
 		} else {
 			return cluster.Name(), nil
 		}
+	case "dnszone":
+		if cluster, err := t.Cluster(); err != nil {
+			return "", err
+		} else {
+			return cluster.DNSZone(), nil
+		}
+	case "dnsuid":
+		if cluster, err := t.Cluster(); err != nil {
+			return "", err
+		} else {
+			return strconv.Itoa(cluster.DNSUID()), nil
+		}
+	case "dnsaddr":
+		if cluster, err := t.Cluster(); err != nil {
+			return "", err
+		} else {
+			return cluster.DNSAddr(), nil
+		}
+	case "dnsport":
+		if cluster, err := t.Cluster(); err != nil {
+			return "", err
+		} else {
+			return strconv.Itoa(cluster.DNSPort()), nil
+		}
+	case "dnsnotifyport":
+		if cluster, err := t.Cluster(); err != nil {
+			return "", err
+		} else {
+			return strconv.Itoa(cluster.DNSNotifyPort()), nil
+		}
 	case "clusternodes":
 		if cluster, err := t.Cluster(); err != nil {
 			return "", err
@@ -567,10 +623,6 @@ func (t *core) Dereference(ref string) (string, error) {
 			return hostname.Hostname(), nil
 		}
 		return strings.Join(l, " "), nil
-	case "dnsuxsock":
-		return rawconfig.DNSUDSFile(), nil
-	case "dnsuxsockd":
-		return rawconfig.DNSUDSDir(), nil
 	}
 	switch {
 	case strings.HasPrefix(ref, "safe://"):

@@ -35,10 +35,10 @@ type (
 		resource.T
 		resource.Restart
 
-		Path       naming.Path
-		Topology   topology.T
-		ObjectFQDN string
-		DNS        []string
+		Path          naming.Path
+		Topology      topology.T
+		ObjectDNSFQDN string
+		DNS           []string
 
 		// config
 		Name         string         `json:"name"`
@@ -262,7 +262,7 @@ func (t *T) Start(ctx context.Context) error {
 	if err := t.arpAnnounce(dev); err != nil {
 		return err
 	}
-	if err := resip.WaitDNSRecord(ctx, t.WaitDNS, t.ObjectFQDN, t.DNS); err != nil {
+	if err := resip.WaitDNSRecord(ctx, t.WaitDNS, t.ObjectDNSFQDN, t.DNS, t.ipaddr(), t.GetObject()); err != nil {
 		return err
 	}
 	return nil

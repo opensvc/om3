@@ -142,21 +142,10 @@ func (t *T) specError() error {
 	return t.specNetworkError()
 }
 
-// virtInstHelp returns what the virt-install of the node says of its options:
-// which it has says the version better than its number, the distributions
-// patching it.
-func virtInstHelp(ctx context.Context, name string) ([]byte, error) {
-	b, err := exec.CommandContext(ctx, name, "--help").CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("%s --help: %w", name, err)
-	}
-	return b, nil
-}
-
 // osOption returns the option naming the os of the guest, and its value.
 // --osinfo is the name of --os-variant since virt-install 4.
-func osOption(help []byte, osinfo string) (string, string) {
-	if bytes.Contains(help, []byte("--osinfo")) {
+func osOption(hasOSInfo bool, osinfo string) (string, string) {
+	if hasOSInfo {
 		if osinfo == "" {
 			return "--osinfo", "detect=on,require=off"
 		}
@@ -173,10 +162,6 @@ func osOption(help []byte, osinfo string) (string, string) {
 func (t *T) specCommand(ctx context.Context) ([]string, func(), error) {
 	cleanup := func() {}
 	if err := t.specError(); err != nil {
-		return nil, cleanup, err
-	}
-	help, err := virtInstHelp(ctx, virtInstall)
-	if err != nil {
 		return nil, cleanup, err
 	}
 	disks, err := vpath.DevpathsOf(ctx, t.RID(), t.Disk, t.Path.Namespace, vpath.ResolverOf(t.GetObject()))
@@ -203,10 +188,10 @@ func (t *T) specCommand(ctx context.Context) ([]string, func(), error) {
 		bridges:   t.Bridge,
 		extra:     t.VirtInstArgs,
 	}
-	spec.osFlag, spec.osValue = osOption(help, t.OSInfo)
+	spec.osFlag, spec.osValue = osOption(hasVirtInstOption(virtInstOSInfoCap), t.OSInfo)
 	if t.CloudInit != "" || (t.Image != "" && len(t.Network) > 0) {
-		if !bytes.Contains(help, []byte("--cloud-init")) {
-			return nil, cleanup, fmt.Errorf("the %s of this node has no --cloud-init option", virtInstall)
+		if !hasVirtInstOption(virtInstCloudInitCap) {
+			return nil, cleanup, fmt.Errorf("the %s of this node has no --cloud-init option: upgrade virt-install to 3.0 or later, then om node capabilities scan", virtInstall)
 		}
 		p, err := t.userDataFile()
 		if err != nil {
@@ -224,6 +209,12 @@ func (t *T) specCommand(ctx context.Context) ([]string, func(), error) {
 		if err := cdromNetworkError(nics); err != nil {
 			return nil, cleanup, err
 		}
+	}
+	if len(t.Network) > 0 && !hasVirtInstXML() {
+		// The tap of a nic is om's, filtered before the guest runs, which
+		// virt-install is told to use with --xml: a tap libvirt would make
+		// instead is out of the filter.
+		return nil, cleanup, fmt.Errorf("network: the %s of this node has no --xml option, to give the guest the taps om filters: upgrade virt-install to 3.0 or later, then om node capabilities scan", virtInstall)
 	}
 	spec.nics, err = t.networkUp(ctx)
 	if err != nil {

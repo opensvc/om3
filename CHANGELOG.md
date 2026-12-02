@@ -182,7 +182,7 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
 * **Task management**: New commands for task operations including `om <svc> task list` and `om <svc> task run <id>`.
 
-* **Event-triggered tasks**: A task's new `on` keyword runs it on events of its node, `NetworkPeersUpdated` when the peers of a network changed, `FileInstalled` when an install of a resource of its object wrote files, whatever ran it, paced by `pace` (`@30s backoff @1m`), with the `run_requires` and the frozen policy of its scheduled runs. A task's new `install = <rid>...` installs the files of volumes and filesystems again before its own work, a host task's command then being optional, so files rendered from the networks follow them.
+* **Event-triggered tasks**: A task's new `on` keyword runs it on events of its node, `ClusterConfigUpdated` when its cluster configuration changed, as its networks or its dns settings, `NetworkPeersUpdated` when the peers of a network changed, `FileInstalled` when an install of a resource of its object wrote files, whatever ran it, paced by `pace` (`@30s backoff @1m`), with the `run_requires` and the frozen policy of its scheduled runs. A task's new `install = <rid>...` installs the files of volumes and filesystems again before its own work, a host task's command then being optional, so files rendered from the networks follow them.
 
 * **Resource group commands**: New per-driver-group command sets for more targeted resource management.
 
@@ -249,6 +249,16 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     of its own in the guest, so restarting the agent from it does not end it.
 
 ### Configuration & Operations
+
+* **An optional resource failing does not fail the action again**: in a subset not parallel, the default, an optional resource failing failed the action, the resources after it not run, since v3.0.0-beta15, where a parallel subset ignored the error. Its error is now ignored in both, as in v2, with a warning, and the next resources run, for every action: a `run` of an optional task failing exits 0. A resource linked to an optional one, as an ip in the netns of an optional container, is not optional for that: its failure fails the action, and it is acted on even when the optional resource it is linked to failed, failing on its own when it can not do without it. The end of an action, its timeout or its cancel, met on an optional resource, fails it too.
+
+* **A kvm guest provisions on a virt-install older than 3.0**: the provision passed `--xml`, which virt-install 3.0 added, to start the guest in the process group of its resource, so every provision of a guest with a process group failed on rhel 7, virt-install 1.5.0, and ubuntu 20.04, 2.2.1. Whether the virt-install of a node has the option is now its `drivers.resource.container.kvm.virtinst_xml` capability. Without it, the guest starts out of its process group, joining it at its next start, as in v2, and the provision is refused when a claim of the namespace, a cap of the object or a `pg_*` keyword of the namespace counts on the guest being capped from its first boot. A guest on an om `network` needs the option, which gives it the taps om filters: its provision is refused without it, rather than failing in virt-install. Run `om node capabilities scan` once virt-install is upgraded.
+
+* **A provision rolled back forgets what it recorded**: a provision failing on a node other than the leader rolls back what its resources made, a logical volume, a loop file, a drbd resource, an md array or a rados image removed, but the record saying the resource provisioned and made by it stayed. The instance then read provisioned, its standby resources were started again on what was not there anymore, `lvchange -ay` failing at each restart, a provision again said "already provisioned" and made nothing, and an unprovision would have removed a volume of the same name made since by something else. The rollback of those steps now removes the provisioned flag and the provision record, the next status asking the driver. The daemon also no longer restarts a resource whose own provisioned state is false, as v2, the instance read provisioned. The undos that only stop what a start of the provision started leave the record: the resource stays provisioned.
+
+* **A node added to a volume of a drbd pool joins its resource**: root adds the node to the `nodes` of the volume, `om <vol> set --kw nodes=...`, then provisions the service, or the volume, and the new node joins the drbd resource as v2 did: it takes the least node-id the members do not hold, the minor and the port it allocates, and is added to their configuration, which every member receives and adjusts its resource up to, a primary staying primary. Its metadata, made new with the max-peers of the members, which their configuration now says, resyncs from them. A join is refused when the members have no free peer slot, and for a resource made from a template of the cluster. The members keep their node-ids, the configuration not being made again. A cluster lock, `drbd/<resource>`, serializes the reading of the members and the writing of the configuration, so two nodes joining at once take two ids. A node provisioning as leader a resource a peer has provisioned joins it, rather than making it again over the data of the members, and a node refuses a configuration that drops a member of its resource. Before, a node added to the service alone failed its provision with "volume does not exist", one added to the volume as well was taken as provisioned with nothing done, the volume resource of a service reading provisioned from the claim alone, and the provision of the volume failed on a configuration not naming the node. The volume resource is provisioned on a node when its volume instance is there too, as in v2, and a node the volume has no configuration on says to add it to the nodes of the volume. A metadata check failing says what drbdadm said.
+
+* **The configurations announced by a peer are fetched until they are**: a fetch failing on its peer, a node unreachable, refusing the token of the node or presenting a certificate it refuses, is parked once its retries over 31 seconds are spent, rather than given up, which left the object missing or stale on the node until its configuration changed again. A single fetch probes the peer every minute, and at once when an event says it may serve again: a heartbeat hearing it again, its listener changing, its certificate installed, which the new `DaemonListenerCertificateUpdated` event says to the peers, the cluster authorities or `system/sec/cert` of the node changing. A fetch succeeding from the peer fetches the parked ones again, `node.max_parallel` at a time, from the peer announcing the most recent configuration of each. A fetch failing on the object, a configuration the node can not read or whose nodes it can not evaluate, waits for the next change of the object or of the cluster configuration. A retry is made from another peer announcing the same version when one does. As v2 compared the configurations of every peer at each pass, a node no longer stays behind its peers.
 
 * **Unified configuration update**: The new `update` command with `--set`, `--unset`, and `--delete` flags allows atomic commits for different types of configuration changes.
 
@@ -623,6 +633,26 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     former ca stays trusted, through the cluster `ca` keyword, until the
     certificates it signed are renewed.
 
+    `system/sec/cert` names the cluster nodes, which the peers verify: a
+    write setting its `alt_names` to a value naming neither `{clusternodes}`
+    nor every node is refused, and the other names of the cluster, as the
+    one of its virtual address, are the ones of a sec of
+    `listener.tls_secs`, presented to the clients asking them. The speaker
+    renews the certificates those secs generate, self-signed or signed by a
+    ca of their own namespace, as it does `system/sec/cert`; the ones a ca
+    of another namespace signs, and the acme ones, stay renewed by
+    `om <sec> certificate renew`, which asks for an admin of the namespace
+    of the ca.
+
+    The listener certificate of a v2 cluster, `system/sec/cert-<cluster>`,
+    is kept as it is: its `alt_names` are the names its clients asked, not
+    the nodes. A node of v3 makes `system/sec/cert` for the nodes, and
+    `om cluster config migrate` lists the v2 sec in `listener.tls_secs`, its
+    `ca` set to `system/sec/ca`, so its names get their certificate again,
+    the speaker issuing it for them. Earlier v3 releases renamed it
+    `system/sec/cert`, whose renewed certificate then named the virtual
+    address alone, and the nodes refused each other.
+
 * **User socket**:
 
     The local accounts of the members of the `listener.ux_owner_group`
@@ -650,6 +680,16 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     is expired.
 
 ### Network & Storage
+
+* **The daemon is the primary of the cluster zones for the nameserver of its node**: it answers the SOA queries and the zone transfers, AXFR, an IXFR answered with the whole zone, of the cluster zone and of the reverse zones of the cluster networks on `listener.dns_addr` and `listener.dns_port`, `127.0.0.1` and `953` by default, leaving the port 53 to the nameserver of the node, to root and to the user of the new `listener.dns_uid` alone, `64953` by default, which the daemon asks the kernel by sock_diag, the socket tables read where it can not, and the new `{dnsuid}` reference gives the templates, as `{dnsaddr}`, `{dnsport}` and `{dnsnotifyport}` give `listener.dns_addr`, `listener.dns_port` and `listener.dns_notify_port`, refuses any other query, and answers nothing to any other user and any client not on the node, a tcp connection closed as it is accepted, a udp query dropped, a udp client refused remembered a second, so a user flooding the port costs the daemon little; it handles 32 queries and holds 32 connections at once, drops the queries past them, and a transfer aborted by its client ends at once, and notifies the nameserver, on the addresses of `cluster.dns` the node holds and `listener.dns_notify_port`, at each change of a zone: the Unbound of the DNS template v4 keeps answering from its copy while the daemon is down. The serial of a zone never goes back, its values reserved on disk by blocks and never behind the time in seconds, compared as RFC 1982 says, and the daemon asks the nameserver of its node the serial of each zone each time it binds its port, giving every zone a serial past the one it holds: a nameserver keeps a copy of a serial higher than the primary answers as up to date, so a file of the serials lost, or a zone another program served on the port while the daemon was down, left it stale. The zones are served once complete, every query refused until then: once the objects of the configuration files of the node are all discovered, every instance of the node posted its status since the daemon started, and every peer published as much, or was given `node.rejoin_grace_period`, which the new `refreshed_at` and `completed_at` of the dns subsystem status say. A port the daemon can not bind fails nothing: the daemon goes on, the error in the `primary_error` of the status, and binds it again every 10s. A port any user of the node may bind, `net.ipv4.ip_unprivileged_port_start` at or below it, is said in `primary_error` too, as the daemon serves the zones: whoever binds the port while the daemon is down serves the nameserver of the node, which the root grant alone allows otherwise.
+
+* **`wait_dns` waits for the address on the nameserver of the node, and containers ask it first**: an ip resource with `wait_dns` posts the instance status, for the daemons to publish its record, then queries each nameserver for the address itself, A or AAAA, the name absolute: it used to end the wait on any lookup error, an NXDOMAIN included, and could not see a record the start had not posted yet. A nameserver answering without the address is waited for, one not answering left aside, as a resolver does. The nameservers the node runs, the addresses of `cluster.dns` an interface of the host holds, come first in the `resolv.conf` of the containers, within the ones a resolver reads however many `cluster.dns` lists: once they answer the address, the peers get 5s to answer it too, and a peer still without it, as one whose daemon is down, is warned about rather than failing the start. With no nameserver on the node, every nameserver answering is to answer the address, as before.
+
+* **The names of an instance outlive a restart of the daemon of its node**: the cluster nameservers keep publishing the records of an instance whose status leaves the cluster data while its node is away, its daemon stopping in maintenance, restarting or upgrading, as the apps and containers of the instance go on running: they used to drop them a second after `om daemon stop`. The records end when the node reports the instance again, when the cluster forgets the node, once all its heartbeats are stale, and past `node.maintenance_grace_period` more for a node in maintenance, the cluster then holding its instances lost, when another node serves the failover object, when another object takes one of their addresses, when the node, back, no longer holds the object, deletes it, or has not reported it within `node.rejoin_grace_period`, or when it leaves the cluster. They outlive a restart of the daemon of a peer too: each daemon saves the records it publishes in `<var>/dns/records.json`, and a daemon starting publishes those of the instances of its peers until their nodes report them, or, for a node not heard from since it started, past the longest timeout of its receiving heartbeats and `node.maintenance_grace_period`, as a running daemon forgets a peer down. Its zones are complete past `node.rejoin_grace_period` only when the file held the instances of the peers it has not heard from, else past that delay too, so a daemon restarting while a peer is down does not drop the names of the running containers of the peer. A file older than `cluster.dns_expire` is not read.
+
+* **The cluster zone can be a domain of the site**: `cluster.dns_zone`, as `prod1.dc1.example.com`, is the apex under which the cluster nameservers publish the objects, the names on the nodes, the nameservers and the SOA, the containers search, and the ip resources wait for with `wait_dns`; the cluster name when unset, as before. A zone under a domain the site owns lets its nameservers delegate or forward it to the cluster nameservers. The `{dnszone}` reference gives it to a template, while `{fqdn}` and `{domain}` keep the cluster name: they name paths and devices, as loop images and crypt devices, which a change of zone must not rename. An fqdn of a multi-label zone parses, and a malformed one is refused instead of being read wrong.
+
+* **The SOA of the cluster zones fits secondaries and holds a negative answer 5s**: it names the first nameserver, `ns1.<clustername>.`, and the mailbox `cluster.dns_contact` says, the hostmaster of the zone by default, instead of `dns.<clustername>.` and the malformed `contact\@opensvc.com.`. It asks a refresh of 60s and a retry of 5s, expires after `cluster.dns_expire`, 1h by default, instead of 5 days, and its negative TTL is 5s, instead of the 60s its own TTL allowed: a name looked up before its record existed, as an object started after a client asked, resolves 5s later. The SRV records of the `expose` keyword weigh 10 for every instance, instead of the score of its node as last sampled, so that the records of an instance are the same on every node.
 
 * **Modern firewall management**: Configuration now uses nftables exclusively, with better support for large subnets including IPv6 via the new `mask_per_node` keyword.
 
@@ -749,6 +789,23 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 ## Breaking Changes
 
 ### Cluster and Node Configuration
+
+* **The pdns backend socket is removed, and the DNS template v3 with it**:
+    The daemon no longer serves the cluster zones on the unix socket
+    `<var>/dns/pdns.sock`, the remote backend of the pdns authoritative
+    server of the DNS template v3: the nameserver of each node, the Unbound
+    of the DNS template v4, transfers the zones from the daemon, on
+    `listener.dns_addr` and `listener.dns_port`. Deploy the v4 generation of
+    the dns template before upgrading: a v3 nameserver no longer reads any
+    name.
+
+    The `{dnsuxsock}`, `{dnsuxsockd}` and `{dns_janitor_major}` references,
+    which the v3 template used, are removed: a configuration naming them
+    keeps them as written, unresolved, as a v3 dns service still deployed,
+    whose image reference no longer names an image. Purge such a service. `listener.dns_sock_uid` and
+    `listener.dns_sock_gid` are deprecated and ignored, and leave the
+    cluster configuration of the api. A socket left by a former version is
+    removed as the daemon starts.
 
 * **hp3par `method = proxy` removed:**
     The proxy method of v2, a node of the zone of the array serving the
@@ -879,6 +936,18 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     * `dequeue_actions.schedule`
 
 ### Object Configuration
+
+* **A container hostname and an ip `dns_name_suffix` are plain labels:**
+    The `hostname` of the containers and of the oci tasks, and the
+    `dns_name_suffix` of the `ip.netns` and `ip.cni` resources, take
+    letters, digits, hyphens and underscores, in labels separated by dots,
+    of 63 characters at most each: a value of another form is refused by
+    the validation of the configuration. The cluster nameservers publish
+    them in the names of the addresses, which a space or a semicolon let
+    carry another record, published under any name of the cluster zone. A
+    name of the address not made of plain labels, as one from a container
+    name or a configuration written before, publishes no record, the
+    daemon saying so once in its log.
 
 * **Keywords renamed** (with backward compatibility)
 
@@ -1719,6 +1788,28 @@ which share the same executor.
     `run_args`, and so its `--ulimit`, requires, whatever the value.
     `limit_core` and `limit_memlock` are the exception, and require the
     root grant.
+
+* **New keywords, `cap_add` and `cap_drop`:**
+    The Linux capabilities added to and taken from those the engine gives a
+    docker, podman or oci container or task, passed as `--cap-add` and
+    `--cap-drop`: names in any case, with or without the `CAP_` prefix, or
+    `ALL`, a name of no capability refused by the validation.
+    `cap_drop = ALL` with `cap_add` gives the same capabilities under docker
+    and podman, whose default sets differ, 14 and 11.
+
+    They add to the same options of `run_args`, which keep working: a drop
+    written there is not lifted by a keyword. A capability both added and
+    dropped, which docker resolves by the add and podman refuses, and either
+    keyword on a `privileged` container, which the engines give every
+    capability, are refused as the container starts.
+
+* **New rbac, the capabilities of a container or a task:**
+    `cap_add` requires the root grant, whatever its value, as `run_args`
+    and its `--cap-add` do. The administrator of a namespace sets `cap_drop`
+    and adds to it; taking a capability out of it, by a set, an unset, a
+    node scope, a reference or `DEFAULT`, requires the root grant: a drop
+    root wrote, as on a container in the network of the node, is a
+    confinement the namespace may not lift.
 
 * **Changed behaviour, the anonymous volumes of a removed container:**
     A container removed by om, at the stop of a `rm = true` container, at

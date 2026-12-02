@@ -659,6 +659,14 @@ func (t *Manager) orchestrateResourcePlan(rid string, rcfg *instance.ResourceCon
 		or.log.Tracef("planFor rid %s skipped: %s", rid, reason)
 		dropScheduled(rid, reason)
 		resetRemaining(rid, reason)
+	case rStatus.IsProvisioned.State == provisioned.False:
+		// As v2 did: the instance read provisioned, a resource of it
+		// may not be, as one a provision rolled back, which a start
+		// would not find. Its provision makes it.
+		reason := "is not provisioned"
+		or.log.Tracef("planFor rid %s skipped: %s", rid, reason)
+		dropScheduled(rid, reason)
+		resetRemaining(rid, reason)
 	case rStatus.Status.Is(status.NotApplicable, status.Undef, status.Up, status.StandbyUp):
 		reason := fmt.Sprintf("status is %s", rStatus.Status)
 		or.log.Tracef("planFor rid %s skipped: %s", rid, reason)

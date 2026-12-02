@@ -254,6 +254,7 @@ func (c *C) run() {
 		isRx := strings.HasSuffix(hbID, ".rx")
 		if isRx {
 			remote.rxCount--
+			delRxTimeout(hbID, peerNode)
 		} else {
 			remote.txCount--
 		}
@@ -474,6 +475,7 @@ func (c *C) run() {
 				remote.watcher[hbID] = watcherSeq
 				if strings.HasSuffix(hbID, ".rx") {
 					remote.rxCount++
+					setRxTimeout(hbID, peerNode, o.Timeout)
 				} else {
 					remote.txCount++
 				}

@@ -33,6 +33,9 @@ func newRetryTestManager(t *testing.T) *Manager {
 		fetcherCtx:        make(map[string]context.Context),
 		fetcherNodeCancel: make(map[string]map[string]context.CancelFunc),
 		fetcherUpdated:    make(map[string]time.Time),
+		parkedPeer:        make(map[string]map[string]fetchArgs),
+		parkedObject:      make(map[string]fetchArgs),
+		probeTimer:        make(map[string]*time.Timer),
 	}
 }
 
@@ -102,7 +105,8 @@ func TestFetchFailedOfAReplacedFetcher(t *testing.T) {
 }
 
 // A fetch ending with nothing to fetch again, as a configuration not for
-// this node anymore, and the last attempt, end the fetcher without retry.
+// this node anymore, and the last attempt, end the fetcher without retry:
+// the last attempt is parked, see cfg_park_test.go.
 func TestFetchFailedWithoutRetry(t *testing.T) {
 	shortRetryDelay(t)
 	p := naming.Path{Namespace: "root", Kind: naming.KindSvc, Name: "s1"}

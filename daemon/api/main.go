@@ -49,13 +49,14 @@ const ProblemTitleHeld = "Held by another object"
 // The kinds of the ConfigAlert a configuration write refused for something
 // else than its validation gives, in a dry run or a validation of a draft:
 // a keyword the grants of the caller do not allow, a change a resource up
-// would leak by, a claim of the namespace overrun, and a value another
-// object's resources hold.
+// would leak by, a claim of the namespace overrun, a value another object's
+// resources hold, and alt_names of system/sec/cert not naming the nodes.
 const (
 	ConfigAlertKindDenied       = "denied"
 	ConfigAlertKindResourceUp   = "resource up"
 	ConfigAlertKindClaimOverrun = "claim overrun"
 	ConfigAlertKindHeld         = "held by another object"
+	ConfigAlertKindCertNames    = "certificate names"
 )
 
 const (

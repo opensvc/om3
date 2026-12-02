@@ -93,6 +93,24 @@ type (
 		// fetcherNodeCancel map[node]map[svc] cancel func for node
 		fetcherNodeCancel map[string]map[string]context.CancelFunc
 
+		// parkedPeer are the fetches failed on their peer, by peer and
+		// object, fetched again once the peer serves: see cfg_park.go.
+		parkedPeer map[string]map[string]fetchArgs
+
+		// parkedObject are the fetches failed on their object, by
+		// object, fetched again on the next change of the cluster
+		// configuration, or announced again on the next change of the
+		// object.
+		parkedObject map[string]fetchArgs
+
+		// probeTimer are the probes scheduled of the peers whose
+		// fetches are parked, by peer.
+		probeTimer map[string]*time.Timer
+
+		// replay are the objects whose configuration is to fetch again,
+		// node.max_parallel fetches at a time.
+		replay []naming.Path
+
 		// scanPending is the set of the objects of the configuration files
 		// the initial walk found, not discovered yet: an object is
 		// discovered once its status is known, or its configuration
@@ -181,6 +199,9 @@ func NewManager(drainDuration time.Duration, subQS pubsub.QueueSizer) *Manager {
 		fetcherCtx:        make(map[string]context.Context),
 		fetcherNodeCancel: make(map[string]map[string]context.CancelFunc),
 		fetcherUpdated:    make(map[string]time.Time),
+		parkedPeer:        make(map[string]map[string]fetchArgs),
+		parkedObject:      make(map[string]fetchArgs),
+		probeTimer:        make(map[string]*time.Timer),
 		localhost:         localhost,
 		drainDuration:     drainDuration,
 		subQS:             subQS,

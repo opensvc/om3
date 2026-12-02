@@ -8,3 +8,5 @@ network, the address follows the guest, which is told it by cloud-init at its
 first boot, so a lan needs the `image` keyword.
 
 A guest on an om network can not be moved live.
+
+Needs a `virt-install` with the `--xml` option, 3.0 or later, which gives the guest the taps om filters.

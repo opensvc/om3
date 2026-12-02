@@ -114,3 +114,58 @@ func TestTheLimitsOfAContainerAreOpenButCoreAndMemlock(t *testing.T) {
 		assert.Error(t, Denied(noGrant, naming.KindSvc, section, "run_args", "--ulimit nofile=1024:1024", none), "run_args stays root's")
 	}
 }
+
+// Adding capabilities to a container or a task needs the root grant,
+// whatever they are, as the --cap-add of run_args does. Dropping them is
+// open: the administrator of a namespace sets cap_drop, and adds to it.
+func TestCapAddNeedsRootAndCapDropIsOpen(t *testing.T) {
+	admin := rbac.Grants{rbac.NewGrant(rbac.RoleAdmin, "ns1")}
+	root := rbac.Grants{rbac.GrantRoot}
+	for _, section := range []string{"container#1", "task#1"} {
+		for _, value := range []string{"NET_BIND_SERVICE", "SYS_ADMIN", "ALL"} {
+			assert.EqualErrorf(t, Denied(admin, naming.KindSvc, section, "cap_add", value, none),
+				"adding capabilities to a container requires the root grant", "%s.cap_add=%s", section, value)
+			assert.NoErrorf(t, Denied(root, naming.KindSvc, section, "cap_add", value, none), "%s.cap_add=%s as root", section, value)
+			assert.NoErrorf(t, Denied(admin, naming.KindSvc, section, "cap_drop", value, none), "%s.cap_drop=%s", section, value)
+		}
+		assert.NoErrorf(t, DeniedUnset(admin, naming.KindSvc, section, "cap_drop", "ALL", none), "%s: unset judged by DeniedCapDrop", section)
+		assert.NotEmptyf(t, Doc(naming.KindSvc, "container", "cap_add"), "cap_add documents its grant")
+		assert.NotEmptyf(t, Doc(naming.KindSvc, "container", "cap_drop"), "cap_drop documents its grant")
+	}
+}
+
+// Taking a capability out of the ones a container drops needs the root
+// grant: a drop root wrote is a confinement the administrator of the
+// namespace may not lift. Adding a drop, or writing one another way, does
+// not.
+func TestTakingACapabilityOutOfCapDropNeedsRoot(t *testing.T) {
+	admin := rbac.Grants{rbac.NewGrant(rbac.RoleAdmin, "ns1")}
+	root := rbac.Grants{rbac.GrantRoot}
+	for _, tc := range []struct {
+		before, after string
+		lifted        string
+	}{
+		{"", "NET_RAW", ""},
+		{"NET_RAW", "NET_RAW MKNOD", ""},
+		{"NET_RAW", "cap_net_raw", ""},
+		{"NET_RAW MKNOD", "MKNOD NET_RAW", ""},
+		{"ALL", "ALL", ""},
+		{"NET_RAW", "ALL", ""},
+		{"NET_RAW MKNOD", "all", ""},
+		{"NET_RAW MKNOD", "MKNOD ALL", ""},
+		{"NET_RAW MKNOD", "MKNOD", "NET_RAW"},
+		{"ALL", "", "ALL"},
+		{"ALL", "NET_RAW SYS_ADMIN", "ALL"},
+		{"NET_RAW MKNOD", "", "NET_RAW, MKNOD"},
+	} {
+		err := DeniedCapDrop(admin, "cap_drop", tc.before, tc.after)
+		if tc.lifted == "" {
+			assert.NoErrorf(t, err, "%q -> %q", tc.before, tc.after)
+		} else {
+			assert.EqualErrorf(t, err, "taking "+tc.lifted+" out of the capabilities dropped requires the root grant", "%q -> %q", tc.before, tc.after)
+		}
+		assert.NoErrorf(t, DeniedCapDrop(root, "cap_drop", tc.before, tc.after), "%q -> %q as root", tc.before, tc.after)
+	}
+	assert.Error(t, DeniedCapDrop(admin, "cap_drop@node1", "ALL", ""), "a scoped keyword")
+	assert.NoError(t, DeniedCapDrop(admin, "cap_add", "ALL", ""), "another keyword")
+}

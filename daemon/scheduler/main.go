@@ -757,6 +757,7 @@ func (t *T) startSubscriptions() *pubsub.Subscription {
 	sub.AddFilter(&msgbus.NodeMonitorUpdated{}, labelLocalhost)
 	// Of every node: the speaker says whether the collector answers.
 	sub.AddFilter(&msgbus.DaemonCollectorUpdated{})
+	sub.AddFilter(&msgbus.ClusterConfigUpdated{}, labelLocalhost)
 	sub.AddFilter(&msgbus.NetworkPeersUpdated{}, labelLocalhost)
 	sub.AddFilter(&msgbus.FileInstalled{}, labelLocalhost)
 	sub.Start()
@@ -821,6 +822,8 @@ func (t *T) loop() {
 				t.onObjectStatusDeleted(c)
 			case *msgbus.DaemonCollectorUpdated:
 				t.onDaemonCollectorUpdated(c)
+			case *msgbus.ClusterConfigUpdated:
+				t.onClusterConfigUpdated(c)
 			case *msgbus.NetworkPeersUpdated:
 				t.onNetworkPeersUpdated(c)
 			case *msgbus.FileInstalled:

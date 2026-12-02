@@ -67,3 +67,11 @@ func TestTableDeepCopyKeepsEveryField(t *testing.T) {
 	(*c)[0].On[0] = "FileInstalled"
 	assert.Equal(t, "NetworkPeersUpdated", table[0].On[0])
 }
+
+// A task runs on the changes of the cluster configuration of its node.
+func TestOnClusterConfigUpdated(t *testing.T) {
+	f, err := ParseOn("ClusterConfigUpdated")
+	require.NoError(t, err)
+	assert.True(t, f.Match("ClusterConfigUpdated"))
+	assert.False(t, f.Match("NetworkPeersUpdated,node=n1,name=backend1"))
+}

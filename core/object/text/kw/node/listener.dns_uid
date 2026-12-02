@@ -1,0 +1,13 @@
+The uid the nameserver of the node runs as, the user allowed to query the
+zones the daemon serves on `listener.dns_addr` and `listener.dns_port`,
+beside root, which always is. The default is the uid of the `opensvc-dns`
+user of the Unbound image of the DNS template v4, which runs Unbound as the
+`{dnsuid}` reference says, with the group of the same id.
+
+The daemon reads the user of a query from the socket tables of the kernel,
+and refuses the queries of any other user, and of a client it does not find
+there, as one on another host or in a network namespace of its own: the
+names and addresses of the cluster are not listed to every user of the
+node.
+
+A uid, from 0 to 4294967294.

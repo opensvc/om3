@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/daemon/rbac"
@@ -171,4 +172,22 @@ privileged = true
 	assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 	assert.Contains(t, rec.Body.String(), "privileged")
 	assert.False(t, file.Exists(p.ConfigFile()), "no configuration written")
+}
+
+// The certificate of the nodes written whole keeps naming them: a draft of
+// system/sec/cert naming no node is an error alert of kind certificate
+// names, as a set of its alt_names would be.
+func TestValidateACertificateDraftSaysTheNodesUnnamed(t *testing.T) {
+	knownNodes(t)
+	cfg := &cluster.Config{Name: "c1", Nodes: []string{"dev1n1", "dev1n2"}}
+	cfg.SetSecret("0123456789abcdef0123456789abcdef")
+	cluster.ConfigData.Set(cfg)
+	c, rec := configRequest(http.MethodPost, "/api/object/path/system/sec/cert/config/validate", "[DEFAULT]\nalt_names = vip.example.com\n", rbac.Grants{rbac.GrantRoot})
+	require.NoError(t, (&DaemonAPI{localhost: "dev1n1"}).PostObjectConfigValidate(c, naming.NsSys, naming.KindSec, "cert"))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var l api.ConfigAlertList
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &l))
+	e, ok := alertOfKind(l.Items, api.ConfigAlertKindCertNames)
+	require.True(t, ok, "%+v", l.Items)
+	assert.Equal(t, api.ConfigAlertLevelError, e.Level)
 }

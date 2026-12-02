@@ -13,7 +13,6 @@ import (
 	"github.com/rs/zerolog"
 
 	"github.com/opensvc/om3/v3/core/actionrollback"
-	"github.com/opensvc/om3/v3/util/capabilities"
 	"github.com/opensvc/om3/v3/util/command"
 )
 
@@ -239,7 +238,7 @@ func parseOptsEntry(s string) (e OptsEntry, err error) {
 func (t *T) addExport(e OptsEntry) error {
 	opts := strings.Join(e.Opts, ",")
 	cmd := command.New(
-		command.WithName(capabilities.GetPath("exportfs")),
+		command.WithName(getPath("exportfs")),
 		command.WithVarArgs("-i", "-o", opts, e.Client+":"+t.exportPath),
 		command.WithBufferedStdout(),
 		command.WithLogger(t.Log()),
@@ -253,7 +252,7 @@ func (t *T) addExport(e OptsEntry) error {
 
 func (t *T) delExport(e OptsEntry) error {
 	cmd := command.New(
-		command.WithName(capabilities.GetPath("exportfs")),
+		command.WithName(getPath("exportfs")),
 		command.WithVarArgs("-u", e.Client+":"+t.exportPath),
 		command.WithBufferedStdout(),
 		command.WithLogger(t.Log()),
@@ -285,7 +284,7 @@ func (t *T) getShowmount() (Mount, error) {
 
 func (t *T) getShowmounts() (Mounts, error) {
 	cmd := command.New(
-		command.WithName(capabilities.GetPath("showmount")),
+		command.WithName(getPath("showmount")),
 		command.WithVarArgs("-e", "--no-headers", "127.0.0.1"),
 		command.WithBufferedStdout(),
 		command.WithTimeout(10*time.Second),
@@ -319,7 +318,7 @@ func (t *T) getExports() (Exports, error) {
 
 func (t *T) getAllExports() (Exports, error) {
 	cmd := command.New(
-		command.WithName(capabilities.GetPath("exportfs")),
+		command.WithName(getPath("exportfs")),
 		command.WithVarArgs("-v"),
 		command.WithBufferedStdout(),
 		command.WithLogger(t.Log()),

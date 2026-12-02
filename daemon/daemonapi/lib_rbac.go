@@ -73,6 +73,7 @@ func configRbacRefusals(ctx echo.Context, p naming.Path, body []byte) []error {
 		rootlessRbac(p, from, cfg),
 	)
 	l = append(l, netRuleRbac(grants, p, from, cfg)...)
+	l = append(l, capDropRbac(grants, from, cfg)...)
 	l = append(l, registryRbac(p, from, cfg)...)
 	l = append(l, systemRegistryRbac(p))
 	return slices.DeleteFunc(l, func(err error) bool { return err == nil })
@@ -471,21 +472,7 @@ func netRuleRbac(grants rbac.Grants, p naming.Path, from, to *xconfig.T) []error
 			scopes = append(scopes, nodename)
 		}
 	}
-	valueAs := func(cfg *xconfig.T, k key.T, nodename string) string {
-		if cfg.Referrer != nil {
-			if kw := cfg.Referrer.KeywordLookup(k, cfg.SectionType(k)); kw != nil {
-				if v, err := cfg.EvalKeywordAs(k, kw, nodename); err == nil {
-					return xconfig.EvaluatedString(v)
-				}
-			}
-		}
-		// As written, in the section or in DEFAULT: a reference that
-		// does not evaluate is judged as one to another namespace.
-		if s := cfg.Get(k); s != "" {
-			return s
-		}
-		return cfg.Get(key.New("DEFAULT", k.Option))
-	}
+	valueAs := rbacValueAs
 	for _, section := range to.SectionStrings() {
 		group, _, _ := strings.Cut(section, "#")
 		if group != "app" && group != "task" && group != "container" {
@@ -517,6 +504,99 @@ func netRuleRbac(grants rbac.Grants, p naming.Path, from, to *xconfig.T) []error
 		}
 	}
 	return errs
+}
+
+// rbacValueAs returns the value of the keyword as it evaluates on the node,
+// its references expanded, and as written, in the section or in DEFAULT,
+// when it does not evaluate.
+func rbacValueAs(cfg *xconfig.T, k key.T, nodename string) string {
+	if cfg.Referrer != nil {
+		if kw := cfg.Referrer.KeywordLookup(k, cfg.SectionType(k)); kw != nil {
+			if v, err := cfg.EvalKeywordAs(k, kw, nodename); err == nil {
+				return xconfig.EvaluatedString(v)
+			}
+		}
+	}
+	// As written, in the section or in DEFAULT: a reference that does not
+	// evaluate is judged as one to another namespace.
+	if s := cfg.Get(k); s != "" {
+		return s
+	}
+	return cfg.Get(key.New("DEFAULT", k.Option))
+}
+
+// capDropRbac refuses a write taking a capability out of the cap_drop of a
+// container or a task, as keyoprbac.DeniedCapDrop says: the keyword policy
+// judges a value by itself, and what a write takes out depends on the value
+// before it. The values are judged as they evaluate, on every node of the
+// object, their references expanded, and from DEFAULT, so a drop is not
+// lifted by a reference, a scope or an unset either. A section taken away
+// runs no container, and lifts nothing. A section created is judged against
+// DEFAULT, as it reads before the write: a drop root wrote there binds the
+// containers of the object, the ones created after it too. So the DEFAULT
+// drop is judged as a container of neither configuration reads it: it is not
+// lifted while no container reads it, nor with the containers taken away in
+// the same write, to be created again after.
+func capDropRbac(grants rbac.Grants, from, to *xconfig.T) []error {
+	if from == nil {
+		return nil
+	}
+	var errs []error
+	localhost := hostname.Hostname()
+	scopes := []string{localhost}
+	for _, nodename := range rbacScopes(from, to) {
+		if nodename != localhost {
+			scopes = append(scopes, nodename)
+		}
+	}
+	// judge refuses the write when the value k reads is lessened on a
+	// node, the refusal naming the keyword as.
+	judge := func(k, as key.T) {
+		for _, nodename := range scopes {
+			before := rbacValueAs(from, k, nodename)
+			if before == "" {
+				continue
+			}
+			err := keyoprbac.DeniedCapDrop(grants, k.Option, before, rbacValueAs(to, k, nodename))
+			if err == nil {
+				continue
+			}
+			if nodename == localhost {
+				errs = append(errs, refusalOf(as, fmt.Errorf("%w: %s: %w", ErrDenied, as, err)))
+			} else {
+				errs = append(errs, refusalOf(as, fmt.Errorf("%w: %s on %s: %w", ErrDenied, as, nodename, err)))
+			}
+			return
+		}
+	}
+	for _, section := range to.SectionStrings() {
+		group, _, _ := strings.Cut(section, "#")
+		if group != "task" && group != "container" {
+			continue
+		}
+		k := key.New(section, "cap_drop")
+		judge(k, k)
+	}
+	judge(key.New(unusedSection("container#capdrop", from, to), "cap_drop"), key.New("DEFAULT", "cap_drop"))
+	return errs
+}
+
+// unusedSection is a section named as prefix, or as prefix followed by a
+// number, that none of the configurations holds.
+func unusedSection(prefix string, cfgs ...*xconfig.T) string {
+	used := func(section string) bool {
+		for _, cfg := range cfgs {
+			if cfg != nil && slices.Contains(cfg.SectionStrings(), section) {
+				return true
+			}
+		}
+		return false
+	}
+	section := prefix
+	for i := 1; used(section); i++ {
+		section = fmt.Sprintf("%s%d", prefix, i)
+	}
+	return section
 }
 
 // netDatastoreShared says a datastore shares its keys with a namespace, as
@@ -993,17 +1073,22 @@ func keyChangedOn(from, to *xconfig.T, k key.T, scopes []string) (string, bool) 
 }
 
 // rbacScopes is the nodes the keywords are compared on: the ones the object
-// runs on before the write and after it, and this one, which answers for a
-// configuration that names no node.
+// runs on before the write and after it, its drp nodes and its encap nodes
+// with them, and this one, which answers for a configuration that names no
+// node. A keyword scoped to a drp node, as cap_drop@drpnodes, is one the
+// object runs with there, and one scoped to an encap node, as
+// cap_drop@encapnodes, is one the agent of the guest runs its encapsulated
+// resources with.
 func rbacScopes(cfgs ...*xconfig.T) []string {
-	k := key.New("DEFAULT", "nodes")
 	set := map[string]bool{hostname.Hostname(): true}
 	for _, cfg := range cfgs {
 		if cfg == nil {
 			continue
 		}
-		for _, nodename := range cfg.GetStrings(k) {
-			set[nodename] = true
+		for _, option := range []string{"nodes", "drpnodes", "encapnodes"} {
+			for _, nodename := range cfg.GetStrings(key.New("DEFAULT", option)) {
+				set[nodename] = true
+			}
 		}
 	}
 	l := make([]string, 0, len(set))

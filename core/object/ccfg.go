@@ -63,6 +63,50 @@ func (t *Ccfg) Name() string {
 	return t.config.GetString(k)
 }
 
+// DNSZone returns the apex of the cluster zone, without its final dot and in
+// lower case, as the names asked are compared: cluster.dns_zone, else the
+// cluster name.
+func (t *Ccfg) DNSZone() string {
+	if s := t.config.GetString(key.New("cluster", "dns_zone")); s != "" {
+		return strings.ToLower(strings.TrimSuffix(s, "."))
+	}
+	return strings.ToLower(t.Name())
+}
+
+// DNSUID returns listener.dns_uid, the uid of the nameserver of the node.
+func (t *Ccfg) DNSUID() int {
+	return t.config.GetInt(key.New("listener", "dns_uid"))
+}
+
+// DNSAddr returns listener.dns_addr, the address the daemon serves the
+// cluster zones on, 127.0.0.1 when empty.
+func (t *Ccfg) DNSAddr() string {
+	if s := t.config.GetString(key.New("listener", "dns_addr")); s != "" {
+		return s
+	}
+	return "127.0.0.1"
+}
+
+// DNSPort returns listener.dns_port, the port the daemon serves the cluster
+// zones on, 953 when 0, as the daemon serves them. A negative port serves
+// them on no port.
+func (t *Ccfg) DNSPort() int {
+	if port := t.config.GetInt(key.New("listener", "dns_port")); port != 0 {
+		return port
+	}
+	return 953
+}
+
+// DNSNotifyPort returns listener.dns_notify_port, the port the nameserver
+// of the node listens on, at the addresses of cluster.dns, 53 when not
+// positive, as the daemon notifies it.
+func (t *Ccfg) DNSNotifyPort() int {
+	if port := t.config.GetInt(key.New("listener", "dns_notify_port")); port > 0 {
+		return port
+	}
+	return 53
+}
+
 // Nodes implements Nodes() ([]string, error) to retrieve cluster nodes from config cluster.nodes
 // This is required because embedded implementation from core is not valid for ccfg
 func (t *Ccfg) Nodes() ([]string, error) {
@@ -93,6 +137,9 @@ func getClusterConfig() (*cluster.Config, error) {
 		keyNodes      = key.New("cluster", "nodes")
 		keyDNS        = key.New("cluster", "dns")
 		keyDNSReverse = key.New("cluster", "dns_reverse")
+		keyDNSExpire  = key.New("cluster", "dns_expire")
+		keyDNSContact = key.New("cluster", "dns_contact")
+		keyDNSZone    = key.New("cluster", "dns_zone")
 		keyCASecPaths = key.New("cluster", "ca")
 		keyQuorum     = key.New("cluster", "quorum")
 
@@ -101,8 +148,10 @@ func getClusterConfig() (*cluster.Config, error) {
 		keyListenerPort           = key.New("listener", "port")
 		keyListenerOpenIDIssuer   = key.New("listener", "openid_issuer")
 		keyListenerOpenIDClientID = key.New("listener", "openid_client_id")
-		keyListenerDNSSockUID     = key.New("listener", "dns_sock_uid")
-		keyListenerDNSSockGID     = key.New("listener", "dns_sock_gid")
+		keyListenerDNSAddr        = key.New("listener", "dns_addr")
+		keyListenerDNSPort        = key.New("listener", "dns_port")
+		keyListenerDNSUID         = key.New("listener", "dns_uid")
+		keyListenerDNSNotifyPort  = key.New("listener", "dns_notify_port")
 		keyListenerUXOwnerGroup   = key.New("listener", "ux_owner_group")
 		keyListenerPublicMetrics  = key.New("listener", "public_metrics")
 		keyListenerVsockPort      = key.New("listener", "vsock_port")
@@ -127,6 +176,11 @@ func getClusterConfig() (*cluster.Config, error) {
 	cfg.ID = c.GetString(keyID)
 	cfg.DNS = c.GetStrings(keyDNS)
 	cfg.DNSReverse = c.GetBool(keyDNSReverse)
+	if d := c.GetDuration(keyDNSExpire); d != nil {
+		cfg.DNSExpire = *d
+	}
+	cfg.DNSContact = c.GetString(keyDNSContact)
+	cfg.DNSZone = c.GetString(keyDNSZone)
 	cfg.Nodes = c.GetStrings(keyNodes)
 	cfg.Name = c.GetString(keyName)
 	cfg.CASecPaths = c.GetStrings(keyCASecPaths)
@@ -146,8 +200,10 @@ func getClusterConfig() (*cluster.Config, error) {
 	}
 	cfg.Listener.OpenIDIssuer = c.GetString(keyListenerOpenIDIssuer)
 	cfg.Listener.OpenIDClientID = c.GetString(keyListenerOpenIDClientID)
-	cfg.Listener.DNSSockGID = c.GetString(keyListenerDNSSockGID)
-	cfg.Listener.DNSSockUID = c.GetString(keyListenerDNSSockUID)
+	cfg.Listener.DNSAddr = c.GetString(keyListenerDNSAddr)
+	cfg.Listener.DNSPort = c.GetInt(keyListenerDNSPort)
+	cfg.Listener.DNSNotifyPort = c.GetInt(keyListenerDNSNotifyPort)
+	cfg.Listener.DNSUID = c.GetInt(keyListenerDNSUID)
 	cfg.Listener.UXOwnerGroup = c.GetString(keyListenerUXOwnerGroup)
 	cfg.Listener.PublicMetrics = c.GetBool(keyListenerPublicMetrics)
 	cfg.Listener.VsockPort = c.GetInt(keyListenerVsockPort)

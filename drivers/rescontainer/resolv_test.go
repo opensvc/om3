@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/opensvc/om3/v3/util/netif"
 )
 
 // TestSearchDomains pins the list a container looks a short name up in: its
@@ -180,4 +182,16 @@ func TestWrittenNameservers(t *testing.T) {
 		ResolvConf{Nameservers: []string{"10.29.0.11", "10.29.0.12", "10.29.0.13", "9.9.9.9"}}.WrittenNameservers())
 	assert.Equal(t, []string{"10.29.0.11"}, ResolvConf{Nameservers: []string{"10.29.0.11"}}.WrittenNameservers())
 	assert.Empty(t, ResolvConf{}.WrittenNameservers())
+}
+
+// The nameserver the node runs, an address of cluster.dns an interface of the
+// host holds, comes first, the others in their order, then the extra ones:
+// with more cluster nameservers than a resolver reads, it is still read.
+func TestNameserversPutTheNodeNameserverFirst(t *testing.T) {
+	prev := netif.IsLocalAddr
+	netif.IsLocalAddr = func(s string) bool { return s == "10.29.0.14" }
+	defer func() { netif.IsLocalAddr = prev }()
+	got := Nameservers([]string{"10.29.0.11", "10.29.0.12", "10.29.0.13", "10.29.0.14"}, []string{"8.8.8.8"})
+	assert.Equal(t, []string{"10.29.0.14", "10.29.0.11", "10.29.0.12", "10.29.0.13", "8.8.8.8"}, got)
+	assert.Contains(t, ResolvConf{Nameservers: got}.WrittenNameservers(), "10.29.0.14")
 }

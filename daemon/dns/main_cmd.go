@@ -2,6 +2,7 @@ package dns
 
 import (
 	"fmt"
+	"maps"
 	"net"
 	"slices"
 	"strings"
@@ -26,14 +27,23 @@ var (
 	hostnameInfoKey = "hostname"
 	exposeInfoKey   = "expose"
 
-	// SOA records properties
-	contact = "contact@opensvc.com"
+	// The SOA of the cluster zones. A secondary asks its primary for
+	// changes every refresh seconds, and retry seconds after a failed ask,
+	// a NOTIFY asking it at once. The minimum is the TTL of a negative
+	// answer: a name looked up before its record exists, as an object
+	// started after the client asked, is answered again 5s later.
 	serial  = 1
-	refresh = 7200
-	retry   = 3600
-	expire  = 432000
-	minimum = 86400
+	refresh = 60
+	retry   = 5
+	minimum = 5
 
+	// defaultExpire is the expiry of the zones when cluster.dns_expire
+	// says none.
+	defaultExpire = time.Hour
+
+	// The priority and the weight of the SRV records: the same for every
+	// instance, so that the records of an instance are the same on every
+	// node, whatever the node scores when they are staged.
 	defaultPrio   = 0
 	defaultWeight = 10
 )
@@ -58,20 +68,16 @@ func (t Record) Key() recordKey {
 	return recordKey{t.Name, t.Type, t.Content}
 }
 
-func (t *Manager) onNodeStatsUpdated(c *msgbus.NodeStatsUpdated) {
-	t.score[c.Node] = c.Value.Score
-}
-
 func (t *Manager) onClusterConfigUpdated(c *msgbus.ClusterConfigUpdated) {
+	oldZone := t.dnsZone()
 	t.clusterConfig = c.Value
-	change, err := t.sockChown()
-	if err != nil {
-		// TODO: change status.state to warning ? for om mon -w
-		t.log.Errorf("sock chown error: %s", err)
+	if oldZone != "" && oldZone != t.dnsZone() {
+		t.renameZone(oldZone)
 	}
-	if change {
-		t.status.ConfiguredAt = time.Now()
+	if len(t.clusterConfig.Nodes) > 0 {
+		t.endOrphansOfLeftNodes()
 	}
+	change := false
 	if len(t.clusterConfig.DNS) != len(t.status.Nameservers) {
 		change = true
 	} else {
@@ -83,10 +89,53 @@ func (t *Manager) onClusterConfigUpdated(c *msgbus.ClusterConfigUpdated) {
 		}
 	}
 	if change {
+		t.status.ConfiguredAt = time.Now()
 		t.publishSubsystemDnsUpdated()
 	}
 	// Refresh the indexed SOA/NS records, they depend on clusterConfig.DNS
 	t.setClusterRecords()
+	t.markAllDirty()
+	if t.primaryAddrC != nil {
+		t.pushPrimaryAddr()
+	}
+}
+
+// renameZone moves the records of the instances, the orphans with them, from
+// the zone oldZone to the current one: their names were made under it when
+// staged.
+func (t *Manager) renameZone(oldZone string) {
+	t.log.Infof("move the records of the instances from the zone %s to %s", oldZone, t.dnsZone())
+	for key, recordMap := range t.state {
+		p, err := naming.ParsePath(key.path)
+		if err != nil {
+			continue
+		}
+		renamed := make(map[recordKey]Record, len(recordMap))
+		for _, record := range recordMap {
+			moved := renameRecordZone(record, oldZone, t.dnsZone())
+			if moved != record {
+				t.pubDeleted(record, p, key.node)
+				t.pubUpdated(moved, p, key.node)
+			}
+			renamed[moved.Key()] = moved
+		}
+		t.setStateRecords(key, renamed)
+	}
+}
+
+// renameRecordZone returns the record with its name, and its content naming
+// a name, as the target of a SRV or a PTR, moved from the zone oldZone to
+// newZone. The name of a PTR is an address under arpa, never made under the
+// cluster zone, even one that is a suffix of it, as in-addr.arpa.
+func renameRecordZone(record Record, oldZone, newZone string) Record {
+	oldSuffix, newSuffix := "."+oldZone+".", "."+newZone+"."
+	if s, ok := strings.CutSuffix(record.Name, oldSuffix); ok && record.Type != "PTR" {
+		record.Name = s + newSuffix
+	}
+	if s, ok := strings.CutSuffix(record.Content, oldSuffix); ok {
+		record.Content = s + newSuffix
+	}
+	return record
 }
 
 func (t *Manager) pubDeleted(record Record, p naming.Path, node string) {
@@ -111,23 +160,55 @@ func (t *Manager) pubUpdated(record Record, p naming.Path, node string) {
 	}, pubsub.Label{"node", node}, pubsub.Label{"namespace", p.Namespace}, pubsub.Label{"path", p.String()})
 }
 
+// onInstanceStatusDeleted deletes the records of the instance, unless its
+// node goes away holding it: they are then kept published, as an orphan.
 func (t *Manager) onInstanceStatusDeleted(c *msgbus.InstanceStatusDeleted) {
 	key := t.stateKey(c.Path, c.Node)
+	if reason := t.orphanReason(c); reason != "" {
+		if len(t.state[key]) > 0 {
+			t.keepOrphan(key, reason)
+		}
+		return
+	}
+	if _, ok := t.orphans[key]; ok {
+		reason := "its node deleted the instance"
+		if !c.PeerDropAt.IsZero() {
+			reason = "the cluster forgot its node"
+		}
+		t.endOrphan(key, reason)
+		return
+	}
+	t.deleteInstanceRecords(c.Path, c.Node)
+}
+
+// deleteInstanceRecords deletes the records of the instance of the object on
+// the node.
+func (t *Manager) deleteInstanceRecords(p naming.Path, nodename string) {
+	key := t.stateKey(p, nodename)
 	if recordMap, ok := t.state[key]; ok {
 		for _, record := range recordMap {
-			t.pubDeleted(record, c.Path, c.Node)
+			t.pubDeleted(record, p, nodename)
 		}
 		t.setStateRecords(key, nil)
 	}
 	// The instance that left may have been the one holding an address the
 	// others share, or the one making an address differ. Either way what the
 	// object answers is the peers' to decide again.
-	t.restageInstances(c.Path, c.Node, nil)
+	t.restageInstances(p, nodename, nil)
 }
 
 func (t *Manager) onInstanceStatusUpdated(c *msgbus.InstanceStatusUpdated) {
+	key := t.stateKey(c.Path, c.Node)
+	if o, ok := t.orphans[key]; ok {
+		delete(t.orphans, key)
+		t.log.Infof("%s@%s is reported again, its records kept for %s", c.Path, c.Node, time.Since(o.since).Round(time.Second))
+	}
 	t.stageInstance(c.Path, c.Node, c.Value, t.objectAddrs(c.Path, c.Node, &c.Value))
 	t.restageInstances(c.Path, c.Node, &c.Value)
+	t.endOrphansReplacedBy(c.Path, c.Node, c.Value)
+	if c.Node == t.localhost && t.status.RefreshedAt.IsZero() && !t.startedAt.IsZero() {
+		t.checkComplete(time.Now())
+	}
 }
 
 // restageInstances stages every instance of the object but the one named,
@@ -226,12 +307,16 @@ func (t *Manager) objectAddrs(p naming.Path, node string, value *instance.Status
 func (t *Manager) stageInstance(path naming.Path, node string, value instance.Status, objectAddrs map[string]objectAddr) {
 	c := &msgbus.InstanceStatusUpdated{Path: path, Node: node, Value: value}
 	key := t.stateKey(c.Path, c.Node)
-	name := naming.NewFQDN(c.Path, t.clusterConfig.Name).String() + "."
-	nameOnNode := fmt.Sprintf("%s.%s.%s.%s.node.%s.", c.Path.Name, c.Path.Namespace, c.Path.Kind, c.Node, t.clusterConfig.Name)
+	name := naming.NewFQDN(c.Path, t.dnsZone()).String() + "."
+	nameOnNode := fmt.Sprintf("%s.%s.%s.%s.node.%s.", c.Path.Name, c.Path.Namespace, c.Path.Kind, c.Node, t.dnsZone())
 	newRecordsMap := make(map[recordKey]Record)
 	existingRecordsMap := t.state[key]
 
 	stage := func(record Record) {
+		if err := checkRecord(record); err != nil {
+			t.warnInvalidRecord(c.Path, c.Node, record, err)
+			return
+		}
 		recKey := record.Key()
 
 		// Check if this record already exists (by identity, not by TTL/DomainID)
@@ -250,18 +335,12 @@ func (t *Manager) stageInstance(path naming.Path, node string, value instance.St
 		if err != nil {
 			return err
 		}
-		var weight int
-		if i, ok := t.score[c.Node]; ok {
-			weight = int(i)
-		} else {
-			weight = defaultWeight
-		}
 		stage(Record{
 			Name:     fmt.Sprintf("_%d._%s.%s", expose.FrontendPort, expose.Network, name),
 			DomainID: -1,
 			Type:     "SRV",
 			TTL:      60,
-			Content:  fmt.Sprintf("%d %d %d %s", defaultPrio, weight, expose.BackendPort, nameOnNode),
+			Content:  fmt.Sprintf("%d %d %d %s", defaultPrio, defaultWeight, expose.BackendPort, nameOnNode),
 		})
 		return nil
 	}
@@ -466,82 +545,6 @@ func isNameUnder(name, parent string) bool {
 	return name == parent || strings.HasSuffix(name, "."+parent)
 }
 
-// isReverseName says whether the name is a reverse one, a PTR record names.
-func isReverseName(name string) bool {
-	name = strings.TrimSuffix(name, ".")
-	return strings.HasSuffix(name, ".in-addr.arpa") || strings.HasSuffix(name, ".ip6.arpa")
-}
-
-// isNodeAffine says whether the name is a node affine one, naming the
-// instance of an object on a node.
-func (t *Manager) isNodeAffine(name string) bool {
-	return strings.HasSuffix(name, ".node."+t.clusterConfig.Name+".")
-}
-
-// onePTR keeps one PTR record of the address a reverse name is of: the name
-// of the object when an instance serving it stages it, else the first node
-// affine one. Each instance stages the PTR of its addresses, and a client
-// asking an address is given one name, not one per node.
-func (t *Manager) onePTR(zone Zone) Zone {
-	var kept *Record
-	for i, record := range zone {
-		if record.Type != "PTR" {
-			continue
-		}
-		switch {
-		case kept == nil:
-		case t.isNodeAffine(kept.Content) && !t.isNodeAffine(record.Content):
-		case t.isNodeAffine(kept.Content) == t.isNodeAffine(record.Content) && record.Content < kept.Content:
-		default:
-			continue
-		}
-		kept = &zone[i]
-	}
-	if kept == nil {
-		return zone
-	}
-	l := make(Zone, 0, len(zone))
-	for _, record := range zone {
-		if record.Type != "PTR" || record == *kept {
-			l = append(l, record)
-		}
-	}
-	return l
-}
-
-func (t *Manager) onCmdGet(c cmdGet) {
-	// A reverse name outside the zones the nameservers answer for is not
-	// answered, whoever asks the backend: none is when cluster.dns_reverse is
-	// false. pdns asks none of them, as it serves those zones only.
-	if isReverseName(c.Name) && !network.InReverseZones(c.Name, t.zones()) {
-		c.errC <- nil
-		c.resp <- Zone{}
-		return
-	}
-	// Use nameIndex for O(1) lookup
-	records, ok := t.nameIndex[c.Name]
-	if !ok {
-		c.errC <- nil
-		c.resp <- Zone{}
-		return
-	}
-	// Pre-size slice with estimated capacity (Fix 3)
-	zone := make(Zone, 0, len(records))
-	seen := make(map[recordKey]bool)
-	for _, record := range records {
-		if (c.Type != "ANY") && (record.Type != c.Type) {
-			continue
-		}
-		key := record.Key()
-		if !seen[key] {
-			zone = append(zone, record)
-			seen[key] = true
-		}
-	}
-	c.errC <- nil
-	c.resp <- t.onePTR(zone)
-}
-
 func (t *Manager) onCmdGetZone(c cmdGetZone) {
 	c.errC <- nil
 	c.resp <- t.zoneOf(c.sees)
@@ -578,7 +581,7 @@ func (t *Manager) zoneOf(sees func(namespace string) bool) Zone {
 // the cluster zone and of the reverse zones, and the address of each
 // configured nameserver.
 func (t *Manager) clusterRecordZone() Zone {
-	zoneName := t.clusterConfig.Name + "."
+	zoneName := t.dnsZone() + "."
 	zone := t.zoneApex(zoneName)
 	for i, dns := range t.clusterConfig.DNS {
 		recordType := "A"
@@ -599,9 +602,15 @@ func (t *Manager) clusterRecordZone() Zone {
 	return zone
 }
 
+// dnsZone returns the apex of the cluster zone, without its final dot:
+// cluster.dns_zone, else the cluster name.
+func (t *Manager) dnsZone() string {
+	return t.clusterConfig.Zone()
+}
+
 // nsName returns the name of the configured nameserver at index i.
 func (t *Manager) nsName(i int) string {
-	return fmt.Sprintf("ns%d.%s.", i+1, t.clusterConfig.Name)
+	return fmt.Sprintf("ns%d.%s.", i+1, t.dnsZone())
 }
 
 // zoneApex returns the SOA of a zone, once, and its NS, one per configured
@@ -611,7 +620,7 @@ func (t *Manager) zoneApex(zoneName string) Zone {
 	if len(t.clusterConfig.DNS) == 0 {
 		return zone
 	}
-	soaContent := fmt.Sprintf("dns.%s. %s %d %d %d %d %d", t.clusterConfig.Name, contact, serial, refresh, retry, expire, minimum)
+	soaContent := fmt.Sprintf("%s %s %d %d %d %d %d", t.nsName(0), t.soaContact(), serial, refresh, retry, int(t.zoneExpire().Seconds()), minimum)
 	zone = append(zone, Record{
 		Name:     zoneName,
 		DomainID: -1,
@@ -629,6 +638,28 @@ func (t *Manager) zoneApex(zoneName string) Zone {
 		})
 	}
 	return zone
+}
+
+// soaContact returns the mailbox the SOA of the cluster zones names, as a
+// domain name: cluster.dns_contact, its local part dots escaped, or the
+// hostmaster of the cluster zone.
+func (t *Manager) soaContact() string {
+	return soaRName(t.clusterConfig.DNSContact, t.dnsZone())
+}
+
+// soaRName returns the mailbox as the SOA writes it, a domain name whose
+// first label is the local part, as dns-admin.example.com. for
+// dns-admin@example.com, the hostmaster of the zone when mailbox is empty.
+// A mailbox without @ is taken as written so already.
+func soaRName(mailbox, zone string) string {
+	if mailbox == "" {
+		return "hostmaster." + strings.TrimSuffix(zone, ".") + "."
+	}
+	local, domain, ok := strings.Cut(mailbox, "@")
+	if !ok {
+		return strings.TrimSuffix(mailbox, ".") + "."
+	}
+	return strings.ReplaceAll(local, ".", "\\.") + "." + strings.TrimSuffix(domain, ".") + "."
 }
 
 // zones returns the reverse zones the nameservers answer for.
@@ -688,6 +719,9 @@ func (t *Manager) setClusterRecords() {
 //
 // A nil recordMap drops the state key.
 func (t *Manager) setStateRecords(key stateKey, recordMap map[recordKey]Record) {
+	if !maps.Equal(t.state[key], recordMap) {
+		t.stateChanged = true
+	}
 	for _, record := range t.state[key] {
 		t.delIndexRecord(record)
 	}
@@ -704,6 +738,7 @@ func (t *Manager) setStateRecords(key stateKey, recordMap map[recordKey]Record) 
 // addIndexRecord adds a record to the name index
 func (t *Manager) addIndexRecord(record Record) {
 	t.nameIndex[record.Name] = append(t.nameIndex[record.Name], record)
+	t.markDirty(record.Name)
 }
 
 // delIndexRecord removes one occurrence of record from the name index.
@@ -714,6 +749,7 @@ func (t *Manager) delIndexRecord(record Record) {
 	if !ok {
 		return
 	}
+	t.markDirty(record.Name)
 	key := record.Key()
 	for i, indexed := range records {
 		if indexed.Key() != key {

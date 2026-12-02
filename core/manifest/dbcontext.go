@@ -31,6 +31,20 @@ var (
 		Attr: "ObjectDomain",
 		Ref:  "object.domain",
 	}
+	// ContextObjectDNSFQDN is the name the cluster nameservers publish the
+	// object under, in the cluster zone, where ContextObjectFQDN keeps the
+	// cluster name.
+	ContextObjectDNSFQDN = Context{
+		Key:  "object_dns_fqdn",
+		Attr: "ObjectDNSFQDN",
+		Ref:  "object.dns_fqdn",
+	}
+	// ContextObjectDNSDomain is the domain of ContextObjectDNSFQDN.
+	ContextObjectDNSDomain = Context{
+		Key:  "object_dns_domain",
+		Attr: "ObjectDNSDomain",
+		Ref:  "object.dns_domain",
+	}
 	ContextObjectID = Context{
 		Key:  "objectID",
 		Attr: "ObjectID",
