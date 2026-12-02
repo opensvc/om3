@@ -15,3 +15,6 @@ the DNS of the node, as with the rest of it, and could as well take the port
 53 of the nameserver while it restarts. Any user may bind the port when
 `net.ipv4.ip_unprivileged_port_start` is at or below it: the daemon then
 says so in the `primary_error` of the dns subsystem status, and in its log.
+
+The `{dnsport}` reference gives it to the templates, as the DNS template v4
+reads it to name the primary of its zones.

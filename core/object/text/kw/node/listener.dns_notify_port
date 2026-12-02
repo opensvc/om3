@@ -2,3 +2,6 @@ The port the nameserver of the node listens on, at the addresses of
 `cluster.dns` an interface of the node holds, which the daemon notifies of
 each change of a zone, for it to transfer the zone at once rather than at
 its next refresh.
+
+The `{dnsnotifyport}` reference gives it to the templates, as the DNS
+template v4 reads it for the port Unbound listens on.

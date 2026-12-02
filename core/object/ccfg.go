@@ -77,6 +77,35 @@ func (t *Ccfg) DNSUID() int {
 	return t.config.GetInt(key.New("listener", "dns_uid"))
 }
 
+// DNSAddr returns listener.dns_addr, the address the daemon serves the
+// cluster zones on, 127.0.0.1 when empty.
+func (t *Ccfg) DNSAddr() string {
+	if s := t.config.GetString(key.New("listener", "dns_addr")); s != "" {
+		return s
+	}
+	return "127.0.0.1"
+}
+
+// DNSPort returns listener.dns_port, the port the daemon serves the cluster
+// zones on, 953 when 0, as the daemon serves them. A negative port serves
+// them on no port.
+func (t *Ccfg) DNSPort() int {
+	if port := t.config.GetInt(key.New("listener", "dns_port")); port != 0 {
+		return port
+	}
+	return 953
+}
+
+// DNSNotifyPort returns listener.dns_notify_port, the port the nameserver
+// of the node listens on, at the addresses of cluster.dns, 53 when not
+// positive, as the daemon notifies it.
+func (t *Ccfg) DNSNotifyPort() int {
+	if port := t.config.GetInt(key.New("listener", "dns_notify_port")); port > 0 {
+		return port
+	}
+	return 53
+}
+
 // Nodes implements Nodes() ([]string, error) to retrieve cluster nodes from config cluster.nodes
 // This is required because embedded implementation from core is not valid for ccfg
 func (t *Ccfg) Nodes() ([]string, error) {

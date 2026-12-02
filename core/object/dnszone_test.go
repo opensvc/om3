@@ -53,3 +53,32 @@ func TestTheDNSUIDReference(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(conf), 0o600))
 	assert.Equal(t, "953", newSvc().Config().GetString(key.Parse("env.uid")))
 }
+
+// The {dnsaddr} and {dnsport} references give listener.dns_addr and
+// listener.dns_port, where the daemon serves the zones to the nameserver of
+// the node, and {dnsnotifyport} listener.dns_notify_port, the port that
+// nameserver listens on, their defaults when unset.
+func TestTheDNSAddrAndPortReferences(t *testing.T) {
+	env := testhelper.Setup(t)
+	p, err := naming.ParsePath("system/svc/dns")
+	require.NoError(t, err)
+	primary := func() string {
+		o, err := object.NewSvc(p, object.WithVolatile(true), object.WithConfigData(map[string]map[string]string{
+			"env": {"primary": "{dnsaddr}@{dnsport}", "port": "{dnsnotifyport}"},
+		}))
+		require.NoError(t, err)
+		return o.Config().GetString(key.Parse("env.primary")) + " " + o.Config().GetString(key.Parse("env.port"))
+	}
+	conf := "[cluster]\nname = cluster1\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(conf), 0o600))
+	assert.Equal(t, "127.0.0.1@953 53", primary())
+
+	conf += "[listener]\ndns_addr = ::1\ndns_port = 5353\ndns_notify_port = 1053\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(conf), 0o600))
+	assert.Equal(t, "::1@5353 1053", primary())
+
+	// 0 is the port the daemon uses for it.
+	conf = "[cluster]\nname = cluster1\n[listener]\ndns_port = 0\ndns_notify_port = 0\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(conf), 0o600))
+	assert.Equal(t, "127.0.0.1@953 53", primary())
+}

@@ -562,6 +562,24 @@ func (t *core) Dereference(ref string) (string, error) {
 		} else {
 			return strconv.Itoa(cluster.DNSUID()), nil
 		}
+	case "dnsaddr":
+		if cluster, err := t.Cluster(); err != nil {
+			return "", err
+		} else {
+			return cluster.DNSAddr(), nil
+		}
+	case "dnsport":
+		if cluster, err := t.Cluster(); err != nil {
+			return "", err
+		} else {
+			return strconv.Itoa(cluster.DNSPort()), nil
+		}
+	case "dnsnotifyport":
+		if cluster, err := t.Cluster(); err != nil {
+			return "", err
+		} else {
+			return strconv.Itoa(cluster.DNSNotifyPort()), nil
+		}
 	case "clusternodes":
 		if cluster, err := t.Cluster(); err != nil {
 			return "", err
