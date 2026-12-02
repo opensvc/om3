@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net"
 	"net/netip"
 	"os"
@@ -737,6 +738,35 @@ func TestAnUnprivilegedPrimaryPortIsSaid(t *testing.T) {
 	assert.Equal(t, "127.0.0.1:5301", m.status.Primary, "served")
 	assert.Contains(t, m.status.PrimaryError, "not privileged")
 }
+
+// The user of listener.dns_uid is compared as configured: a value out of
+// the range of the uids, cast to one, would allow another user.
+func TestTheUserOfTheNameserverIsNotCast(t *testing.T) {
+	m := primaryManager(t)
+	var owner uint32
+	prev := peerOwners
+	peerOwners = func(string, netip.AddrPort, netip.AddrPort) ([]uint32, error) {
+		return []uint32{owner}, nil
+	}
+	t.Cleanup(func() { peerOwners = prev })
+	client, server := netip.MustParseAddrPort("127.0.0.1:40000"), netip.MustParseAddrPort("127.0.0.1:953")
+	for _, tc := range []struct {
+		configured int64
+		owner      uint32
+		allowed    bool
+	}{
+		{64953, 64953, true},
+		{64953, 0, true},
+		{1<<32 + 1, 1, false},
+		{-1, math.MaxUint32, false},
+		{-1, 0, true},
+	} {
+		m.primaryUID.Store(tc.configured)
+		owner = tc.owner
+		assert.Equal(t, tc.allowed, m.peerAllowed("udp", client, server), "uid %d, configured %d", tc.owner, tc.configured)
+	}
+}
+
 // A rename moves the names made under the zone, and the targets naming
 // them, not the name of a PTR, an address under arpa, even when the zone is
 // a suffix of it.

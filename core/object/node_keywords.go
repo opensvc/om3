@@ -1009,6 +1009,7 @@ var (
 		Scopable:  true,
 		Section:   "listener",
 		Text:      keywords.NewText(fs, "text/kw/node/listener.dns_uid"),
+		Validate:  validDNSUID,
 	}
 	kwNodeListenerUXOwnerGroup = keywords.Keyword{
 		Default: "opensvc",
@@ -2796,6 +2797,16 @@ func validDNSExpire(value string) error {
 		return fmt.Errorf("%s is below %s, a refresh and a retry of the nameservers", value, converters.FormatDuration(cluster.DNSExpireMin))
 	case *d > cluster.DNSExpireMax:
 		return fmt.Errorf("%s is above %ds, the largest expiry a SOA holds", value, int64(cluster.DNSExpireMax/time.Second))
+	}
+	return nil
+}
+
+// validDNSUID refuses a user of the nameserver of the node that is no uid:
+// cast to one, it would allow another user to query the zones.
+func validDNSUID(value string) error {
+	uid, err := strconv.ParseUint(value, 10, 32)
+	if err != nil || uid == math.MaxUint32 {
+		return fmt.Errorf("%s is not a uid: from 0 to %d", value, uint32(math.MaxUint32-1))
 	}
 	return nil
 }

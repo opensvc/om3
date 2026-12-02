@@ -78,6 +78,12 @@ func TestValidDNSPort(t *testing.T) {
 // served with them: a link-local or zoned address of the primary, a zone
 // no record could be made under, a contact the SOA can not name.
 func TestTheDNSSettingsAreValidated(t *testing.T) {
+	for _, v := range []string{"0", "953", "64953", "4294967294"} {
+		require.NoError(t, validDNSUID(v), v)
+	}
+	for _, v := range []string{"-1", "4294967295", "4294967296", "4294967297", "x", ""} {
+		require.Error(t, validDNSUID(v), v)
+	}
 	for _, v := range []string{"1h", "65s", "90", "136y"} {
 		require.NoError(t, validDNSExpire(v), v)
 	}

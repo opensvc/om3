@@ -9,3 +9,5 @@ and refuses the queries of any other user, and of a client it does not find
 there, as one on another host or in a network namespace of its own: the
 names and addresses of the cluster are not listed to every user of the
 node.
+
+A uid, from 0 to 4294967294.

@@ -103,9 +103,11 @@ func (t *Manager) peerAllowed(network string, client, server netip.AddrPort) boo
 		t.refusals.say(t, "", fmt.Sprintf("%s %s: no socket of the node sends it: a client on another host, in a network namespace of its own, or gone, as one waiting while the daemon restarted", network, client))
 		return false
 	}
-	allowed := uint32(t.primaryUID.Load())
+	// compared as read, not cast to an uid: a value out of the range of
+	// the uids, as in a configuration edited by hand, allows no one
+	allowed := t.primaryUID.Load()
 	for _, uid := range uids {
-		if uid != 0 && uid != allowed {
+		if uid != 0 && int64(uid) != allowed {
 			t.refusals.say(t, strconv.FormatUint(uint64(uid), 10), fmt.Sprintf("%s %s", network, client))
 			return false
 		}
