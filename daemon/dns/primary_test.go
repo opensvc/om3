@@ -381,6 +381,8 @@ func TestTheRecordsOfThePeersOutliveARestart(t *testing.T) {
 	m := primaryManager(t)
 	m.localhost = "node1"
 	m.clusterConfig.Nodes = []string{"node1", "node2"}
+	daemonsubsystem.DataDns.Set("node2", &daemonsubsystem.Dns{RefreshedAt: time.Now()})
+	t.Cleanup(func() { daemonsubsystem.DataDns.Unset("node2") })
 	for _, nodename := range []string{"node1", "node2", "node9"} {
 		update(m, &msgbus.InstanceStatusUpdated{
 			Path: naming.Path{Name: "web", Namespace: "ns1", Kind: naming.KindSvc},
@@ -783,4 +785,49 @@ func TestARenameOfTheZoneKeepsThePTRNames(t *testing.T) {
 	} {
 		assert.Equal(t, tc.want, renameRecordZone(tc.record, "in-addr.arpa", "prod1.example.com"), tc.record.Type)
 	}
+}
+
+// The file of the records says a peer has all its instances in it once the
+// peer published its zones refreshed, which it does once the daemon received
+// every instance of it, not on the first of its instances; and keeps saying
+// it of a peer the file read at start said it of.
+func TestThePeersCoveredAreTheOnesRefreshed(t *testing.T) {
+	web := naming.Path{Name: "web", Namespace: "ns1", Kind: naming.KindSvc}
+	stage := func(m *Manager) {
+		update(m, &msgbus.InstanceStatusUpdated{
+			Path: web,
+			Node: "node2",
+			Value: instance.Status{
+				Avail: status.Up,
+				Resources: instance.ResourceStatuses{
+					"ip#1": resource.Status{Status: status.Up, Info: map[string]any{resource.IPAddrInfoKey: "10.100.0.7"}},
+				},
+			},
+		})
+	}
+	restart := func(m *Manager) *Manager {
+		r := dnsManager(t)
+		r.localhost = "node1"
+		r.clusterConfig = m.clusterConfig
+		r.loadRecords()
+		return r
+	}
+	m := primaryManager(t)
+	m.localhost = "node1"
+	m.clusterConfig.Nodes = []string{"node1", "node2"}
+	stage(m)
+	m.saveRecords()
+	assert.NotContains(t, restart(m).nodesSaved, "node2", "an instance of the peer, its zones not refreshed")
+
+	daemonsubsystem.DataDns.Set("node2", &daemonsubsystem.Dns{RefreshedAt: time.Now()})
+	t.Cleanup(func() { daemonsubsystem.DataDns.Unset("node2") })
+	m.stateChanged = true
+	m.saveRecords()
+	restarted := restart(m)
+	assert.Contains(t, restarted.nodesSaved, "node2", "the peer refreshed")
+
+	daemonsubsystem.DataDns.Unset("node2")
+	restarted.stateChanged = true
+	restarted.saveRecords()
+	assert.Contains(t, restart(restarted).nodesSaved, "node2", "saved again by a daemon that read it covered")
 }

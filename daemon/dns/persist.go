@@ -12,6 +12,7 @@ import (
 	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/core/rawconfig"
+	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
 	"github.com/opensvc/om3/v3/daemon/hb/hbctrl"
 )
 
@@ -41,8 +42,10 @@ type (
 		// Zone is the cluster zone the records were named under.
 		Zone string `json:"zone"`
 
-		// Nodes are the nodes whose instances the file holds all of:
-		// the ones the daemon heard from, or held the records of.
+		// Nodes are the peers whose instances the file holds all of:
+		// the ones that published their zones refreshed, which they do
+		// once the daemon received every instance of theirs, and the
+		// ones the file read at start held all of.
 		Nodes []string `json:"nodes"`
 
 		Instances []savedInstance `json:"instances"`
@@ -82,7 +85,14 @@ func (t *Manager) saveRecords() {
 		return
 	}
 	data := savedRecords{SavedAt: time.Now(), Zone: t.dnsZone(), Instances: make([]savedInstance, 0, len(t.state))}
-	nodes := make(map[string]struct{})
+	if t.nodesSaved == nil {
+		t.nodesSaved = make(map[string]struct{})
+	}
+	for _, nodename := range t.clusterConfig.Nodes {
+		if d := daemonsubsystem.DataDns.Get(nodename); nodename != t.localhost && d != nil && !d.RefreshedAt.IsZero() {
+			t.nodesSaved[nodename] = struct{}{}
+		}
+	}
 	for key, recordMap := range t.state {
 		records := make([]Record, 0, len(recordMap))
 		for _, record := range recordMap {
@@ -99,15 +109,11 @@ func (t *Manager) saveRecords() {
 			return a.Content < b.Content
 		})
 		data.Instances = append(data.Instances, savedInstance{Path: key.path, Node: key.node, Records: records})
-		nodes[key.node] = struct{}{}
 	}
 	for _, nodename := range t.clusterConfig.Nodes {
-		if node.MonitorData.GetByNode(nodename) != nil {
-			nodes[nodename] = struct{}{}
+		if _, ok := t.nodesSaved[nodename]; ok {
+			data.Nodes = append(data.Nodes, nodename)
 		}
-	}
-	for nodename := range nodes {
-		data.Nodes = append(data.Nodes, nodename)
 	}
 	sort.Strings(data.Nodes)
 	sort.Slice(data.Instances, func(i, j int) bool {

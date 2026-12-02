@@ -137,8 +137,9 @@ type (
 		// were last saved.
 		stateChanged bool
 
-		// nodesSaved are the peers whose instances the file of the
-		// records read at start held all of.
+		// nodesSaved are the peers whose instances the records hold
+		// all of: the ones the file read at start held all of, and the
+		// ones that published their zones refreshed since.
 		nodesSaved map[string]struct{}
 
 		// zoneRRCache are the records of the zones as last built, by
