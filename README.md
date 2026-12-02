@@ -36,6 +36,15 @@ Then open an `ox` session and watch it move around the cluster.
 Browse [ready-to-use templates](https://github.com/opensvc/opensvc_templates) — VIPs,
 cluster DNS, ingress gateways, ACME, HA NFS, meshed VPN backend networks, and more.
 
+## Links
+
+* [www.opensvc.com](https://www.opensvc.com) — the OpenSVC project site
+* [book.opensvc.com](https://book.opensvc.com) — the documentation
+* [om3-webapp](https://github.com/opensvc/om3-webapp) — the web interface of an om3
+  cluster, on the daemon API
+* [oc3-frontend](https://github.com/opensvc/oc3-frontend) — the web interface of the
+  OpenSVC collector, on the [oc3](https://github.com/opensvc/oc3) API
+
 ## Docker Image Signing
 
 All OpenSVC Docker images published to `ghcr.io/opensvc` are signed with [Cosign](https://docs.sigstore.dev/cosign/) using Sigstore's keyless signing via GitHub Actions OIDC. The signing is performed automatically by the [release workflow](.github/workflows/release-go-docker-push-version.yml) on Git tag creation.
