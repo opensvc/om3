@@ -1,4 +1,6 @@
 The mailbox of the people in charge of the cluster zones, which their SOA
-names, as `dns-admin@example.com`.
+names, as `dns-admin@example.com`, or the mailbox written as a name, as
+`hostmaster.example.com`. A local part with a space or a character of the
+zone files, as `;`, is refused.
 
 Unset, the SOA names the hostmaster of the zone, `hostmaster.<clustername>`.

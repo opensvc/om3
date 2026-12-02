@@ -6,7 +6,8 @@ query.
 The nameserver of the node, as the Unbound of the DNS template v4, transfers
 the zones from there, and keeps answering from its copy while the daemon is
 down. The default, the loopback, keeps the zones on the node: the transfers
-are not signed.
+are not signed. A link-local IPv6 address, or one with a zone, is refused:
+the daemon could not tell the user of its clients.
 
 The `{dnsaddr}` reference gives it to the templates, as the DNS template v4
 reads it to name the primary of its zones.

@@ -4,7 +4,8 @@ instances run on, as `<name>.<namespace>.<kind>.<node>.node.<zone>`.
 
 A zone under a domain the site owns, as `prod1.dc1.example.com`, lets its
 nameservers delegate the zone to the cluster nameservers, or forward it to
-them. Unset, the zone is the cluster name.
+them. Unset, the zone is the cluster name. It is a name of letters, digits
+and hyphens, in lower case as served.
 
 The `{fqdn}` and `{domain}` references keep the cluster name: they name
 paths and devices, as the image of a loop disk or the name of a crypt

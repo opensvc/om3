@@ -6,3 +6,6 @@ SERVFAIL for the zone.
 The copy must outlast a restart or an upgrade of the daemons, all at once
 included; past the expiry, a node whose daemon stays down answers no
 address of the zone rather than old ones.
+
+Between 65s, a refresh and a retry of the nameservers, and 136 years,
+the largest expiry a SOA holds.

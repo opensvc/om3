@@ -482,6 +482,19 @@ func TestOldRecordsAreNotRead(t *testing.T) {
 	m.loadRecords()
 	assert.Equal(t, []string{"10.100.0.7"}, aRecords(m, "web.ns1.svc.node2.node.cluster1."))
 	assert.Empty(t, aRecords(m, "x y.cluster1."), "a record of names not plain labels")
+
+	// an expiry below the bounds, as edited by hand, keeps the records as
+	// long as the SOA says
+	m = primaryManager(t)
+	m.localhost = "node1"
+	m.clusterConfig.Nodes = []string{"node1", "node2"}
+	m.clusterConfig.DNSExpire = 500 * time.Millisecond
+	data.SavedAt = time.Now().Add(-30 * time.Second)
+	b, err = json.Marshal(data)
+	require.NoError(t, err)
+	require.NoError(t, writeSynced(recordsFile(), b))
+	m.loadRecords()
+	assert.Equal(t, []string{"10.100.0.7"}, aRecords(m, "web.ns1.svc.node2.node.cluster1."))
 }
 
 // A hostname carrying the text of another record, or a zone file directive,

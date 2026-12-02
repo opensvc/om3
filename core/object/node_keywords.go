@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/daemon/daemonenv"
 	"github.com/opensvc/om3/v3/util/converters"
+	"github.com/opensvc/om3/v3/util/dnsname"
 	"github.com/opensvc/om3/v3/util/key"
 	"github.com/opensvc/om3/v3/util/sizeconv"
 )
@@ -976,6 +978,7 @@ var (
 		Group:    nodeGroupDNS.ID,
 		Scopable: true,
 		Section:  "listener",
+		Validate: validDNSAddr,
 		Text:     keywords.NewText(fs, "text/kw/node/listener.dns_addr"),
 	}
 	kwNodeListenerDNSPort = keywords.Keyword{
@@ -1161,11 +1164,12 @@ var (
 		Text:      keywords.NewText(fs, "text/kw/node/cluster.dns_reverse"),
 	}
 	kwNodeClusterDNSZone = keywords.Keyword{
-		Example: "prod1.dc1.example.com",
-		Option:  "dns_zone",
-		Group:   nodeGroupDNS.ID,
-		Section: "cluster",
-		Text:    keywords.NewText(fs, "text/kw/node/cluster.dns_zone"),
+		Example:  "prod1.dc1.example.com",
+		Option:   "dns_zone",
+		Group:    nodeGroupDNS.ID,
+		Section:  "cluster",
+		Validate: validDNSZone,
+		Text:     keywords.NewText(fs, "text/kw/node/cluster.dns_zone"),
 	}
 	kwNodeClusterDNSExpire = keywords.Keyword{
 		Converter: converters.Duration,
@@ -1174,13 +1178,15 @@ var (
 		Group:     nodeGroupDNS.ID,
 		Section:   "cluster",
 		Text:      keywords.NewText(fs, "text/kw/node/cluster.dns_expire"),
+		Validate:  validDNSExpire,
 	}
 	kwNodeClusterDNSContact = keywords.Keyword{
-		Example: "dns-admin@example.com",
-		Option:  "dns_contact",
-		Group:   nodeGroupDNS.ID,
-		Section: "cluster",
-		Text:    keywords.NewText(fs, "text/kw/node/cluster.dns_contact"),
+		Example:  "dns-admin@example.com",
+		Option:   "dns_contact",
+		Group:    nodeGroupDNS.ID,
+		Section:  "cluster",
+		Validate: validDNSContact,
+		Text:     keywords.NewText(fs, "text/kw/node/cluster.dns_contact"),
 	}
 	kwNodeClusterCA = keywords.Keyword{
 		DefaultText: keywords.NewText(fs, "text/kw/node/cluster.ca.default"),
@@ -2770,6 +2776,76 @@ func validDNSPort(value string) error {
 	}
 	if port > 65535 {
 		return fmt.Errorf("%d is not a port: above 65535", port)
+	}
+	return nil
+}
+
+// validDNSExpire refuses an expiry of the cluster zones out of the bounds
+// a SOA holds and the nameservers keep their copy through.
+func validDNSExpire(value string) error {
+	v, err := converters.Duration.Convert(value)
+	if err != nil {
+		return err
+	}
+	d, ok := v.(*time.Duration)
+	if !ok || d == nil {
+		return nil
+	}
+	switch {
+	case *d < cluster.DNSExpireMin:
+		return fmt.Errorf("%s is below %s, a refresh and a retry of the nameservers", value, converters.FormatDuration(cluster.DNSExpireMin))
+	case *d > cluster.DNSExpireMax:
+		return fmt.Errorf("%s is above %ds, the largest expiry a SOA holds", value, int64(cluster.DNSExpireMax/time.Second))
+	}
+	return nil
+}
+
+// validDNSAddr refuses a link-local IPv6 address, or one with a zone, as the
+// address the daemon serves the zones on: its clients carry the zone of the
+// interface, which the check of their user does not resolve, so every
+// transfer would be refused.
+func validDNSAddr(value string) error {
+	if strings.Contains(value, "%") {
+		return fmt.Errorf("%s: an address with a zone is not supported", value)
+	}
+	if addr, err := netip.ParseAddr(value); err == nil && addr.Is6() && addr.IsLinkLocalUnicast() {
+		return fmt.Errorf("%s: a link-local address is not supported", value)
+	}
+	return nil
+}
+
+// validDNSZone refuses a cluster zone whose name no record could be made
+// under: the zone would be served with no record, not even its SOA, which
+// names hostmaster.<zone>, the longest name made under the zone apart
+// from the names of the objects, and ns<n>.<zone>.
+func validDNSZone(value string) error {
+	if err := dnsname.CheckName(value); err != nil {
+		return err
+	}
+	if err := dnsname.CheckName("hostmaster." + value); err != nil {
+		return fmt.Errorf("the names of the zone are too long: %w", err)
+	}
+	return nil
+}
+
+// validDNSContact refuses a contact of the cluster zones the SOA can not
+// name: a mail address, its local part with no space nor special character
+// of the zone files, or the mailbox written as a name.
+func validDNSContact(value string) error {
+	local, domain, ok := strings.Cut(value, "@")
+	if !ok {
+		return dnsname.CheckName(value)
+	}
+	if local == "" || len(local) > 63 {
+		return fmt.Errorf("%s: the local part is empty or longer than 63 characters", value)
+	}
+	for _, r := range local {
+		if r <= ' ' || r > '~' || strings.ContainsRune(`@;()"\`, r) {
+			return fmt.Errorf("%s: the local part holds the character %q", value, r)
+		}
+	}
+	if err := dnsname.CheckName(domain); err != nil {
+		return fmt.Errorf("%s: %w", value, err)
 	}
 	return nil
 }

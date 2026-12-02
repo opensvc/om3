@@ -9,6 +9,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/daemon/hb/hbctrl"
@@ -215,10 +216,14 @@ func (t *Manager) expireUnheardOrphans(now time.Time) {
 	}
 }
 
-// zoneExpire returns the expiry of the zones, cluster.dns_expire.
+// zoneExpire returns the expiry of the zones, cluster.dns_expire, which
+// the SOA says and the records saved are kept for. A value out of bounds,
+// as in a configuration edited by hand, is brought back in: a SOA the
+// nameservers refuse would fail every zone.
 func (t *Manager) zoneExpire() time.Duration {
-	if t.clusterConfig.DNSExpire > 0 {
-		return t.clusterConfig.DNSExpire
+	expire := t.clusterConfig.DNSExpire
+	if expire <= 0 {
+		expire = defaultExpire
 	}
-	return defaultExpire
+	return min(cluster.DNSExpireMax, max(cluster.DNSExpireMin, expire))
 }

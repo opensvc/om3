@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"math"
 	"strings"
 	"time"
 
@@ -8,6 +9,14 @@ import (
 
 	"github.com/opensvc/om3/v3/util/deepcopy"
 	"github.com/opensvc/om3/v3/util/file"
+)
+
+// DNSExpireMin and DNSExpireMax bound cluster.dns_expire: the expiry
+// outlasts a refresh and a retry of the nameservers, 60s and 5s, else they
+// drop their copy between two transfers, and fits the 32 bits of the SOA.
+const (
+	DNSExpireMin = 65 * time.Second
+	DNSExpireMax = math.MaxUint32 * time.Second
 )
 
 type (

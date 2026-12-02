@@ -2,6 +2,7 @@ package dns
 
 import (
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -548,6 +549,18 @@ func TestTheSOAOfTheClusterZones(t *testing.T) {
 	m.clusterConfig.DNSExpire = 2 * time.Hour
 	m.clusterConfig.DNSContact = "dns.admin@example.com"
 	require.Equal(t, `ns1.cluster1. dns\.admin.example.com. 1 60 5 7200 5`, soa())
+
+	// out of bounds, as edited by hand: brought back in, the SOA parsing
+	for expire, want := range map[time.Duration]string{
+		200 * 365 * 24 * time.Hour: "4294967295",
+		500 * time.Millisecond:     "65",
+	} {
+		m.clusterConfig.DNSExpire = expire
+		content := soa()
+		require.Equal(t, want, strings.Fields(content)[5], expire)
+		_, err := rrOf(Record{Name: "cluster1.", Type: "SOA", TTL: 60, Content: content}, 1)
+		require.NoError(t, err, expire)
+	}
 }
 
 // A mailbox is written in the SOA as a domain name, its local part the first

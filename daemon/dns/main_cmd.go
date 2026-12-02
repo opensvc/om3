@@ -620,11 +620,7 @@ func (t *Manager) zoneApex(zoneName string) Zone {
 	if len(t.clusterConfig.DNS) == 0 {
 		return zone
 	}
-	expire := t.clusterConfig.DNSExpire
-	if expire <= 0 {
-		expire = defaultExpire
-	}
-	soaContent := fmt.Sprintf("%s %s %d %d %d %d %d", t.nsName(0), t.soaContact(), serial, refresh, retry, int(expire.Seconds()), minimum)
+	soaContent := fmt.Sprintf("%s %s %d %d %d %d %d", t.nsName(0), t.soaContact(), serial, refresh, retry, int(t.zoneExpire().Seconds()), minimum)
 	zone = append(zone, Record{
 		Name:     zoneName,
 		DomainID: -1,
