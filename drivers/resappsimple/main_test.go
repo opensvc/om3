@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -46,7 +47,12 @@ func getActionContext() (ctx context.Context, cancel context.CancelFunc) {
 	return
 }
 
+// WithLoggerAndPgApp makes the resource of a test, with an object id of its
+// own: a simple app with no check is up when a process carries its
+// identity, and processes left running by another test, of this package or
+// of another one run in parallel, carried the nil id with the same rid.
 func WithLoggerAndPgApp(app T) T {
+	app.ObjectID = uuid.New()
 	app.SetLoggerForTest(log)
 	if err := app.SetRID("foo"); err != nil {
 		panic(err)
