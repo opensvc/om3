@@ -87,8 +87,8 @@ func TestStart(t *testing.T) {
 		ctx, cancel := getActionContext()
 		defer cancel()
 		assert.Nil(t, app.Start(ctx), startReturnMsg)
-		time.Sleep(20 * time.Millisecond) // give time for file start cmd does its job
-		assert.True(t, file.Exists(filename), "missing start cmd !")
+		// the start returns once the command is started, not done
+		assert.Eventually(t, func() bool { return file.Exists(filename) }, 5*time.Second, 10*time.Millisecond, "missing start cmd !")
 	})
 
 	t.Run("status is up as soon as start returns", func(t *testing.T) {
