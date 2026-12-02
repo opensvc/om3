@@ -1073,17 +1073,19 @@ func keyChangedOn(from, to *xconfig.T, k key.T, scopes []string) (string, bool) 
 }
 
 // rbacScopes is the nodes the keywords are compared on: the ones the object
-// runs on before the write and after it, its drp nodes with them, and this
-// one, which answers for a configuration that names no node. A keyword
-// scoped to a drp node, as cap_drop@drpnodes, is one the object runs with
-// there.
+// runs on before the write and after it, its drp nodes and its encap nodes
+// with them, and this one, which answers for a configuration that names no
+// node. A keyword scoped to a drp node, as cap_drop@drpnodes, is one the
+// object runs with there, and one scoped to an encap node, as
+// cap_drop@encapnodes, is one the agent of the guest runs its encapsulated
+// resources with.
 func rbacScopes(cfgs ...*xconfig.T) []string {
 	set := map[string]bool{hostname.Hostname(): true}
 	for _, cfg := range cfgs {
 		if cfg == nil {
 			continue
 		}
-		for _, option := range []string{"nodes", "drpnodes"} {
+		for _, option := range []string{"nodes", "drpnodes", "encapnodes"} {
 			for _, nodename := range cfg.GetStrings(key.New("DEFAULT", option)) {
 				set[nodename] = true
 			}
