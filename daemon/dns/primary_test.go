@@ -90,6 +90,19 @@ func TestARecordChangeGivesItsZoneANewSerial(t *testing.T) {
 	assert.Equal(t, beforeReverse, m.zoneSerial(reverseZone))
 }
 
+// A cluster.dns_zone written with capitals is served, its names in lower
+// case, as the names asked are compared.
+func TestAZoneWithCapitalsIsServed(t *testing.T) {
+	m := primaryManager(t)
+	m.clusterConfig.DNSZone = "Prod1.Example.com"
+	m.setClusterRecords()
+	m.markAllDirty()
+	m.flushDirtyZones()
+	assert.Equal(t, "prod1.example.com.", m.zoneOfName("web.ns1.svc.Prod1.Example.com."))
+	assert.Equal(t, dns.RcodeSuccess, m.primaryAnswerOf("Prod1.Example.com.", dns.TypeSOA).rcode)
+	assert.Equal(t, dns.RcodeSuccess, m.primaryAnswerOf("prod1.example.com.", dns.TypeSOA).rcode)
+}
+
 // The primary answers the SOA of a served zone, with its serial, and its
 // records for a transfer, refuses any other query, and every query until
 // the zones are complete.

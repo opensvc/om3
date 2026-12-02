@@ -113,13 +113,14 @@ type (
 	}
 )
 
-// Zone returns the apex of the cluster zone, without its final dot:
-// cluster.dns_zone, else the cluster name.
+// Zone returns the apex of the cluster zone, without its final dot and in
+// lower case, as the names asked are compared: cluster.dns_zone, else the
+// cluster name.
 func (t *Config) Zone() string {
 	if t.DNSZone != "" {
-		return strings.TrimSuffix(t.DNSZone, ".")
+		return strings.ToLower(strings.TrimSuffix(t.DNSZone, "."))
 	}
-	return t.Name
+	return strings.ToLower(t.Name)
 }
 
 func (t *Config) Secret() string {

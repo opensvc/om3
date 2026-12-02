@@ -63,13 +63,14 @@ func (t *Ccfg) Name() string {
 	return t.config.GetString(k)
 }
 
-// DNSZone returns the apex of the cluster zone, without its final dot:
-// cluster.dns_zone, else the cluster name.
+// DNSZone returns the apex of the cluster zone, without its final dot and in
+// lower case, as the names asked are compared: cluster.dns_zone, else the
+// cluster name.
 func (t *Ccfg) DNSZone() string {
 	if s := t.config.GetString(key.New("cluster", "dns_zone")); s != "" {
-		return strings.TrimSuffix(s, ".")
+		return strings.ToLower(strings.TrimSuffix(s, "."))
 	}
-	return t.Name()
+	return strings.ToLower(t.Name())
 }
 
 // DNSUID returns listener.dns_uid, the uid of the nameserver of the node.
