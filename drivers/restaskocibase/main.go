@@ -70,6 +70,8 @@ type (
 		ReadOnly        string         `json:"read_only"`
 		Sysctl          []string       `json:"sysctl"`
 		Limit           ulimit.Config  `json:"limit"`
+		CapAdd          []string       `json:"cap_add"`
+		CapDrop         []string       `json:"cap_drop"`
 		StopTimeout     *time.Duration `json:"stop_timeout"`
 		RegistryCreds   string         `json:"registry_creds"`
 		Registry        string         `json:"registry"`

@@ -1,1 +1,5 @@
 Give extended privileges to the container.
+
+The engine gives a privileged container every capability, whatever the
+`--cap-add` and `--cap-drop` options: `cap_add` and `cap_drop` are refused
+with it.

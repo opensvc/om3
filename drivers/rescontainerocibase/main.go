@@ -105,6 +105,8 @@ type (
 		QuiesceTimeout  *time.Duration `json:"quiesce_timeout"`
 		Sysctl          []string       `json:"sysctl"`
 		Limit           ulimit.Config  `json:"limit"`
+		CapAdd          []string       `json:"cap_add"`
+		CapDrop         []string       `json:"cap_drop"`
 		LogOutputs      bool           `json:"log_outputs"`
 		UXGrant         []string       `json:"uxgrant"`
 

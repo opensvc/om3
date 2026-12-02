@@ -218,6 +218,11 @@ func (ea *ExecutorArg) RunArgsBase(ctx context.Context) (*args.T, error) {
 	a.Append(ea.runArgsCGroupParent()...)
 	a.Append(ea.runArgsSysctl()...)
 	a.Append(ea.runArgsUlimit(runArgs)...)
+	if caps, err := ea.runArgsCapabilities(runArgs); err != nil {
+		return nil, err
+	} else {
+		a.Append(caps...)
+	}
 
 	for _, v := range bt.Devices {
 		runArgs.DropOptionAndExactValue("--device", v)

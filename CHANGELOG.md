@@ -1772,6 +1772,28 @@ which share the same executor.
     `limit_core` and `limit_memlock` are the exception, and require the
     root grant.
 
+* **New keywords, `cap_add` and `cap_drop`:**
+    The Linux capabilities added to and taken from those the engine gives a
+    docker, podman or oci container or task, passed as `--cap-add` and
+    `--cap-drop`: names in any case, with or without the `CAP_` prefix, or
+    `ALL`, a name of no capability refused by the validation.
+    `cap_drop = ALL` with `cap_add` gives the same capabilities under docker
+    and podman, whose default sets differ, 14 and 11.
+
+    They add to the same options of `run_args`, which keep working: a drop
+    written there is not lifted by a keyword. A capability both added and
+    dropped, which docker resolves by the add and podman refuses, and either
+    keyword on a `privileged` container, which the engines give every
+    capability, are refused as the container starts.
+
+* **New rbac, the capabilities of a container or a task:**
+    `cap_add` requires the root grant, whatever its value, as `run_args`
+    and its `--cap-add` do. The administrator of a namespace sets `cap_drop`
+    and adds to it; taking a capability out of it, by a set, an unset, a
+    node scope, a reference or `DEFAULT`, requires the root grant: a drop
+    root wrote, as on a container in the network of the node, is a
+    confinement the namespace may not lift.
+
 * **Changed behaviour, the anonymous volumes of a removed container:**
     A container removed by om, at the stop of a `rm = true` container, at
     every run of a task, before a start finding a leftover, and at

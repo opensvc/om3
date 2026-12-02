@@ -8,3 +8,6 @@ restart policy, and restarts the containers.
 A `--cgroup-parent` or a `--cgroups` option is refused with it too: the
 engine would place the container out of the slice om sets the network filter
 on. om places the container in the slice of its process group.
+
+The `--cap-add` and `--cap-drop` options are kept with the `cap_add` and
+`cap_drop` keywords, which add to them.

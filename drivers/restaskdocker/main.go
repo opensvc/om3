@@ -82,6 +82,8 @@ func (t *T) GetContainerDetached() restaskocibase.ContainerTasker {
 			ReadOnly:                  t.ReadOnly,
 			Sysctl:                    t.Sysctl,
 			Limit:                     t.Limit,
+			CapAdd:                    t.CapAdd,
+			CapDrop:                   t.CapDrop,
 			StopTimeout:               t.StopTimeout,
 			RegistryCreds:             t.RegistryCreds,
 			Registry:                  t.Registry,

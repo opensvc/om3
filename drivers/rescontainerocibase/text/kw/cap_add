@@ -1,0 +1,19 @@
+The Linux capabilities to add to those the engine gives the container, as
+`--cap-add`: names as `NET_BIND_SERVICE`, in any case, with or without the
+`CAP_` prefix, or `ALL`. A name of no capability is refused by the
+validation.
+
+With `cap_drop = ALL`, the container holds the capabilities listed here and
+no other, whatever the default set of the engine: docker gives 14, podman 11,
+without `NET_RAW`, `MKNOD` and `AUDIT_WRITE`.
+
+For a `user` other than root, docker leaves an added capability in the
+bounding set only: the process gets it from a file capability of its binary,
+and the kernel refuses to execute a binary whose file capability is out of
+the bounding set. podman gives it to the process too, as an ambient
+capability.
+
+Added to the `--cap-add` of `run_args`. A capability also dropped, by
+`cap_drop` or the `run_args`, and either keyword on a `privileged` container,
+which the engine gives every capability, are refused as the container
+starts.

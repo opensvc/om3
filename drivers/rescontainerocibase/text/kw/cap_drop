@@ -1,0 +1,11 @@
+The Linux capabilities to take from those the engine gives the container, as
+`--cap-drop`: names as `NET_RAW`, in any case, with or without the `CAP_`
+prefix, or `ALL`, the container then holding the capabilities of `cap_add`
+alone. A name of no capability is refused by the validation.
+
+A process of the container can not gain a dropped capability, by a setuid
+root program or a file capability included.
+
+Added to the `--cap-drop` of `run_args`: a drop written there is not lifted
+by this keyword. Refused as the container starts on a `privileged` one,
+which the engine gives every capability.

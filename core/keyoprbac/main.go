@@ -21,6 +21,7 @@ import (
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/netrule"
 	"github.com/opensvc/om3/v3/daemon/rbac"
+	"github.com/opensvc/om3/v3/util/capability"
 	"github.com/opensvc/om3/v3/util/hostname"
 )
 
@@ -428,6 +429,68 @@ type netReference struct {
 // netReaderRoles are the roles on a namespace letting a rule name it.
 var netReaderRoles = []rbac.Role{rbac.RoleGuest, rbac.RoleOperator, rbac.RoleAdmin}
 
+// capAddRule asks for the root grant to add capabilities to a container or
+// a task, whatever they are: an added capability is a privilege of the
+// node the container gets, as the run_args giving it ask for the root grant.
+var capAddRule = Rule{
+	Grant:  rbac.GrantRoot,
+	Reason: reasonCapAdd,
+}
+
+const reasonCapAdd = "adding capabilities to a container requires the root grant"
+
+// capDropRule says the capabilities a container or a task drops may be
+// added to by any user, and taken out by the root grant alone: a drop root
+// wrote, as on a container sharing the network of the node, is a confinement
+// the administrator of the namespace may not lift.
+//
+// The value alone does not say it: what is taken out depends on the value
+// before the write. So the rule here holds the sentence, for the
+// documentation of the keyword, and denies nothing: the api judges the
+// change with DeniedCapDrop.
+var capDropRule = Rule{
+	Grant:  rbac.GrantRoot,
+	Reason: reasonCapDrop,
+	Denies: func(string, Section) bool { return false },
+	// Unsetting is a change DeniedCapDrop judges, the value before known.
+	MayUnset: true,
+}
+
+const reasonCapDrop = "any user may add a capability to it, and taking one out of it requires the root grant"
+
+// DeniedCapDrop returns the reason these grants are not enough to change a
+// cap_drop keyword from the value before to the value after, or nil when they
+// are: a capability the value before drops and the value after does not,
+// ALL included, asks for the root grant. A capability added, a name written
+// another way, or the order changed, takes nothing out, and neither does a
+// value dropping ALL: every capability the value before drops stays dropped.
+func DeniedCapDrop(grants rbac.Grants, option, before, after string) error {
+	option, _, _ = strings.Cut(option, "@")
+	if option != "cap_drop" || grants.HasGrant(rbac.GrantRoot) {
+		return nil
+	}
+	names := func(s string) []string {
+		if l, err := capability.CanonicalList(s); err == nil {
+			return l
+		}
+		return strings.Fields(strings.ToUpper(s))
+	}
+	kept := names(after)
+	if slices.Contains(kept, capability.All) {
+		return nil
+	}
+	var lifted []string
+	for _, name := range names(before) {
+		if !slices.Contains(kept, name) {
+			lifted = append(lifted, name)
+		}
+	}
+	if len(lifted) == 0 {
+		return nil
+	}
+	return fmt.Errorf("taking %s out of the capabilities dropped requires the root grant", strings.Join(lifted, ", "))
+}
+
 // DeniedNetRules returns the reason these grants are not enough to change a
 // net_rules keyword of an object of the namespace given from the value
 // before to the value after, or nil when they are.
@@ -638,6 +701,8 @@ var rules = map[string]Group{
 		"limit_vmem":    {},
 		// The filter of the network of the task, see netKeywords.
 		netrule.Keyword: netRule,
+		"cap_add":       capAddRule,
+		"cap_drop":      capDropRule,
 	}},
 	"container": {Rules: map[string]Rule{
 		"type": {
@@ -668,6 +733,8 @@ var rules = map[string]Group{
 		"volume_mounts": hostPathMountRule,
 		"devices":       devicesRule,
 		"privileged":    privilegedRule,
+		"cap_add":       capAddRule,
+		"cap_drop":      capDropRule,
 		"netns":         namespaceRule,
 		"pidns":         namespaceRule,
 		"ipcns":         namespaceRule,

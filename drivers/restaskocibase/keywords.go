@@ -323,5 +323,5 @@ var (
 			Scopable:   true,
 			Text:       keywords.NewText(fs, "text/kw/configs_environment"),
 		},
-	}, slices.Concat(rescontainerocibase.LimitKeywords, netwarden.Keywords(rescontainerocibase.GroupIsolation.ID))...)
+	}, slices.Concat(rescontainerocibase.LimitKeywords, rescontainerocibase.CapabilityKeywords, netwarden.Keywords(rescontainerocibase.GroupIsolation.ID))...)
 )

@@ -131,3 +131,48 @@ func (t BoundingSet) String() string {
 	}
 	return s
 }
+
+// All is the name standing for every capability, as the engines take it in
+// --cap-add and --cap-drop.
+const All = "ALL"
+
+// Canonical returns the capability named s, in any case, with or without its
+// CAP_ prefix, as the engines name it in --cap-add and --cap-drop: in upper
+// case, without the prefix, as NET_BIND_SERVICE, or All. A name of no
+// capability is an error.
+func Canonical(s string) (string, error) {
+	name := strings.ToUpper(strings.TrimSpace(s))
+	if name == All {
+		return All, nil
+	}
+	name = strings.TrimPrefix(name, "CAP_")
+	if _, ok := Number("CAP_" + name); !ok || name == "" {
+		return "", fmt.Errorf("%q is no capability", s)
+	}
+	return name, nil
+}
+
+// CanonicalList returns the capabilities of the whitespace separated list s
+// as Canonical names them, each once, in the order they are first named. A
+// name of no capability is an error.
+func CanonicalList(s string) ([]string, error) {
+	l := make([]string, 0)
+	for _, field := range strings.Fields(s) {
+		name, err := Canonical(field)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(l, name) {
+			l = append(l, name)
+		}
+	}
+	return l, nil
+}
+
+// ValidateList says whether s is a list of capabilities, for the keywords
+// taking one: a name of no capability, as a typo or a comma separated list,
+// is refused.
+func ValidateList(s string) error {
+	_, err := CanonicalList(s)
+	return err
+}
