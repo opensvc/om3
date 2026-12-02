@@ -84,6 +84,12 @@ func (g *trigger) ran(now time.Time, late bool) {
 	}
 }
 
+// onClusterConfigUpdated runs the entries on the cluster configuration of the
+// node changed, as a file rendered from its networks or its dns settings.
+func (t *T) onClusterConfigUpdated(c *msgbus.ClusterConfigUpdated) {
+	t.onEvent(c, naming.Path{})
+}
+
 func (t *T) onNetworkPeersUpdated(c *msgbus.NetworkPeersUpdated) {
 	t.onEvent(c, naming.Path{})
 }

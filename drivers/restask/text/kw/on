@@ -11,6 +11,9 @@ The kinds are:
   Its fields are `node`, `path` and `rid`, the resource, and the events of the
   other objects are not the task's.
 
+* `ClusterConfigUpdated`: the cluster configuration of the node changed, as
+  its networks or its dns settings. It has no field to filter on.
+
 * `NetworkPeersUpdated`: a node joined or left a network, the address of a
   node changed, or the tunnel to it. Its fields are `node` and `name`, the
   network.
@@ -26,3 +29,11 @@ A task installing again the files rendered from the networks with
     type = host
     install = fs#1
     on = NetworkPeersUpdated
+
+A task installing again the files rendered from the cluster configuration,
+as the networks and the dns settings a nameserver reads, has them follow it:
+
+    [task#refresh]
+    type = host
+    install = fs#1
+    on = ClusterConfigUpdated

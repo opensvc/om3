@@ -29,9 +29,11 @@ type (
 var (
 	// OnKinds are the event kinds an action can run on: the events of the
 	// node a file installed from what the node knows is to be installed
-	// again on, and the install of files of the object, which what reads
-	// them is to read again.
+	// again on, the cluster configuration and the peers of its networks,
+	// and the install of files of the object, which what reads them is to
+	// read again.
 	OnKinds = []string{
+		"ClusterConfigUpdated",
 		"FileInstalled",
 		"NetworkPeersUpdated",
 	}
