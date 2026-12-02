@@ -69,7 +69,11 @@ func (t Record) Key() recordKey {
 }
 
 func (t *Manager) onClusterConfigUpdated(c *msgbus.ClusterConfigUpdated) {
+	oldZone := t.dnsZone()
 	t.clusterConfig = c.Value
+	if oldZone != "" && oldZone != t.dnsZone() {
+		t.renameZone(oldZone)
+	}
 	if len(t.clusterConfig.Nodes) > 0 {
 		t.endOrphansOfLeftNodes()
 	}
@@ -94,6 +98,44 @@ func (t *Manager) onClusterConfigUpdated(c *msgbus.ClusterConfigUpdated) {
 	if t.primaryAddrC != nil {
 		t.pushPrimaryAddr()
 	}
+}
+
+// renameZone moves the records of the instances, the orphans with them, from
+// the zone oldZone to the current one: their names were made under it when
+// staged.
+func (t *Manager) renameZone(oldZone string) {
+	t.log.Infof("move the records of the instances from the zone %s to %s", oldZone, t.dnsZone())
+	for key, recordMap := range t.state {
+		p, err := naming.ParsePath(key.path)
+		if err != nil {
+			continue
+		}
+		renamed := make(map[recordKey]Record, len(recordMap))
+		for _, record := range recordMap {
+			moved := renameRecordZone(record, oldZone, t.dnsZone())
+			if moved != record {
+				t.pubDeleted(record, p, key.node)
+				t.pubUpdated(moved, p, key.node)
+			}
+			renamed[moved.Key()] = moved
+		}
+		t.setStateRecords(key, renamed)
+	}
+}
+
+// renameRecordZone returns the record with its name, and its content naming
+// a name, as the target of a SRV or a PTR, moved from the zone oldZone to
+// newZone. The name of a PTR is an address under arpa, never made under the
+// cluster zone, even one that is a suffix of it, as in-addr.arpa.
+func renameRecordZone(record Record, oldZone, newZone string) Record {
+	oldSuffix, newSuffix := "."+oldZone+".", "."+newZone+"."
+	if s, ok := strings.CutSuffix(record.Name, oldSuffix); ok && record.Type != "PTR" {
+		record.Name = s + newSuffix
+	}
+	if s, ok := strings.CutSuffix(record.Content, oldSuffix); ok {
+		record.Content = s + newSuffix
+	}
+	return record
 }
 
 func (t *Manager) pubDeleted(record Record, p naming.Path, node string) {

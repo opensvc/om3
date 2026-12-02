@@ -37,6 +37,9 @@ type (
 	savedRecords struct {
 		SavedAt time.Time `json:"saved_at"`
 
+		// Zone is the cluster zone the records were named under.
+		Zone string `json:"zone"`
+
 		// Nodes are the nodes whose instances the file holds all of:
 		// the ones the daemon heard from, or held the records of.
 		Nodes []string `json:"nodes"`
@@ -77,7 +80,7 @@ func (t *Manager) saveRecords() {
 	if !t.stateChanged {
 		return
 	}
-	data := savedRecords{SavedAt: time.Now(), Instances: make([]savedInstance, 0, len(t.state))}
+	data := savedRecords{SavedAt: time.Now(), Zone: t.dnsZone(), Instances: make([]savedInstance, 0, len(t.state))}
 	nodes := make(map[string]struct{})
 	for key, recordMap := range t.state {
 		records := make([]Record, 0, len(recordMap))
@@ -152,6 +155,10 @@ func (t *Manager) loadRecords() {
 		key := stateKey{path: inst.Path, node: inst.Node}
 		recordMap := make(map[recordKey]Record, len(inst.Records))
 		for _, record := range inst.Records {
+			if data.Zone != "" && data.Zone != t.dnsZone() {
+				// The zone was renamed while the daemon was down.
+				record = renameRecordZone(record, data.Zone, t.dnsZone())
+			}
 			if err := checkRecord(record); err != nil {
 				continue
 			}

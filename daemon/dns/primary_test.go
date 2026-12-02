@@ -414,6 +414,47 @@ func TestTheRecordsOfThePeersOutliveARestart(t *testing.T) {
 	assert.Empty(t, aRecords(restarted, "web.ns1.svc.node2.node.cluster1."))
 }
 
+// A rename of cluster.dns_zone moves the records of the instances to the new
+// zone, of a running daemon as of a daemon down at the rename: the records
+// saved say the zone they were named under.
+func TestARenameOfTheZoneMovesTheRecords(t *testing.T) {
+	m := primaryManager(t)
+	m.localhost = "node1"
+	m.clusterConfig.Nodes = []string{"node1", "node2"}
+	for _, nodename := range []string{"node1", "node2"} {
+		update(m, &msgbus.InstanceStatusUpdated{
+			Path: naming.Path{Name: "web", Namespace: "ns1", Kind: naming.KindSvc},
+			Node: nodename,
+			Value: instance.Status{
+				Avail: status.Up,
+				Resources: instance.ResourceStatuses{
+					"ip#1": resource.Status{Status: status.Up, Info: map[string]any{resource.IPAddrInfoKey: "10.100.0.7"}},
+				},
+			},
+		})
+	}
+	m.saveRecords()
+
+	renamed := m.clusterConfig
+	renamed.DNSZone = "prod1.example.com"
+	m.onClusterConfigUpdated(&msgbus.ClusterConfigUpdated{Value: renamed})
+	assert.Equal(t, []string{"10.100.0.7"}, aRecords(m, "web.ns1.svc.prod1.example.com."))
+	assert.Equal(t, []string{"10.100.0.7"}, aRecords(m, "web.ns1.svc.node2.node.prod1.example.com."))
+	for name, records := range m.nameIndex {
+		for _, record := range records {
+			assert.NotContains(t, name, "cluster1", name)
+			assert.NotContains(t, record.Content, "cluster1.", name)
+		}
+	}
+
+	restarted := dnsManager(t)
+	restarted.localhost = "node1"
+	restarted.clusterConfig = renamed
+	restarted.loadRecords()
+	assert.Equal(t, []string{"10.100.0.7"}, aRecords(restarted, "web.ns1.svc.node2.node.prod1.example.com."), "the records saved under the former zone")
+	assert.Empty(t, aRecords(restarted, "web.ns1.svc.node2.node.cluster1."))
+}
+
 // A file of records older than the expiry of the zones is not read.
 func TestOldRecordsAreNotRead(t *testing.T) {
 	m := primaryManager(t)
@@ -682,4 +723,21 @@ func TestAnUnprivilegedPrimaryPortIsSaid(t *testing.T) {
 	m.onCmdPrimaryState(cmdPrimaryState{addr: "127.0.0.1:5301"})
 	assert.Equal(t, "127.0.0.1:5301", m.status.Primary, "served")
 	assert.Contains(t, m.status.PrimaryError, "not privileged")
+}
+// A rename moves the names made under the zone, and the targets naming
+// them, not the name of a PTR, an address under arpa, even when the zone is
+// a suffix of it.
+func TestARenameOfTheZoneKeepsThePTRNames(t *testing.T) {
+	for _, tc := range []struct{ record, want Record }{
+		{
+			Record{Name: "7.0.100.10.in-addr.arpa.", Type: "PTR", Content: "web.ns1.svc.in-addr.arpa."},
+			Record{Name: "7.0.100.10.in-addr.arpa.", Type: "PTR", Content: "web.ns1.svc.prod1.example.com."},
+		},
+		{
+			Record{Name: "web.ns1.svc.in-addr.arpa.", Type: "A", Content: "10.100.0.7"},
+			Record{Name: "web.ns1.svc.prod1.example.com.", Type: "A", Content: "10.100.0.7"},
+		},
+	} {
+		assert.Equal(t, tc.want, renameRecordZone(tc.record, "in-addr.arpa", "prod1.example.com"), tc.record.Type)
+	}
 }
