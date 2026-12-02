@@ -870,7 +870,7 @@ func (t *actor) doAction(ctx context.Context, fn resourceset.DoFunc) error {
 				ctxWithTimeout, cancelCtxWithTimeout := t.withRollbackTimeout(ctx)
 				defer cancelCtxWithTimeout()
 				if errRollback := rb.Rollback(ctxWithTimeout); errRollback != nil {
-					t.Log().Errorf("rollback: %s", err)
+					t.Log().Errorf("rollback: %s", errRollback)
 				}
 			}
 		}
