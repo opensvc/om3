@@ -22,6 +22,7 @@ import (
 	"github.com/opensvc/om3/v3/core/resource"
 	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
+	"github.com/opensvc/om3/v3/daemon/discovered"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/testhelper"
 	"github.com/opensvc/om3/v3/util/dnsname"
@@ -299,8 +300,14 @@ func TestTheZonesAreCompleteOnceEveryNodeRefreshed(t *testing.T) {
 	m.clusterConfig.Nodes = []string{"node1", "node2"}
 	m.startedAt = time.Now()
 	p := webPath
-	instance.ConfigData.Set(p, "node1", &instance.Config{})
 	t.Cleanup(func() { daemonsubsystem.DataDns.Unset("node2") })
+	discovered.Reset()
+	t.Cleanup(discovered.SetSettled)
+
+	m.checkComplete(time.Now())
+	assert.True(t, m.status.RefreshedAt.IsZero(), "no instance known, the discovery not settled")
+	discovered.SetSettled()
+	instance.ConfigData.Set(p, "node1", &instance.Config{})
 
 	m.checkComplete(time.Now())
 	assert.True(t, m.status.RefreshedAt.IsZero(), "the local instance not refreshed")

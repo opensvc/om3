@@ -20,6 +20,7 @@ import (
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
+	"github.com/opensvc/om3/v3/daemon/discovered"
 	"github.com/opensvc/om3/v3/util/netif"
 )
 
@@ -684,8 +685,13 @@ func (t *Manager) onCmdPrimaryState(c cmdPrimaryState) {
 }
 
 // localRefreshed says whether every instance of the node posted its status
-// since the daemon started.
+// since the daemon started, the objects of its configuration files all
+// discovered: before, the node may hold instances the daemon does not know
+// yet, and the zones would miss their names.
 func (t *Manager) localRefreshed() bool {
+	if !discovered.Settled() {
+		return false
+	}
 	for p := range instance.ConfigData.GetByNode(t.localhost) {
 		st := instance.StatusData.GetByPathAndNode(p, t.localhost)
 		if st == nil || st.UpdatedAt.Before(t.startedAt) {
