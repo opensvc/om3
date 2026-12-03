@@ -9,6 +9,7 @@ import (
 
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/object"
+	"github.com/opensvc/om3/v3/testhelper"
 	"github.com/opensvc/om3/v3/util/hostname"
 
 	_ "github.com/opensvc/om3/v3/drivers/resappforking"
@@ -162,6 +163,7 @@ func TestGetUsesSaysTheArrayObjectOfADisk(t *testing.T) {
 		"[DEFAULT]\nnodes = n1\n[disk#0]\ntype = rados\narray = ./array/ceph1\n":                          {"repro/array/ceph1"},
 		"[DEFAULT]\nnodes = n1\n[disk#0]\ntype = disk\narray = ceph1\n":                                   {"system/array/ceph1"},
 		"[DEFAULT]\nnodes = n1\n[disk#0]\ntype = disk\narray = san1\n":                                    {},
+		"[DEFAULT]\nnodes = n1\n[disk#0]\ntype = rados\narray = other/array/ceph1\n":                      {},
 		"[DEFAULT]\nnodes = n1\n[disk#0]\ntype = rados\narray = ceph1\ndisable = true\n":                  {},
 		"[DEFAULT]\nnodes = n1\n[disk#0]\ntype = rados\narray = repro/array/ceph1\n[fs#0]\ntype = flag\n": {"repro/array/ceph1"},
 	} {
@@ -169,5 +171,43 @@ func TestGetUsesSaysTheArrayObjectOfADisk(t *testing.T) {
 		require.NoError(t, err)
 		m := &Manager{path: p}
 		assert.Equal(t, want, m.getUses(oc.Config()), conf)
+	}
+}
+
+// An array of another namespace is a use of an object only when its share
+// admits the namespace of the object, as arrayceph.Connect judges it at each
+// start: one its namespace may not use holds nothing from its owner's
+// purge, and the uses the object publishes say nothing of it, not even
+// whether it exists. An array of the namespace of the object, or of the
+// system namespace, is one on existence.
+func TestArrayUsableChecksTheShareOfAnotherNamespace(t *testing.T) {
+	env := testhelper.Setup(t)
+	env.InstallFile("../../testdata/cluster.conf", "etc/cluster.conf")
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+	for path, conf := range map[string]string{
+		"ns1/array/shared":   "[DEFAULT]\ntype = ceph\nmon_host = mon1\nclient_id = c\nshare = ns2\n",
+		"ns1/array/unshared": "[DEFAULT]\ntype = ceph\nmon_host = mon1\nclient_id = c\n",
+		"ns1/array/all":      "[DEFAULT]\ntype = ceph\nmon_host = mon1\nclient_id = c\nshare = *\n",
+		"ns2/array/own":      "[DEFAULT]\ntype = ceph\nmon_host = mon1\nclient_id = c\n",
+		"system/array/san1":  "[DEFAULT]\ntype = freenas\napi = https://san1.example\nusername = u\n",
+	} {
+		p, err := naming.ParsePath(path)
+		require.NoError(t, err)
+		o, err := object.NewArray(p, object.WithConfigData([]byte(conf)))
+		require.NoError(t, err)
+		require.NoError(t, o.Config().Commit())
+	}
+	for path, want := range map[string]bool{
+		"ns1/array/shared":   true,
+		"ns1/array/unshared": false,
+		"ns1/array/all":      true,
+		"ns1/array/missing":  false,
+		"ns2/array/own":      true,
+		"system/array/san1":  true,
+	} {
+		p, err := naming.ParsePath(path)
+		require.NoError(t, err)
+		assert.Equal(t, want, arrayUsable(p, "ns2"), path)
 	}
 }

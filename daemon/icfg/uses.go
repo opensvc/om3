@@ -7,6 +7,7 @@ import (
 	"github.com/opensvc/om3/v3/core/datarecv"
 	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/resourceid"
 	"github.com/opensvc/om3/v3/core/xconfig"
 	"github.com/opensvc/om3/v3/util/key"
@@ -47,6 +48,23 @@ func (t *Manager) getUses(cf *xconfig.T) []string {
 // replaced by the tests.
 var objectExists = func(p naming.Path) bool {
 	return p.Exists()
+}
+
+// arrayUsable says the array object exists and the objects of the namespace
+// may use it: one of their namespace or of the system namespace, or one of
+// another namespace whose share admits theirs, as arrayceph.Connect judges
+// it at each start. An array a namespace may not use is no use of its
+// objects, which would hold it from its owner's purge, and the uses they
+// publish say nothing of it, not even whether it exists.
+var arrayUsable = func(p naming.Path, namespace string) bool {
+	if !objectExists(p) {
+		return false
+	}
+	if p.Namespace == namespace || p.Namespace == naming.NsSys {
+		return true
+	}
+	o, err := object.NewArray(p, object.WithVolatile(true))
+	return err == nil && o.Allow(namespace)
 }
 
 // getSectionUses returns what the resource of the section uses, as getUses
@@ -105,7 +123,7 @@ func (t *Manager) getSectionUses(cf *xconfig.T, section string) []string {
 		// mapping its image with the keyring of the array at each
 		// start, an array of the cluster configuration being none.
 		if s := cf.GetString(key.New(section, "array")); s != "" {
-			if p, err := naming.ParseRef(s, naming.KindArray, t.path.Namespace); err == nil && objectExists(p) {
+			if p, err := naming.ParseRef(s, naming.KindArray, t.path.Namespace); err == nil && arrayUsable(p, t.path.Namespace) {
 				add(p.String())
 			}
 		}
