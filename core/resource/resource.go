@@ -1562,6 +1562,16 @@ func ImportDevices(ctx context.Context, r Driver) error {
 	return o.ImportDevices(ctx)
 }
 
+// SCSIPersistentReservationStart reserves the devices of r, before its
+// start, when its scsireserv says so.
+//
+// A reservation of no device is refused rather than taken: the resource
+// would start unprotected while saying it is reserved, and the devices are
+// what a node not seeing them yet, as one whose lvm hints never listed a
+// volume group, misses. Every reservable driver lists, before its start,
+// the devices it holds: the physical volumes of a volume group, the members
+// of an md array, the vdevs of a zpool, imported or importable, the device
+// of a filesystem, a crypt or a disk, the backing disks of a drbd resource.
 func SCSIPersistentReservationStart(ctx context.Context, r Driver) error {
 	if err := ImportDevices(ctx, r); err != nil {
 		return err
@@ -1570,6 +1580,9 @@ func SCSIPersistentReservationStart(ctx context.Context, r Driver) error {
 	if hdl := newSCSIPersistentRerservationHandle(ctx, r); hdl == nil {
 		return nil
 	} else {
+		if len(hdl.Devices) == 0 {
+			return ErrNoDeviceToReserve
+		}
 		if err := hdl.Start(); err != nil {
 			return err
 		}
@@ -1579,6 +1592,10 @@ func SCSIPersistentReservationStart(ctx context.Context, r Driver) error {
 		return nil
 	}
 }
+
+// ErrNoDeviceToReserve is the error of the start of a resource with
+// scsireserv whose devices are none on this node.
+var ErrNoDeviceToReserve = errors.New("scsireserv: no device to reserve found on this node, not starting unprotected: check the devices of the resource are visible here")
 
 func SCSIPersistentReservationStatus(ctx context.Context, r Driver, coresourceStatus status.T) status.T {
 	s, _ := scsiPersistentReservationStatus(ctx, r, coresourceStatus)

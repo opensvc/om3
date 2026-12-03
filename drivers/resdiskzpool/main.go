@@ -115,6 +115,53 @@ func (t *T) loadSubDevsFile() ([]string, error) {
 	return l, nil
 }
 
+// ImportDevices makes the vdevs of the pool known before a start reserving
+// them, on a node that has the pool neither imported nor its devices in the
+// cache: one that never imported it lists them from zpool import scanning
+// the devices, and the cache keeps them. A start reserving nothing does not
+// scan.
+func (t *T) ImportDevices(ctx context.Context) error {
+	if !t.IsSCSIPersistentReservationEnabled() {
+		return nil
+	}
+	return seedSubDevs(
+		func() (bool, error) { return t.hasIt(ctx) },
+		func() bool { _, err := t.loadSubDevsFile(); return err == nil },
+		func() ([]string, error) { return importableVDevPaths(ctx, t.pool()) },
+		t.writeSubDevsFile,
+		t.Name,
+	)
+}
+
+// seedSubDevs writes the devices scan finds to the cache, by write, when
+// the pool is not imported, as hasIt says, and the cache holds none, as
+// cached says.
+func seedSubDevs(hasIt func() (bool, error), cached func() bool, scan func() ([]string, error), write func([]string) error, name string) error {
+	if v, err := hasIt(); err != nil {
+		return err
+	} else if v {
+		return nil
+	}
+	if cached() {
+		return nil
+	}
+	l, err := scan()
+	if err != nil {
+		return fmt.Errorf("scan the devices of the importable pool %s before reserving them: %w", name, err)
+	}
+	if len(l) == 0 {
+		// The reservation says no device was found.
+		return nil
+	}
+	return write(l)
+}
+
+// importableVDevPaths is zfs.Pool.ImportableVDevPaths, replaced by the
+// tests.
+var importableVDevPaths = func(ctx context.Context, pool *zfs.Pool) ([]string, error) {
+	return pool.ImportableVDevPaths(ctx)
+}
+
 func (t *T) hasIt(ctx context.Context) (bool, error) {
 	return t.pool().Exists(ctx)
 }

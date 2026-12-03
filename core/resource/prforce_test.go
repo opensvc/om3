@@ -15,13 +15,15 @@ import (
 // reservableDriver is a driver reserving its devices.
 type reservableDriver struct {
 	Driver
+	devices  device.L
+	disabled bool
 }
 
 func (t *reservableDriver) Log() *plog.Logger                                     { return plog.NewDefaultLogger() }
 func (t *reservableDriver) StatusLog() StatusLogger                               { return NewStatusLog() }
-func (t *reservableDriver) ReservableDevices(context.Context) device.L            { return nil }
+func (t *reservableDriver) ReservableDevices(context.Context) device.L            { return t.devices }
 func (t *reservableDriver) IsSCSIPersistentReservationPreemptAbortDisabled() bool { return false }
-func (t *reservableDriver) IsSCSIPersistentReservationEnabled() bool              { return true }
+func (t *reservableDriver) IsSCSIPersistentReservationEnabled() bool              { return !t.disabled }
 func (t *reservableDriver) PersistentReservationKey() string                      { return "0x1" }
 
 // The daemon starting a resource preempts a reservation another node holds,
@@ -41,4 +43,14 @@ func TestOnlyTheStartOfATakeoverPreemptsAForeignReservation(t *testing.T) {
 
 	t.Setenv(env.ResourceRestartVar, "true")
 	assert.False(t, newSCSIPersistentRerservationHandle(ctx, r).Force, "a restart of the daemon")
+}
+
+// A start with scsireserv reserving no device fails rather than start the
+// resource unprotected. A resource without scsireserv starts as before.
+func TestAReservationOfNoDeviceIsRefused(t *testing.T) {
+	ctx := context.Background()
+	err := SCSIPersistentReservationStart(ctx, &reservableDriver{})
+	assert.ErrorIs(t, err, ErrNoDeviceToReserve)
+	assert.ErrorIs(t, SCSIPersistentReservationStart(ctx, &reservableDriver{devices: device.L{}}), ErrNoDeviceToReserve)
+	assert.NoError(t, SCSIPersistentReservationStart(ctx, &reservableDriver{disabled: true}))
 }

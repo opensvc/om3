@@ -499,8 +499,27 @@ func (t *T) ClaimedDevices(ctx context.Context) device.L {
 	return t.SubDevices(ctx)
 }
 
+// ImportDevices makes the physical volumes of the volume group known to lvm
+// before the start lists them to reserve.
+//
+// With scsireserv, the lvm cache is refreshed first: lvm 2.03 lists the
+// volume groups from its hints, which a node that never saw the volume group
+// may not have, and an empty list of physical volumes would leave the start
+// reserving nothing. As v2 did, rescanning before reading the devices of a
+// reservation.
 func (t *T) ImportDevices(ctx context.Context) error {
-	if vgi, ok := t.vg().(VGDriverImportDeviceser); ok {
+	return importDevicesOf(ctx, t.vg(), t.IsSCSIPersistentReservationEnabled(), func() error { return lvm2.PVScanContext(ctx, t.Log()) })
+}
+
+// importDevicesOf runs rescan when reserve, then the import of the devices
+// of vg its driver implements.
+func importDevicesOf(ctx context.Context, vg VGDriver, reserve bool, rescan func() error) error {
+	if reserve {
+		if err := rescan(); err != nil {
+			return fmt.Errorf("rescan the physical volumes before reserving them: %w", err)
+		}
+	}
+	if vgi, ok := vg.(VGDriverImportDeviceser); ok {
 		return vgi.ImportDevices(ctx)
 	}
 	return nil

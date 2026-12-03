@@ -1581,6 +1581,8 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
 ### Core
 
+* **A start with scsireserv finding no device to reserve fails**: v3 started the resource unprotected, the reservation of an empty list of devices succeeding, as on a node whose lvm 2.03 hints never listed the volume group of a `disk.vg`. The start of a resource with `scsireserv = true`, its provision as leader and `om <path> instance prstart` now fail with `scsireserv: no device to reserve found on this node`. Before the listing, a `disk.vg` with `scsireserv` rescans the physical volumes, `pvscan --cache`, as v2 did, and a `disk.zpool` neither imported nor with its devices cached lists them from `zpool import`, the scan of the importable pools, refusing two importable pools of its name.
+
 * **Object Names policy change:**
     Deny names and namespaces longer than 63 character.
 
