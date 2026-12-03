@@ -397,7 +397,12 @@ func (t *DataRecv) HasMetadata(path naming.Path, k string) bool {
 			return true
 		}
 	}
-	for _, md := range t.getMetadataByKind(head, path.Kind) {
+	// The secrets keyword names the users too, usr/<name>.
+	refKind := path.Kind
+	if refKind == naming.KindUsr {
+		refKind = naming.KindSec
+	}
+	for _, md := range t.getMetadataByKind(head, refKind) {
 		if md.FromStore != path {
 			continue
 		}
@@ -458,7 +463,7 @@ func (t *DataRecv) parseReference(s string, withKind naming.Kind, head string) o
 // referenceStore returns the datastore and the key pattern the source of a
 // configs or secrets reference names, "s1/k[12]" or "sec/s1/k[12]", of the
 // namespace given: a reference of the configs keyword names a cfg, one of the
-// secrets keyword a sec, or a usr when it says so.
+// secrets keyword a sec, or a usr of the system namespace when it says so.
 func referenceStore(from string, withKind naming.Kind, namespace string) (naming.Path, string, bool) {
 	from = strings.TrimLeft(from, "/")
 	// from = "sec/s1/k[12]"
@@ -467,11 +472,15 @@ func referenceStore(from string, withKind naming.Kind, namespace string) (naming
 
 	switch {
 	case strings.HasPrefix(from, "usr/"):
+		// A user lives in the system namespace, where the daemon
+		// authenticates it: usr/<name> is system/usr/<name>, a service
+		// account whose share admits the namespace of the object.
 		kind = naming.KindUsr
 		from = from[4:]
 		if withKind == naming.KindCfg {
 			return naming.Path{}, "", false
 		}
+		namespace = naming.NsSys
 	case strings.HasPrefix(from, "sec/"):
 		kind = naming.KindSec
 		from = from[4:]
@@ -1068,14 +1077,18 @@ func (t *DataRecv) parseInstallLines(head string, path naming.Path) ([]dirDefini
 			kind = fromStore.Kind
 		}
 
-		switch kind {
-		case naming.KindSec, naming.KindCfg:
-			// The perm keyword, as the configs and secrets keywords
-			// read it, else the default of the kind of datastore.
-			item.AccessControl.Perm = t.getPerm(kind)
+		switch {
+		case kind == naming.KindSec, kind == naming.KindCfg:
+		case kind == naming.KindUsr && pattern == nil:
+			// A service account, a user of the system namespace
+			// whose share admits the namespace of the object, its
+			// certificate opening the api to the object.
 		default:
 			return
 		}
+		// The perm keyword, as the configs and secrets keywords read it,
+		// else the default of the kind of datastore.
+		item.AccessControl.Perm = t.getPerm(kind)
 
 		for {
 			word, line = Pop(line)

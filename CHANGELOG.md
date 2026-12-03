@@ -1514,6 +1514,17 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     and answered the password and the certificate private key of the user,
     which authenticate as that user.
 
+* **Service accounts are users of the system namespace a volume installs:**
+    A volume installs the keys of a user whose `share` names the namespace of
+    its object, `install = /certs/ from system/usr/<name> key *`, and the
+    deprecated `secrets = usr/<name>/*:/certs/` names `system/usr/<name>`
+    where it named a user of the namespace of the object, which the daemon,
+    authenticating the users of the system namespace alone, refused. The
+    `share` of a user defaults to the system namespace and is set by root
+    alone, as root alone reads the keys it hands out. The files of a user's
+    keys are installed with the mode of a sec key, `0600`, where they took
+    `0644`.
+
 ### Metrics and profiling
 
 * **`/debug/pprof` needs the root grant:**

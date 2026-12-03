@@ -666,6 +666,19 @@ var keywordStore = keywords.Store{
 		Text:      keywords.NewText(fs, "text/kw/core/share"),
 	},
 
+	// Users
+	{
+		Converter: converters.List,
+		Default:   "{namespace}",
+		Example:   "ns1 ns2",
+		Kind:      naming.NewKinds(naming.KindUsr),
+		Option:    "share",
+		Group:     objectGroupSharing.ID,
+		Scopable:  false,
+		Section:   "DEFAULT",
+		Text:      keywords.NewText(fs, "text/kw/core/usr.share"),
+	},
+
 	// Namespaces
 	{
 		Example:  "allow address 10.20.0.0/24 for sftp deny any",

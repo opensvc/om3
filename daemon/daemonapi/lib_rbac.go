@@ -410,6 +410,16 @@ func usrRbac(grants rbac.Grants, p naming.Path, from, to *xconfig.T) error {
 	if strings.Join(to.GetStrings(uxuserKey), " ") != heldUX {
 		return refusalOf(uxuserKey, fmt.Errorf("%w: %s: setting the uxuser of a user requires the root grant", ErrDenied, p))
 	}
+	// The share of a user hands its keys, which root alone reads, to the
+	// objects of the namespaces named: they authenticate as that user.
+	shareKey := key.New("DEFAULT", "share")
+	var heldShare string
+	if from != nil {
+		heldShare, _ = from.GetStrict(shareKey)
+	}
+	if share, _ := to.GetStrict(shareKey); strings.Join(strings.Fields(share), " ") != strings.Join(strings.Fields(heldShare), " ") && !grants.HasGrant(rbac.GrantRoot) {
+		return refusalOf(shareKey, fmt.Errorf("%w: %s: setting the share of a user requires the root grant", ErrDenied, p))
+	}
 	return nil
 }
 

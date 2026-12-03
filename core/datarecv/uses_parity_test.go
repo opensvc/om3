@@ -41,10 +41,11 @@ func TestSectionDatastoresAgreesWithHasMetadata(t *testing.T) {
 		"/etc/ca.pem", "from", "other/sec/ca", "key", "ca.pem",
 		"/etc/all/", "from", "./cfg/all",
 		"/etc/abs.conf", "from", "ns1/cfg/abs", "key", "abs.conf", "mode", "0600",
+		"/certs/", "from", "system/usr/sa1",
 		"/web/index.html", "required", "source", "https://example.com/index.html",
 	}
 	configs := []string{"d/*:/cfg", "e/k:/e"}
-	secrets := []string{"d/*:/sec", "u/k:/u"}
+	secrets := []string{"d/*:/sec", "u/k:/u", "usr/sa2/k:/sa2"}
 	recv := &DataRecv{
 		to:      headReceiver{o: o, head: t.TempDir()},
 		Install: install,
@@ -72,8 +73,8 @@ func TestSectionDatastoresAgreesWithHasMetadata(t *testing.T) {
 	for _, s := range []string{
 		"ns1/cfg/haproxy", "ns1/cfg/all", "ns1/cfg/abs", "ns1/cfg/d", "ns1/cfg/e",
 		"ns1/sec/web-www", "ns1/sec/web-api", "ns1/sec/d", "ns1/sec/u",
-		"other/sec/ca",
-		"ns1/cfg/other", "ns1/sec/web", "ns1/sec/haproxy", "other/cfg/haproxy", "ns2/sec/web-www", "ns1/sec/ca", "ns1/cfg/u",
+		"other/sec/ca", "system/usr/sa1", "system/usr/sa2",
+		"ns1/cfg/other", "ns1/usr/sa2", "ns1/usr/sa1", "ns1/sec/web", "ns1/sec/haproxy", "other/cfg/haproxy", "ns2/sec/web-www", "ns1/sec/ca", "ns1/cfg/u",
 	} {
 		store, err := naming.ParsePath(s)
 		require.NoError(t, err)
@@ -87,7 +88,7 @@ func TestSectionDatastoresAgreesWithHasMetadata(t *testing.T) {
 	assert.Equal(t, []string{
 		"ns1/cfg/abs", "ns1/cfg/all", "ns1/cfg/d", "ns1/cfg/e", "ns1/cfg/haproxy",
 		"ns1/sec/d", "ns1/sec/u", "ns1/sec/web-api", "ns1/sec/web-www",
-		"other/sec/ca",
+		"other/sec/ca", "system/usr/sa1", "system/usr/sa2",
 	}, used, "the datastores the lines name")
 }
 

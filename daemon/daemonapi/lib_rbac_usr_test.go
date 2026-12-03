@@ -40,7 +40,8 @@ func usrConfig(t *testing.T, s string) *xconfig.T {
 
 // A user is its grants, so a writer gives a user only what it holds itself,
 // and the name a user authenticates by with a certificate, or the local login
-// it is on the user socket, is root's to set.
+// it is on the user socket, is root's to set, and so is its share, which
+// hands its keys to the objects of other namespaces.
 func TestUsrRbac(t *testing.T) {
 	withClusterConfig(t)
 	p, _ := naming.ParsePath("system/usr/u1")
@@ -65,6 +66,10 @@ func TestUsrRbac(t *testing.T) {
 		{"make a user bound to a local login", "", "[DEFAULT]\nuxuser = 1001\n", true},
 		{"keep the local login of a user", "[DEFAULT]\nuxuser = alice\n", "[DEFAULT]\nuxuser = alice\ncomment = x\n", false},
 		{"unbind a user from its local login", "[DEFAULT]\nuxuser = alice\n", "[DEFAULT]\ncomment = x\n", true},
+		{"share a user", "[DEFAULT]\ngrant = guest:system\n", "[DEFAULT]\ngrant = guest:system\nshare = ns1\n", true},
+		{"make a user shared", "", "[DEFAULT]\nshare = *\n", true},
+		{"keep the share of a user", "[DEFAULT]\nshare = ns1\n", "[DEFAULT]\nshare = ns1\ncomment = x\n", false},
+		{"make a user with no share", "", "[DEFAULT]\ncomment = x\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var from *xconfig.T
@@ -79,6 +84,7 @@ func TestUsrRbac(t *testing.T) {
 			}
 		})
 	}
+	assert.NoError(t, usrRbac(rbac.NewGrants("root"), p, usrConfig(t, "[DEFAULT]\ngrant = guest:system\n"), usrConfig(t, "[DEFAULT]\ngrant = guest:system\nshare = ns1\n")), "root shares a user")
 	svc, _ := naming.ParsePath("ns1/svc/s1")
 	assert.NoError(t, usrRbac(sysAdmin, svc, nil, usrConfig(t, "[DEFAULT]\ngrant = root\n")), "not a user")
 }
