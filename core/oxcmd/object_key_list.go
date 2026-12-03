@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"slices"
 
 	"github.com/opensvc/om3/v3/core/client"
 	"github.com/opensvc/om3/v3/core/commoncmd"
@@ -46,7 +45,7 @@ func (t *CmdObjectKeyList) Run(kind string) error {
 		Items: make(api.DataKeyListItems, 0),
 	}
 	for _, path := range paths {
-		if !slices.Contains(naming.KindDataStore, path.Kind) {
+		if !path.Kind.HoldsKeys() {
 			continue
 		}
 		if moreKeys, err := t.RunForPath(ctx, c, path); err != nil {

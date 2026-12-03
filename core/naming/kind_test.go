@@ -29,3 +29,15 @@ func TestKind(t *testing.T) {
 	}
 
 }
+
+// The key commands act on the objects holding keys: the datastores, and
+// the registries, the stores and the arrays, whose keys are encrypted as
+// the ones of a sec.
+func TestTheKindsHoldingKeys(t *testing.T) {
+	for _, kind := range []Kind{KindCfg, KindSec, KindUsr, KindRegistry, KindStore, KindArray} {
+		assert.True(t, kind.HoldsKeys(), kind)
+	}
+	for _, kind := range []Kind{KindSvc, KindVol, KindNetwork, KindPool, KindNscfg} {
+		assert.False(t, kind.HoldsKeys(), kind)
+	}
+}

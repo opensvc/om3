@@ -1,6 +1,7 @@
 package naming
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
@@ -87,6 +88,8 @@ var (
 		KindUsr,
 	}
 
+	// KindKeyStore are the kinds of the objects holding keys encrypted
+	// as the ones of a sec.
 	KindKeyStore = []Kind{
 		KindSec,
 		KindUsr,
@@ -213,4 +216,11 @@ func (t Kinds) String() string {
 	}
 	sort.Strings(l)
 	return strings.Join(l, "|")
+}
+
+// HoldsKeys says the objects of the kind hold keys, which the key commands
+// manage: a datastore, or a registry, a store or an array, whose keys are
+// encrypted as the ones of a sec.
+func (t Kind) HoldsKeys() bool {
+	return slices.Contains(KindDataStore, t) || slices.Contains(KindKeyStore, t)
 }
