@@ -1522,20 +1522,25 @@ func evalStatus(ctx context.Context, r Driver) (status.T, error) {
 	return s, configErr
 }
 
-func newSCSIPersistentRerservationHandle(ctx context.Context, r Driver) *scsi.PersistentReservationHandle {
+// newSCSIPersistentRerservationHandle returns the handle of the reservation
+// of the disks of r, when its scsireserv says so, and the devices its driver
+// lists, the disks of the handle being the SCSI and multipath disks among
+// them, as scsiDisks keeps them.
+func newSCSIPersistentRerservationHandle(ctx context.Context, r Driver) (*scsi.PersistentReservationHandle, device.L) {
 	var i any = r
 	o, ok := i.(devReservabler)
 	if !ok {
 		r.Log().Tracef("resource does not implement reservable disks listing")
-		return nil
+		return nil, nil
 	}
 	if !o.IsSCSIPersistentReservationEnabled() {
 		r.Log().Tracef("scsi pr is not enabled")
-		return nil
+		return nil, nil
 	}
+	listed := o.ReservableDevices(ctx)
 	hdl := scsi.PersistentReservationHandle{
 		Key:            o.PersistentReservationKey(),
-		Devices:        o.ReservableDevices(ctx),
+		Devices:        scsiDisks(r, listed),
 		NoPreemptAbort: o.IsSCSIPersistentReservationPreemptAbortDisabled(),
 		// The daemon starting a resource preempts a reservation another
 		// node holds, as a takeover fences the node gone. A restart of
@@ -1545,11 +1550,37 @@ func newSCSIPersistentRerservationHandle(ctx context.Context, r Driver) *scsi.Pe
 		Log:          r.Log(),
 		StatusLogger: r.StatusLog(),
 	}
-	return &hdl
+	return &hdl, listed
+}
+
+// isReservable says the device is a SCSI or a multipath disk. It is
+// replaced by the tests.
+var isReservable = func(dev device.T) (bool, error) {
+	return dev.IsReservable()
+}
+
+// scsiDisks returns the SCSI and multipath disks among the devices l the
+// driver of r lists: a scsireserv reserves the disks of a resource, not the
+// devices made on disks, as a logical volume, a md or a loop device, nor a
+// filesystem of no device or a network one: the disks under these are the
+// resources' making them to reserve, as the disk.vg of a logical volume. Nor
+// is a partition reserved as its disk: the reservation of the disk would
+// also hold the rest of it, which is not in the control of the object.
+func scsiDisks(r Driver, l device.L) device.L {
+	disks := make(device.L, 0, len(l))
+	for _, dev := range l {
+		if v, err := isReservable(dev); err != nil {
+			r.Log().Debugf("scsireserv: %s is no disk to reserve: %s", dev, err)
+		} else if v {
+			disks = append(disks, dev)
+		}
+	}
+	return disks
 }
 
 func SCSIPersistentReservationStop(ctx context.Context, r Driver) error {
-	if hdl := newSCSIPersistentRerservationHandle(ctx, r); hdl == nil {
+	if hdl, _ := newSCSIPersistentRerservationHandle(ctx, r); hdl == nil || len(hdl.Devices) == 0 {
+		// No disk to release, whether the node has the tools or not.
 		return nil
 	} else {
 		return hdl.Stop()
@@ -1569,26 +1600,36 @@ func ImportDevices(ctx context.Context, r Driver) error {
 	return o.ImportDevices(ctx)
 }
 
-// SCSIPersistentReservationStart reserves the devices of r, before its
-// start, when its scsireserv says so.
+// SCSIPersistentReservationStart reserves the disks of r, before its
+// start, when its scsireserv says so: the SCSI and multipath disks among
+// the devices its driver lists.
 //
-// A reservation of no device is refused rather than taken: the resource
-// would start unprotected while saying it is reserved, and the devices are
-// what a node not seeing them yet, as one whose lvm hints never listed a
-// volume group, misses. Every reservable driver lists, before its start,
-// the devices it holds: the physical volumes of a volume group, the members
-// of an md array, the vdevs of a zpool, imported or importable, the device
-// of a filesystem, a crypt or a disk, the backing disks of a drbd resource.
+// A driver listing no device is refused rather than reserving nothing: the
+// resource would start unprotected while saying it is reserved, and the
+// devices are what a node not seeing them yet, as one whose lvm hints never
+// listed a volume group, misses. Every reservable driver lists, before its
+// start, the devices it holds: the physical volumes of a volume group, the
+// members of an md array, the vdevs of a zpool, imported or importable, the
+// device of a filesystem, a crypt or a disk, the backing disks of a drbd
+// resource.
+//
+// Devices none of which is a disk, as the logical volume of a filesystem,
+// a loop device, a tmpfs or a share, leave nothing to reserve: said, and the
+// start goes on.
 func SCSIPersistentReservationStart(ctx context.Context, r Driver) error {
 	if err := ImportDevices(ctx, r); err != nil {
 		return err
 	}
 
-	if hdl := newSCSIPersistentRerservationHandle(ctx, r); hdl == nil {
+	if hdl, listed := newSCSIPersistentRerservationHandle(ctx, r); hdl == nil {
 		return nil
 	} else {
-		if len(hdl.Devices) == 0 {
+		if len(listed) == 0 {
 			return ErrNoDeviceToReserve
+		}
+		if len(hdl.Devices) == 0 {
+			r.Log().Infof("scsireserv: no scsi disk to reserve among %s", listed)
+			return nil
 		}
 		if err := hdl.Start(); err != nil {
 			return err
@@ -1612,9 +1653,13 @@ func SCSIPersistentReservationStatus(ctx context.Context, r Driver, coresourceSt
 // scsiPersistentReservationStatus returns the status of the reservations of
 // the devices of r, and the devices another key holds the reservation of.
 func scsiPersistentReservationStatus(ctx context.Context, r Driver, coresourceStatus status.T) (status.T, []string) {
-	if hdl := newSCSIPersistentRerservationHandle(ctx, r); hdl == nil {
+	if hdl, listed := newSCSIPersistentRerservationHandle(ctx, r); hdl == nil {
 		return status.NotApplicable, nil
 	} else {
+		if len(listed) > 0 && len(hdl.Devices) == 0 {
+			r.StatusLog().Info("scsireserv: no scsi disk to reserve among %s", listed)
+			return status.NotApplicable, nil
+		}
 		hdl.CoresourceStatus = coresourceStatus
 		hdl.CoresourceDisabled = r.IsDisabled()
 		s := hdl.Status()
