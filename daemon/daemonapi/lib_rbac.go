@@ -60,6 +60,9 @@ func configRbacRefusals(ctx echo.Context, p naming.Path, body []byte) []error {
 	cfg := configurer.Config()
 	grants := grantsFromContext(ctx)
 
+	if err := networkNamespaceRbac(p); err != nil {
+		return []error{err}
+	}
 	if grants.HasGrant(rbac.GrantRoot) {
 		return nil
 	}
@@ -75,6 +78,7 @@ func configRbacRefusals(ctx echo.Context, p naming.Path, body []byte) []error {
 	l = append(l, netRuleRbac(grants, p, from, cfg)...)
 	l = append(l, capDropRbac(grants, from, cfg)...)
 	l = append(l, registryRbac(p, from, cfg)...)
+	l = append(l, networkShareRbac(p, from, cfg)...)
 	l = append(l, systemRegistryRbac(p))
 	return slices.DeleteFunc(l, func(err error) bool { return err == nil })
 }
@@ -83,12 +87,27 @@ func configRbacRefusals(ctx echo.Context, p naming.Path, body []byte) []error {
 // namespace to whoever is not root, an administrator of that namespace
 // included: the registries and the stores offered to every namespace from
 // there are root's, their keys read as root, and their endpoints not held to
-// the node.endpoint_rules, as the ones of a namespace are.
+// the node.endpoint_rules, as the ones of a namespace are. A network is
+// root's wherever: every node applies it as root.
 func systemRegistryRbac(p naming.Path) error {
+	if p.Kind == naming.KindNetwork {
+		return fmt.Errorf("%w: %s: a network requires the root grant", ErrDenied, p)
+	}
 	if (p.Kind != naming.KindRegistry && p.Kind != naming.KindStore) || p.Namespace != naming.NsSys {
 		return nil
 	}
 	return fmt.Errorf("%w: %s: a %s of the system namespace requires the root grant", ErrDenied, p, p.Kind)
+}
+
+// networkNamespaceRbac refuses a network object outside the system
+// namespace, root's included: every node applies a network as root, so the
+// networks are root's, offered from the system namespace, and a network
+// object of another namespace would be none.
+func networkNamespaceRbac(p naming.Path) error {
+	if p.Kind != naming.KindNetwork || p.Namespace == naming.NsSys {
+		return nil
+	}
+	return fmt.Errorf("%w: %s: a network is an object of the system namespace, as system/network/%s", ErrDenied, p, p.Name)
 }
 
 // registryRbac refuses a write naming, in the registry keyword of a
@@ -241,6 +260,54 @@ func stopToChange(ctx echo.Context, p naming.Path, body []byte, force bool) erro
 var lookupNetwork = func(name string) (network.Networker, error) {
 	nw, _, err := network.Lookup(name)
 	return nw, err
+}
+
+// networkShareRbac refuses a write naming, in the network keyword of an ip,
+// a disk or a container resource, a network object whose share does not
+// admit the namespace of the object: the share is the consent of root, who
+// writes the networks, to the objects of that namespace joining it. A network
+// of the cluster configuration, or an implicit one, is every namespace's.
+// The keyword is judged as it evaluates on every node of the object, and
+// only the networks the write adds are refused. Root is not asked.
+//
+// The resources read the share again when they draw from the network, so a
+// share taken back after the write stops them.
+func networkShareRbac(p naming.Path, from, to *xconfig.T) []error {
+	var errs []error
+	scopes := rbacScopes(from, to)
+	if len(scopes) == 0 {
+		scopes = []string{hostname.Hostname()}
+	}
+	for _, section := range to.SectionStrings() {
+		group, _, _ := strings.Cut(section, "#")
+		switch group {
+		case "ip", "disk", "container":
+		default:
+			continue
+		}
+		k := key.New(section, "network")
+		existed := from != nil && slices.Contains(from.SectionStrings(), section)
+	scopes:
+		for _, nodename := range scopes {
+			var before []string
+			if existed {
+				before = strings.Fields(evaluatedOrWrittenAs(from, k, nodename))
+			}
+			for _, name := range strings.Fields(evaluatedOrWrittenAs(to, k, nodename)) {
+				if slices.Contains(before, name) {
+					continue
+				}
+				nw, err := lookupNetwork(name)
+				if err != nil || nw == nil || network.Usable(nw, p.Namespace) {
+					// The drivers refuse a name of no network.
+					continue
+				}
+				errs = append(errs, refusalOf(k, fmt.Errorf("%w: %s: the network %s, %s, does not share with the %s namespace", ErrDenied, k, name, nw.Path(), p.Namespace)))
+				break scopes
+			}
+		}
+	}
+	return errs
 }
 
 // hostIPRbac refuses a write giving an ip.host resource an address of a

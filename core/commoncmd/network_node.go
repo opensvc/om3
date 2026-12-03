@@ -36,16 +36,18 @@ type (
 // NewCmdNetworkNode returns the "node" subcommand of network.
 func NewCmdNetworkNode() *cobra.Command {
 	return &cobra.Command{
-		Use:   "node",
-		Short: "what the setup of the networks made on the nodes",
+		GroupID: GroupIDSubsystems,
+		Use:     "node",
+		Short:   "what the setup of the networks made on the nodes",
 	}
 }
 
 // NewCmdNetworkPeer returns the "peer" subcommand of network.
 func NewCmdNetworkPeer() *cobra.Command {
 	return &cobra.Command{
-		Use:   "peer",
-		Short: "how the nodes reach each other on the networks",
+		GroupID: GroupIDSubsystems,
+		Use:     "peer",
+		Short:   "how the nodes reach each other on the networks",
 	}
 }
 

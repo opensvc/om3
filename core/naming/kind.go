@@ -46,6 +46,12 @@ const (
 	// one the sync.store resources of the objects naming it write their
 	// runs into, its keys encrypted as the ones of a sec
 	KindStore Kind = "store"
+
+	// KindNetwork is the kind of objects describing a network the cluster
+	// offers, the keywords of a network#<name> section of the cluster
+	// configuration in its DEFAULT section, and the namespaces its share
+	// lets name it. It holds no key.
+	KindNetwork Kind = "network"
 )
 
 var (
@@ -59,6 +65,7 @@ var (
 		string(KindNscfg):    nil,
 		string(KindRegistry): nil,
 		string(KindStore):    nil,
+		string(KindNetwork):  nil,
 	}
 
 	KindDataStore = []Kind{
@@ -84,6 +91,7 @@ var (
 		KindNscfg,
 		KindRegistry,
 		KindStore,
+		KindNetwork,
 	}
 
 	KindStrings = []string{
@@ -96,6 +104,7 @@ var (
 		string(KindNscfg),
 		string(KindRegistry),
 		string(KindStore),
+		string(KindNetwork),
 	}
 )
 

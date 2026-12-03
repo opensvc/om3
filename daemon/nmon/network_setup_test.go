@@ -3,6 +3,7 @@ package nmon
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/testhelper"
@@ -205,4 +207,32 @@ func TestANetworkSetupQueuedForCallersGoneIsDropped(t *testing.T) {
 		t.Fatalf("unexpected setup %v", names)
 	default:
 	}
+}
+
+// A network object of the system namespace changed sets its network up
+// again, and one deleted all of them, its setup tearing it down: the network
+// objects are set up as the network sections of the cluster configuration.
+// Another object is no network.
+func TestANetworkObjectChangedSetsItsNetworkUpAgain(t *testing.T) {
+	calls, release := stubNetworkSetup(t)
+	m := newNetworkSetupTestManager(t, node.MonitorStateIdle)
+
+	p := naming.Path{Namespace: naming.NsSys, Kind: naming.KindNetwork, Name: "backend"}
+	nw, err := object.NewNetwork(p, object.WithConfigData([]byte("[DEFAULT]\ntype = bridge\nnetwork = 10.50.0.0/16\n")))
+	require.NoError(t, err)
+	require.NoError(t, nw.Config().Commit())
+	m.onNetworkObjectChanged(p)
+	assert.Equal(t, []string{"backend"}, nextNetworkSetup(t, calls))
+	release <- nil
+	applyNetworkSetupDone(t, m)
+
+	m.onNetworkObjectChanged(naming.Path{Namespace: naming.NsSys, Kind: naming.KindSec, Name: "backend"})
+	m.onNetworkObjectChanged(naming.Path{Namespace: "ns1", Kind: naming.KindNetwork, Name: "backend"})
+	assert.False(t, m.networkSetupRunning, "no network")
+
+	require.NoError(t, os.Remove(p.ConfigFile()))
+	m.onNetworkObjectChanged(p)
+	assert.Empty(t, nextNetworkSetup(t, calls), "all the networks")
+	release <- nil
+	applyNetworkSetupDone(t, m)
 }

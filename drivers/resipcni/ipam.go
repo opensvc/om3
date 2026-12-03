@@ -23,7 +23,7 @@ import (
 // om knows nothing about. The second keeps the ipam of its own configuration:
 // om allocates in the networks it owns, and leaves the others alone.
 func (t *T) ipam() (*ipam.T, error) {
-	nw, _, err := network.Lookup(t.Network)
+	nw, _, err := network.LookupFor(t.Network, t.Path.Namespace)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +46,7 @@ func (t *T) Configure() error {
 	if _, err := os.Stat(t.netConfFile()); err == nil {
 		return nil
 	}
-	nw, names, err := network.Lookup(t.Network)
+	nw, names, err := network.LookupFor(t.Network, t.Path.Namespace)
 	if err != nil {
 		return err
 	}

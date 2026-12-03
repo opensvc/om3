@@ -112,7 +112,7 @@ func (t *CmdObjectConfigMigrate) migrateStores(c *client.T, cluster []byte) erro
 	for i, src := range sources {
 		refs[i] = src.ref()
 	}
-	if behind, err := nodesBehindCompat(c); err != nil {
+	if behind, err := nodesBehindCompat(c, node.CompatStoreKind); err != nil {
 		return err
 	} else if len(behind) > 0 {
 		fmt.Printf("the stores %s are kept as sections: the nodes %s run an agent not knowing the store kind, upgrade them and migrate again\n", strings.Join(refs, ", "), strings.Join(behind, ", "))
@@ -165,8 +165,8 @@ func (t *CmdObjectConfigMigrate) migrateStores(c *client.T, cluster []byte) erro
 }
 
 // nodesBehindCompat returns the nodes whose agent says a compatibility level
-// lower than the one of the store kind, or says none, as an agent before it.
-func nodesBehindCompat(c *client.T) ([]string, error) {
+// lower than level, or says none, as an agent before the levels.
+func nodesBehindCompat(c *client.T, level uint64) ([]string, error) {
 	resp, err := c.GetNodesWithResponse(context.Background(), &api.GetNodesParams{})
 	if err != nil {
 		return nil, err
@@ -176,7 +176,7 @@ func nodesBehindCompat(c *client.T) ([]string, error) {
 	}
 	l := make([]string, 0)
 	for _, item := range resp.JSON200.Items {
-		if item.Data.Status == nil || item.Data.Status.Compat < node.Compat {
+		if item.Data.Status == nil || item.Data.Status.Compat < level {
 			l = append(l, item.Meta.Node)
 		}
 	}

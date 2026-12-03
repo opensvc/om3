@@ -248,6 +248,12 @@ func FlagDriver(flags *pflag.FlagSet, p *string) {
 	flags.StringVar(p, "driver", "", "a driver identifier, <group>.<name> (ex: ip.host)")
 }
 
+// FlagMigrateNetworks adds the --networks of the migration of the cluster
+// configuration, making network objects of its network sections.
+func FlagMigrateNetworks(flags *pflag.FlagSet, p *bool) {
+	flags.BoolVar(p, "networks", false, "make system/network objects of the network sections")
+}
+
 func FlagDryRun(flags *pflag.FlagSet, p *bool) {
 	flags.BoolVar(p, "dry-run", false, "show the action execution plan")
 }

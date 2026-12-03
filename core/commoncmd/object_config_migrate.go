@@ -25,6 +25,10 @@ type (
 		OptsGlobal
 		OptsLock
 		DryRun bool
+
+		// Networks makes network objects of the network sections of
+		// the cluster configuration.
+		Networks bool
 	}
 )
 
@@ -57,6 +61,12 @@ func (t *CmdObjectConfigMigrate) Run(kind string) error {
 				return err
 			}
 			if err := t.migrateStores(c, b); err != nil {
+				return err
+			}
+			if b, err = configFile(c, p); err != nil {
+				return err
+			}
+			if err := t.migrateNetworks(c, b); err != nil {
 				return err
 			}
 			if b, err = configFile(c, p); err != nil {
@@ -198,7 +208,7 @@ func showMigration(prefix string, m object.Migration) (sets, unsets, deletes []s
 func ObjectConfigMigrateLong(kind string) string {
 	rules := object.MigrationRulesOf(naming.Kind(kind))
 	if naming.Kind(kind) == naming.KindCcfg {
-		rules = append(slices.Clone(rules), object.MigrationRule{Doc: storeMigrationDoc})
+		rules = append(slices.Clone(rules), object.MigrationRule{Doc: storeMigrationDoc}, object.MigrationRule{Doc: networkMigrationDoc})
 	}
 	return configMigrateLong(rules)
 }

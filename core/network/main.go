@@ -14,7 +14,9 @@ import (
 	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/ipam"
 	"github.com/opensvc/om3/v3/core/keyop"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/netstatus"
+	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/xconfig"
 	"github.com/opensvc/om3/v3/util/key"
 	"github.com/opensvc/om3/v3/util/plog"
@@ -31,6 +33,14 @@ type (
 		needCommit        bool
 		allowEmptyNetwork bool
 		kops              keyop.L
+
+		// cfg, section and path are where the keywords of the network
+		// are: the DEFAULT section of the configuration of a network
+		// object at path, or, with no cfg, the network#<name> section
+		// of the configuration of the noder.
+		cfg     *xconfig.T
+		section string
+		path    naming.Path
 
 		log   *plog.Logger
 		noder Noder
@@ -112,6 +122,19 @@ type (
 
 		NodeSubnet(nodename string) (*net.IPNet, error)
 		NodeSubnetIP(nodename string) (net.IP, error)
+
+		// SetSource sets where the keywords of the network are: the
+		// DEFAULT section of the configuration of the network object
+		// at path.
+		SetSource(cfg *xconfig.T, section string, path naming.Path)
+
+		// Path returns the path of the network object the network is,
+		// zero for a section of the cluster configuration.
+		Path() naming.Path
+
+		// Key returns the key of an option of the network, in the
+		// section holding its keywords.
+		Key(option string) key.T
 	}
 	Setuper interface {
 		Setup() error
@@ -304,7 +327,24 @@ func (t *T) Type() string {
 }
 
 func (t *T) Config() *xconfig.T {
+	if t.cfg != nil {
+		return t.cfg
+	}
 	return t.noder.MergedConfig()
+}
+
+func (t *T) SetSource(cfg *xconfig.T, section string, path naming.Path) {
+	t.cfg = cfg
+	t.section = section
+	t.path = path
+}
+
+func (t *T) Path() naming.Path {
+	return t.path
+}
+
+func (t *T) Key(option string) key.T {
+	return t.key(option)
 }
 
 func (t *T) SetNoder(noder Noder) {
@@ -321,6 +361,9 @@ func (t *T) FilterIPs(ips clusterip.L) clusterip.L {
 }
 
 func (t *T) key(option string) key.T {
+	if t.section != "" {
+		return key.New(t.section, option)
+	}
 	return key.New("network#"+t.name, option)
 }
 
@@ -395,7 +438,7 @@ func (t *T) Network() string {
 }
 
 func (t *T) IPsPerNode() (int, error) {
-	i, err := t.Config().Eval(cKey(t.Name(), "ips_per_node"))
+	i, err := t.Config().Eval(t.key("ips_per_node"))
 	if err != nil {
 		return 0, err
 	}
@@ -539,16 +582,96 @@ func getClusterIPList(c *client.T, selector string) (clusterip.L, error) {
 	return clusterip.NewL().Load(clusterStatus), nil
 }
 
+// sectionsOnly is implemented by the noders whose networks are the sections
+// of their configuration alone, as the cluster configuration a validation
+// checks: the network objects are checked as objects.
+type sectionsOnly interface {
+	sectionsOnly()
+}
+
+// objectNetworkPaths returns the network objects of the system namespace on
+// the node, where the networks are root's.
+var objectNetworkPaths = func() naming.Paths {
+	paths, err := naming.InstalledPaths()
+	if err != nil {
+		return nil
+	}
+	l := make(naming.Paths, 0)
+	for _, p := range paths {
+		if p.Kind == naming.KindNetwork && p.Namespace == naming.NsSys {
+			l = append(l, p)
+		}
+	}
+	return l
+}
+
+// NewFromObject returns the network the network object at path describes,
+// nil when its type names no driver.
+func NewFromObject(path naming.Path, noder Noder) Networker {
+	o, err := object.NewNetwork(path, object.WithVolatile(true))
+	if err != nil {
+		noder.Log().Warnf("network %s: %s", path, err)
+		return nil
+	}
+	cfg := o.Config()
+	networkType := cfg.GetString(key.New("DEFAULT", "type"))
+	networkNetwork := cfg.GetString(key.New("DEFAULT", "network"))
+	nw := NewTyped(path.Name, networkType, networkNetwork, noder)
+	if nw == nil {
+		return nil
+	}
+	nw.SetSource(cfg, "DEFAULT", path)
+	return nw
+}
+
+// Networks returns the networks of the node: the system/network/<name>
+// objects, and the network#<name> sections of the cluster configuration of
+// no such object, a network object being the one its name names, and the
+// implicit lo and default networks unless configured.
 func Networks(noder Noder, names ...string) []Networker {
 	l := make([]Networker, 0)
 	hasLO := false
 	hasDefault := false
 
+	type source struct {
+		name string
+		path naming.Path
+	}
+	// The sections keep the order of the configuration, a network
+	// declared first keeping working on an overlap, an object taking the
+	// place of the section of its name, and the other objects follow, by
+	// name.
+	objects := make(map[string]naming.Path)
+	if _, ok := noder.(sectionsOnly); !ok {
+		for _, p := range objectNetworkPaths() {
+			objects[p.Name] = p
+		}
+	}
+	sources := make([]source, 0)
 	for _, name := range namesInConfig(noder) {
+		sources = append(sources, source{name: name, path: objects[name]})
+		delete(objects, name)
+	}
+	rest := make([]string, 0, len(objects))
+	for name := range objects {
+		rest = append(rest, name)
+	}
+	slices.Sort(rest)
+	for _, name := range rest {
+		sources = append(sources, source{name: name, path: objects[name]})
+	}
+
+	for _, src := range sources {
+		name := src.name
 		if len(names) > 0 && !slices.Contains(names, name) {
 			continue
 		}
-		p := NewFromNoder(name, noder)
+		var p Networker
+		if src.path.IsZero() {
+			p = NewFromNoder(name, noder)
+		} else {
+			p = NewFromObject(src.path, noder)
+		}
 		if p == nil {
 			continue
 		}

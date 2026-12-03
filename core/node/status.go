@@ -10,10 +10,19 @@ import (
 
 // Compat is the compatibility level of the agent, which the nodes publish
 // in their status: a cluster whose nodes say different ones runs agents
-// that do not read the same configurations. Level 1 is the agent knowing
-// the registry and the store object kinds, which om cluster config migrate
-// waits for on every node before it writes store objects.
-const Compat uint64 = 1
+// that do not read the same configurations. om cluster config migrate waits
+// for every node to say the level of a kind before it writes objects of it.
+const Compat uint64 = CompatNetworkKind
+
+const (
+	// CompatStoreKind is the level of the agent knowing the registry and
+	// the store object kinds.
+	CompatStoreKind uint64 = 1
+
+	// CompatNetworkKind is the level of the agent knowing the network
+	// object kind.
+	CompatNetworkKind uint64 = 2
+)
 
 type (
 	Status struct {

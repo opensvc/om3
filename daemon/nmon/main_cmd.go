@@ -14,6 +14,7 @@ import (
 
 	"github.com/opensvc/om3/v3/core/clusternode"
 	"github.com/opensvc/om3/v3/core/freeze"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/network"
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/core/object"
@@ -42,6 +43,23 @@ var (
 // it loads and publish config (some common settings such as node split_action keyword...)
 // it updates arbitrators config
 // then refresh arbitrator status
+// onNetworkObjectChanged sets up the network a network object describes
+// again, its configuration changed, or all of them when it is deleted, its
+// setup then tearing it down: a network object is set up as a network
+// section of the cluster configuration is.
+func (t *Manager) onNetworkObjectChanged(p naming.Path) {
+	if p.Kind != naming.KindNetwork || p.Namespace != naming.NsSys {
+		return
+	}
+	if !p.Exists() {
+		t.log.Infof("reconfigure all networks: %s deleted", p)
+		t.requestNetworkSetup(nil, nil, uuid.Nil)
+		return
+	}
+	t.log.Infof("reconfigure networks %s: %s changed", p.Name, p)
+	t.requestNetworkSetup([]string{p.Name}, nil, uuid.Nil)
+}
+
 func (t *Manager) onClusterConfigUpdated(c *msgbus.ClusterConfigUpdated) {
 	t.clusterConfig = c.Value
 

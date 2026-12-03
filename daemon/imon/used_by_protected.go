@@ -15,7 +15,7 @@ import (
 // object leaving its unprovision to the sysadmin keeps from a purge or a
 // delete: the datastores its resources read keys of, and the vol objects its
 // volume resources are.
-var kindsUsedByObjects = naming.NewKinds(naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindVol, naming.KindRegistry, naming.KindStore)
+var kindsUsedByObjects = naming.NewKinds(naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindVol, naming.KindRegistry, naming.KindStore, naming.KindNetwork)
 
 // usedByProtectedRefusal says why a purge or a delete of the object is
 // refused upfront, empty when it is not: an object using it leaves its

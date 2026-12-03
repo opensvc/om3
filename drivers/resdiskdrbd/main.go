@@ -697,6 +697,9 @@ func (t *T) getNodeIPWithNetwork(nodename string) (net.IP, error) {
 		if nw.Name() != t.Network {
 			continue
 		}
+		if !network.Usable(nw, t.Path.Namespace) {
+			return nil, fmt.Errorf("network %s: %s %w %s", t.Network, nw.Path(), network.ErrNotShared, t.Path.Namespace)
+		}
 		// A network giving the nodes no subnet of their own, as a lan
 		// whose addresses belong to the cluster, has no address of the
 		// node to send the drbd traffic to: one carved out of its range

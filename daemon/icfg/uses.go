@@ -16,7 +16,8 @@ import (
 // the object use on this node, as it evaluates the configuration, sorted:
 // the datastores they read keys of, by name or by a pattern of their name,
 // the registries and the registry_creds secs their pulls log in with, the
-// store objects their syncs write into, and the vol objects the volume
+// store objects their syncs write into, the network objects they join, and
+// the vol objects the volume
 // resources are. A disabled resource uses
 // nothing, never being started.
 func (t *Manager) getUses(cf *xconfig.T) []string {
@@ -30,6 +31,12 @@ func (t *Manager) getUses(cf *xconfig.T) []string {
 	}
 	slices.Sort(l)
 	return l
+}
+
+// networkObjectExists says the network object exists on the node. It is
+// replaced by the tests.
+var networkObjectExists = func(p naming.Path) bool {
+	return p.Exists()
 }
 
 // getSectionUses returns what the resource of the section uses, as getUses
@@ -70,6 +77,15 @@ func (t *Manager) getSectionUses(cf *xconfig.T, section string) []string {
 		// name the one the cluster offers.
 		if s := strings.TrimSpace(cf.GetString(key.New(section, "store"))); s != "" && !strings.HasPrefix(s, "from ") {
 			if p, err := naming.ParseRef(s, naming.KindStore, t.path.Namespace); err == nil {
+				add(p.String())
+			}
+		}
+	}
+	if group == driver.GroupIP || group == driver.GroupDisk || group == driver.GroupContainer {
+		// The network objects an ip, a drbd disk or a vm join, a
+		// network of the cluster configuration being none.
+		for _, name := range get("network") {
+			if p, err := naming.NewPath(naming.NsSys, naming.KindNetwork, name); err == nil && networkObjectExists(p) {
 				add(p.String())
 			}
 		}

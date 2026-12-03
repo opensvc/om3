@@ -30,7 +30,8 @@ type Allocation struct {
 }
 
 // Resolve returns the om network the network keyword names, nil when it
-// names none.
+// names none, and refuses a network object whose share does not admit the
+// namespace of the object.
 //
 // The keyword used to hold the address of the network in dotted notation. A
 // value that is still an address is therefore obsolete rather than wrong: it
@@ -44,7 +45,7 @@ func (t *Allocation) Resolve() (network.Networker, error) {
 	if t.Network == "" {
 		return nil, nil
 	}
-	nw, names, err := network.Lookup(t.Network)
+	nw, names, err := network.LookupFor(t.Network, t.Path.Namespace)
 	if err != nil {
 		return nil, err
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/opensvc/om3/v3/util/hostname"
 
 	_ "github.com/opensvc/om3/v3/drivers/resappforking"
+	_ "github.com/opensvc/om3/v3/drivers/resipnetns"
 	_ "github.com/opensvc/om3/v3/drivers/resvol"
 )
 
@@ -106,4 +107,20 @@ environment = DB_PASSWORD from ./sec/db key password
 		"enabled again, it uses the datastore volume#1 uses already")
 	assert.Equal(t, []string{"repro/cfg/demo", "repro/sec/db", "repro/vol/data", "repro/vol/data2"}, m.getUses(enabled.Config()),
 		"while the object only starts using the vol, not the datastore")
+}
+
+// An ip, a drbd disk or a vm joining a network object uses it, which keeps
+// it from a delete while the object leaves its unprovision to the sysadmin.
+// A network of the cluster configuration is no object to use.
+func TestGetUsesSaysTheNetworkObjectsJoined(t *testing.T) {
+	prev := networkObjectExists
+	t.Cleanup(func() { networkObjectExists = prev })
+	networkObjectExists = func(p naming.Path) bool { return p.Name == "backend" }
+	p, err := naming.ParsePath("repro/svc/d")
+	require.NoError(t, err)
+	conf := "[DEFAULT]\nnodes = n1\n\n[ip#1]\ntype = netns\nnetns = container#1\nnetwork = backend\n\n[ip#2]\ntype = netns\nnetns = container#1\nnetwork = front\n"
+	oc, err := object.NewConfigurer(p, object.WithConfigData([]byte(conf)), object.WithVolatile(true))
+	require.NoError(t, err)
+	m := &Manager{path: p}
+	assert.Equal(t, []string{"system/network/backend"}, m.getUses(oc.Config()))
 }

@@ -151,7 +151,7 @@ func (a *DaemonAPI) getObjects(ctx echo.Context, pathSelector *string) (api.Obje
 			d.Data.MergeObjectVolConfig(getObjectVolConfig(ostat))
 			d.Data.MergeObjectActor(getActor(ostat))
 			d.Data.MergeObjectCore(getCore(p, ostat))
-		case naming.KindUsr, naming.KindRegistry, naming.KindStore:
+		case naming.KindUsr, naming.KindRegistry, naming.KindStore, naming.KindNetwork:
 			d.Data.MergeObjectCore(getCore(p, ostat))
 		}
 
