@@ -43,12 +43,8 @@ func (t *CmdClusterLogs) asCommonCmd() *CmdNodeLogs {
 			Color:  t.Color,
 			Output: t.Output,
 		},
-		OptsLogs: OptsLogs{
-			Follow: t.Follow,
-			Lines:  t.Lines,
-			Filter: t.Filter,
-			Grep:   t.Grep,
-		},
+		// Whole, an option added later not to be lost on the way.
+		OptsLogs:     t.OptsLogs,
 		NodeSelector: "*",
 	}
 }

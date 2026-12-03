@@ -24,6 +24,9 @@ type (
 // Returns an error if the client setup fails, no nodes are selected,
 // or if there are issues during the process.
 func (t *CmdNodeLogs) Remote() error {
+	if err := t.Validate(); err != nil {
+		return err
+	}
 	c, err := client.New(client.WithTimeout(0))
 	if err != nil {
 		return err
@@ -39,14 +42,17 @@ func (t *CmdNodeLogs) Remote() error {
 	// Create readers for all nodes
 	streams := make([]logreader.NodeStream, 0, len(nodes))
 	// unread counts the nodes whose logs could not be read, as one whose
-	// journalctl can not apply the --grep asked: the command fails, after
-	// showing the logs of the others.
+	// journalctl can not apply the --grep asked, or refuses the --since or
+	// --until asked: the command fails, after showing the logs of the
+	// others.
 	unread := 0
 	for i, node := range nodes {
 		reader, err := c.NewGetLogs(node).
 			SetFilters(&t.Filter).
 			SetGrep(t.Grep).
-			SetLines(&t.Lines).
+			SetLines(t.LinesParam()).
+			SetSince(t.SinceParam()).
+			SetUntil(t.UntilParam()).
 			SetFollow(&t.Follow).
 			GetReader()
 		if err != nil {

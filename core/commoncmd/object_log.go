@@ -26,6 +26,9 @@ type (
 // It leverages the provided selector string to identify target objects and
 // nodes for log streaming.
 func (t *CmdObjectLogs) Remote(selStr string) error {
+	if err := t.Validate(); err != nil {
+		return err
+	}
 	var (
 		paths naming.Paths
 		nodes []string
@@ -53,15 +56,18 @@ func (t *CmdObjectLogs) Remote(selStr string) error {
 	// Create readers for all nodes
 	streams := make([]logreader.NodeStream, 0, len(nodes))
 	// unread counts the nodes whose logs could not be read, as one whose
-	// journalctl can not apply the --grep asked: the command fails, after
-	// showing the logs of the others.
+	// journalctl can not apply the --grep asked, or refuses the --since or
+	// --until asked: the command fails, after showing the logs of the
+	// others.
 	unread := 0
 	l := paths.StrSlice()
 	for i, node := range nodes {
 		reader, err := c.NewGetLogs(node).
 			SetFilters(&t.Filter).
 			SetGrep(t.Grep).
-			SetLines(&t.Lines).
+			SetLines(t.LinesParam()).
+			SetSince(t.SinceParam()).
+			SetUntil(t.UntilParam()).
 			SetFollow(&t.Follow).
 			SetPaths(&l).
 			GetReader()
