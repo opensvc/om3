@@ -20,6 +20,7 @@ import (
 	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/util/sizeconv"
+	"github.com/opensvc/om3/v3/util/uri"
 )
 
 var (
@@ -447,15 +448,19 @@ func basicAuth(username, password string) string {
 	return base64.StdEncoding.EncodeToString([]byte(auth))
 }
 
+// client returns the client the api of the array is talked to through.
+// The array is one of the cluster configuration, root's: the client is held
+// to no SSRF address rule, and follows a redirect of a download only, at
+// most 5 times and never from https to http, as the one of a freenas array.
 func (t *Array) client() *http.Client {
-	return &http.Client{
-		Timeout: t.timeout(),
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{
-				InsecureSkipVerify: t.insecure(),
-			},
-		},
+	c := uri.TrustedHttpClient()
+	c.Timeout = t.timeout()
+	if transport, ok := c.Transport.(*http.Transport); ok {
+		transport.TLSClientConfig = &tls.Config{
+			InsecureSkipVerify: t.insecure(),
+		}
 	}
+	return c
 }
 
 func (t *Array) newToken() error {
