@@ -54,6 +54,21 @@ func TestRegistryReferences(t *testing.T) {
 		assert.ErrorContains(t, errs[0], "the store prod/store/remote does not share with the test namespace")
 	}
 
+	// A bare name is the store the cluster offers: the system/store/<name>
+	// object, judged on its share, or a store of the cluster configuration,
+	// which every namespace uses, while no such object exists.
+	savedExists := refExists
+	t.Cleanup(func() { refExists = savedExists })
+	refExists = func(p naming.Path) bool {
+		return p.String() == "system/store/main" || p.String() == "system/store/priv"
+	}
+	assert.Empty(t, check("", sync("main")))
+	assert.Empty(t, check("", sync("legacy")), "a store of the cluster configuration")
+	errs = check("", sync("priv"))
+	if assert.Len(t, errs, 1) {
+		assert.ErrorContains(t, errs[0], "the store system/store/priv does not share with the test namespace")
+	}
+
 	assert.Error(t, systemRegistryRbac(naming.Path{Namespace: "system", Kind: naming.KindStore, Name: "main"}))
 	assert.Error(t, systemRegistryRbac(naming.Path{Namespace: "system", Kind: naming.KindRegistry, Name: "mirror"}))
 	assert.NoError(t, systemRegistryRbac(naming.Path{Namespace: "test", Kind: naming.KindRegistry, Name: "corp"}))

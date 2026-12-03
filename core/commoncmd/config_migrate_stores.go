@@ -25,8 +25,9 @@ const storeMigrationDoc = "A store#<name> section of the cluster configuration b
 	"its keywords in the DEFAULT section and share = * added, and a store#<name> section of a sec the store object " +
 	"<namespace>/store/<name> of the namespace of the sec, its keywords in the DEFAULT section, the share of the sec, " +
 	"and the keys of the sec its keywords read from . key <key> copied into it. " +
-	"The store keyword of the sync resources and the restore_from naming one are written as the path of its store object " +
+	"The store keyword of the sync resources and the restore_from naming a store of a sec are written as the path of its store object " +
 	"in every object, ./store/<name> in the namespace of the store, and the sections are deleted. " +
+	"A bare name, a store of the cluster configuration, is kept: it names the system/store/<name> object once it exists. " +
 	"It waits for every node to run an agent knowing the store kind: until then, the sections stay where every node reads them."
 
 // cutStoreSection returns the name of the store a store#<name> section
@@ -381,16 +382,16 @@ func (t *CmdObjectConfigMigrate) rewriteStoreReferences(c *client.T, p naming.Pa
 
 // storeTargetOf returns the store object a store reference of the object p
 // names, as a sync or a restore_from writes it, when it names one of the
-// stores migrated: a bare name of the cluster configuration, or from <sec>
-// store#<name>, the sec relative to the namespace of p.
+// stores of a sec migrated: from <sec> store#<name>, the sec relative to the
+// namespace of p. A bare name is left as it is written: it names the store
+// the cluster offers, the section of the cluster configuration and then the
+// system/store/<name> object the migration makes of it.
 func storeTargetOf(ref string, p naming.Path, migrated []storeSource) (naming.Path, bool) {
 	fields := strings.Fields(ref)
 	for _, src := range migrated {
 		switch {
 		case src.from.IsZero():
-			if len(fields) == 1 && fields[0] == strings.TrimPrefix(src.section, backup.SectionPrefix) {
-				return src.target, true
-			}
+			continue
 		case len(fields) == 3 && fields[0] == "from" && fields[2] == src.section:
 			if sec, err := naming.ParsePathRel(fields[1], p.Namespace); err == nil && sec == src.from {
 				return src.target, true

@@ -71,9 +71,9 @@ url = /srv/backups
 	assert.ErrorContains(t, err, "no store#nope section")
 
 	_, err = n.Store("remote", reader("backup"))
-	assert.ErrorContains(t, err, "no store#remote section in the cluster configuration", "a bare name is a store of the cluster configuration")
+	assert.ErrorContains(t, err, "no system/store/remote object, nor store#remote section in the cluster configuration", "a bare name is a store the cluster offers")
 	_, err = n.Store("DEFAULT", reader("backup"))
-	assert.ErrorContains(t, err, "no store#DEFAULT section in the cluster configuration", "the DEFAULT section is no store")
+	assert.ErrorContains(t, err, "nor store#DEFAULT section in the cluster configuration", "the DEFAULT section is no store")
 
 	items := n.ListStores()
 	refs := make([]string, len(items))
@@ -136,6 +136,15 @@ func TestStoreObject(t *testing.T) {
 	require.NoError(t, err, "a store of the system namespace may be a directory of the node")
 	assert.Equal(t, "system/store/main", s.Ref())
 	assert.Empty(t, checked, "its url is root's")
+
+	s, err = n.Store("main", reader("prd2"))
+	require.NoError(t, err, "a bare name is the store the cluster offers")
+	assert.Equal(t, "system/store/main", s.Ref())
+	mk(naming.Path{Namespace: "system", Kind: naming.KindStore, Name: "prd1only"}, "[DEFAULT]\ntype = tar\nurl = /srv/backups\nshare = prd1\n")
+	_, err = n.Store("prd1only", reader("prd1"))
+	assert.NoError(t, err, "a bare name of a store sharing with the namespace")
+	_, err = n.Store("prd1only", reader("prd2"))
+	assert.EqualError(t, err, `store "prd1only": not usable from the prd2 namespace`, "the share is the one of the object a bare name names")
 
 	items := n.ListStores()
 	refs := make([]string, len(items))

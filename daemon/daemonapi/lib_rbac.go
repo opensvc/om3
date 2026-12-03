@@ -96,7 +96,9 @@ func systemRegistryRbac(p naming.Path) error {
 // admit the namespace of the object, or, in the store keyword of a sync, a
 // store object of another namespace that does not: the share is the consent
 // of the administrator of the registry or the store to the objects of that
-// namespace using it, see registryShared. The keyword is judged as it
+// namespace using it, see registryShared. A bare store name is the
+// system/store/<name> object, judged on its share, or a store of the
+// cluster configuration while no such object exists. The keyword is judged as it
 // evaluates on every node of the object, and only what the write changes is
 // refused. Root is not asked: it may write any.
 //
@@ -127,13 +129,22 @@ func registryRbac(p naming.Path, from, to *xconfig.T) []error {
 			if after == "" || (existed && evaluatedOrWrittenAs(from, k, nodename) == after) {
 				continue
 			}
-			if !strings.Contains(after, "/") || strings.HasPrefix(strings.TrimSpace(after), "from ") {
-				// A bare name or a store of a sec: judged elsewhere.
+			if strings.HasPrefix(strings.TrimSpace(after), "from ") {
+				// A store of a sec: judged elsewhere.
 				continue
 			}
-			rp, err := naming.ParsePathRel(after, p.Namespace)
-			if err != nil || rp.Kind != kind || rp.Namespace == p.Namespace {
+			if !strings.Contains(after, "/") && kind != naming.KindStore {
+				// The validation refuses a bare registry name.
+				continue
+			}
+			rp, err := naming.ParseRef(strings.TrimSpace(after), kind, p.Namespace)
+			if err != nil || rp.Namespace == p.Namespace {
 				// The validation refuses what names no such object.
+				continue
+			}
+			if !strings.Contains(after, "/") && !refExists(rp) {
+				// A bare name of no store object is a store of the
+				// cluster configuration, which every namespace uses.
 				continue
 			}
 			if registryShared(rp, p.Namespace) {
@@ -144,6 +155,12 @@ func registryRbac(p naming.Path, from, to *xconfig.T) []error {
 		}
 	}
 	return errs
+}
+
+// refExists says the object a reference names exists, as the node holds
+// its configuration. It is replaced by the tests.
+var refExists = func(p naming.Path) bool {
+	return p.Exists()
 }
 
 // registryShared says a registry, or a store object, shares with a

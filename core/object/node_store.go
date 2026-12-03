@@ -57,10 +57,13 @@ type StoreItem struct {
 // Store returns the driver of the store ref names, as the object at reader
 // uses it, zero for a node command, configured from its section.
 //
-// A bare name is a store#<name> section of the cluster configuration. A
-// store of a sec is named from <sec> store#<name>, a ./ path naming a sec of
-// the namespace of reader: the stores never clash, a bare name never meaning
-// a store of a sec.
+// A bare name is the store the cluster offers, the system/store/<name>
+// object, or the store#<name> section of the cluster configuration while no
+// such object exists: om cluster config migrate makes the object of the
+// section, and a bare name keeps naming the same store across. A store of a
+// sec is named from <sec> store#<name>, a ./ path naming a sec of the
+// namespace of reader: the stores never clash, a bare name never meaning a
+// store of a sec.
 //
 // A store of a sec is one its namespace, or one it shares with, uses, its
 // keys read as the object using it, and a store the daemon reaches over the
@@ -76,16 +79,17 @@ func (t *Node) Store(ref string, reader naming.Path) (backup.Driver, error) {
 	if strings.Contains(ref, "/") {
 		return t.objectStore(ref, reader)
 	}
+	name := strings.TrimPrefix(ref, backup.SectionPrefix)
+	if p, err := naming.ParseRef(name, naming.KindStore, reader.Namespace); err == nil && p.Exists() {
+		return t.objectStoreAt(ref, p, reader)
+	}
 	// A bare name is a section of its own, DEFAULT included: the DEFAULT
 	// section of the configuration of a store object is not one of the
 	// cluster configuration.
-	section := backup.SectionPrefix + strings.TrimPrefix(ref, backup.SectionPrefix)
+	section := backup.SectionPrefix + name
 	config := t.MergedConfig()
 	if !config.HasSectionString(section) {
-		if migrated := (naming.Path{Namespace: naming.NsSys, Kind: naming.KindStore, Name: ref}); migrated.Exists() {
-			return nil, fmt.Errorf("store %q: no %s section in the cluster configuration: om cluster config migrate made the store object %s of it, name it by its path", ref, section, migrated)
-		}
-		return nil, fmt.Errorf("store %q: no %s section in the cluster configuration", ref, section)
+		return nil, fmt.Errorf("store %q: no system/store/%s object, nor %s section in the cluster configuration", ref, name, section)
 	}
 	storeType := config.GetString(key.New(section, "type"))
 	drv, err := storeDriver(ref, storeType)
@@ -124,6 +128,12 @@ func (t *Node) objectStore(ref string, reader naming.Path) (backup.Driver, error
 	if p.Kind != naming.KindStore {
 		return nil, fmt.Errorf("store %q: %s is not a store, as ./store/<name> or system/store/<name>", ref, p)
 	}
+	return t.objectStoreAt(ref, p, reader)
+}
+
+// objectStoreAt returns the driver of the store object p, which ref names,
+// as the object at reader uses it: see objectStore.
+func (t *Node) objectStoreAt(ref string, p naming.Path, reader naming.Path) (backup.Driver, error) {
 	// A namespace other than the one of the store learns nothing of a
 	// store not shared with it, not even whether it exists.
 	foreign := !reader.IsZero() && p.Namespace != reader.Namespace

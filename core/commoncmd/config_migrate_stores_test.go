@@ -46,10 +46,12 @@ func TestStoreObjectConfig(t *testing.T) {
 	assert.Equal(t, []string{"passphrase", "ssh"}, selfKeys(l[0]), "the keys of the sec itself, which the store object holds")
 }
 
-// The references to the stores migrated are written as the paths of their
-// store objects, ./store/<name> in the namespace of the store: the store of
-// the sync resources and the restore_from, scopes included, a sec named
-// relative to the namespace of the object. Another store is left.
+// The references to the stores of a sec migrated are written as the paths
+// of their store objects, ./store/<name> in the namespace of the store: the
+// store of the sync resources and the restore_from, scopes included, a sec
+// named relative to the namespace of the object. A bare name, a store of the
+// cluster configuration, names system/store/<name> as it is, and another
+// store is left.
 func TestStoreReferenceSets(t *testing.T) {
 	migrated := append(sourcesOf(t, naming.Path{}, "[store#tar1]\ntype = tar\nurl = /srv\n"),
 		sourcesOf(t, naming.Path{Namespace: "test", Kind: naming.KindSec, Name: "stores"}, "[store#tar2]\ntype = tar\nurl = sftp://b@h/d\n")...)
@@ -80,14 +82,11 @@ store = other
 `))
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{
-		"DEFAULT.restore_from=system/store/tar1 tbk/svc/c1 8f90e6f4",
 		"DEFAULT.restore_from@n2=./store/tar2 test/svc/c1 8f90e6f4",
-		"sync#1.store=system/store/tar1",
-		"sync#1.store@n2=system/store/tar1",
 		"sync#2.store=./store/tar2",
-	}, storeReferenceSets(cfg, naming.Path{Namespace: "test", Kind: naming.KindSvc, Name: "c1"}, migrated))
+	}, storeReferenceSets(cfg, naming.Path{Namespace: "test", Kind: naming.KindSvc, Name: "c1"}, migrated), "a bare name names system/store/tar1 as it is")
 
-	assert.Contains(t, storeReferenceSets(cfg, naming.Path{Namespace: "tbk", Kind: naming.KindSvc, Name: "c1"}, migrated), "sync#1.store=system/store/tar1")
+	assert.Empty(t, storeReferenceSets(cfg, naming.Path{Namespace: "tbk", Kind: naming.KindSvc, Name: "c1"}, migrated))
 }
 
 // A store object is the store of a section when it is the one the migration

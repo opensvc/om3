@@ -251,6 +251,28 @@ func ParsePathOf(s, ns string) (Path, error) {
 	return ParsePathRel(s, ns)
 }
 
+// ParseRef returns the path of the object of kind a keyword referencing that
+// kind names for an object of the namespace ns. A name alone is the one the
+// cluster offers, system/<kind>/<name>, as it named a section of the cluster
+// configuration before the kind; ./<kind>/<name> is one of ns, and
+// <namespace>/<kind>/<name> one of another namespace.
+//
+// The object selectors mix kinds, so a name alone there is still a svc of
+// the root namespace: only a keyword fixing the kind defaults to system.
+func ParseRef(s string, kind Kind, ns string) (Path, error) {
+	if !strings.Contains(s, Separator) {
+		return NewPath(NsSys, kind, s)
+	}
+	p, err := ParsePathRel(s, ns)
+	if err != nil {
+		return p, err
+	}
+	if p.Kind != kind {
+		return p, fmt.Errorf("%s is no %s, as <name>, ./%s/<name> or system/%s/<name>", s, kind, kind, kind)
+	}
+	return p, nil
+}
+
 func splitPath(s string) (namespace, kind, name string) {
 	l := strings.Split(s, Separator)
 	switch len(l) {

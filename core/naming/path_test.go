@@ -715,3 +715,22 @@ func TestNamesOfTheNewKindsAreNotReserved(t *testing.T) {
 		assert.ErrorIs(t, err, ErrInvalid, name)
 	}
 }
+
+// A keyword referencing a kind reads a name alone as the object the cluster
+// offers, which named a section of the cluster configuration before the
+// kind, and a path as in the namespace of the referencing object.
+func TestARefNameAloneIsTheObjectOfTheSystemNamespace(t *testing.T) {
+	for ref, want := range map[string]string{
+		"fast":              "system/store/fast",
+		"./store/fast":      "prod/store/fast",
+		"system/store/fast": "system/store/fast",
+		"test/store/fast":   "test/store/fast",
+		"store/fast":        "store/fast",
+	} {
+		p, err := ParseRef(ref, KindStore, "prod")
+		require.NoError(t, err, ref)
+		assert.Equal(t, want, p.String(), ref)
+	}
+	_, err := ParseRef("./sec/fast", KindStore, "prod")
+	assert.ErrorContains(t, err, "no store")
+}

@@ -66,9 +66,10 @@ func (t *Manager) getSectionUses(cf *xconfig.T, section string) []string {
 		}
 	}
 	if group == driver.GroupSync {
-		// The store object a sync.store writes its runs into.
-		if s := cf.GetString(key.New(section, "store")); strings.Contains(s, naming.Separator) && !strings.HasPrefix(strings.TrimSpace(s), "from ") {
-			if p, err := naming.ParsePathRel(s, t.path.Namespace); err == nil && p.Kind == naming.KindStore {
+		// The store object a sync.store writes its runs into, a bare
+		// name the one the cluster offers.
+		if s := strings.TrimSpace(cf.GetString(key.New(section, "store"))); s != "" && !strings.HasPrefix(s, "from ") {
+			if p, err := naming.ParseRef(s, naming.KindStore, t.path.Namespace); err == nil {
 				add(p.String())
 			}
 		}
