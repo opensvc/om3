@@ -61,3 +61,19 @@ func TestNoAttemptConnects(t *testing.T) {
 	_, err = Dial(context.Background(), time.Millisecond, nil)
 	require.Error(t, err)
 }
+
+// The error returned is the one of the first attempt even when a later
+// attempt, started by the timer, fails before it.
+func TestTheFirstAttemptErrorWinsWhateverTheOrderOfTheFailures(t *testing.T) {
+	secondFailed := make(chan struct{})
+	first := func(context.Context) (net.Conn, error) {
+		<-secondFailed
+		return nil, errors.New("first")
+	}
+	second := func(context.Context) (net.Conn, error) {
+		defer close(secondFailed)
+		return nil, errors.New("second")
+	}
+	_, err := Dial(context.Background(), time.Millisecond, []Attempt{first, second})
+	require.EqualError(t, err, "first")
+}
