@@ -195,3 +195,20 @@ func TestDatastoreListNamesEachOnce(t *testing.T) {
 		{Name: "gw", Kind: naming.KindSec, Namespace: naming.NsRoot},
 	}, l)
 }
+
+// The deprecated configs keyword names its datastores whether the secrets
+// keyword names some or not.
+func TestDatastoreListOfTheConfigsAlone(t *testing.T) {
+	env := testhelper.Setup(t)
+	env.InstallFile("../../testdata/nodes_info.json", "var/nodes_info.json")
+	env.InstallFile("../../testdata/cluster.conf", "etc/cluster.conf")
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+
+	p := naming.Path{Name: "gw", Kind: naming.KindSvc, Namespace: naming.NsRoot}
+	require.NoError(t, os.WriteFile(p.ConfigFile(), []byte("[DEFAULT]\nnodes = "+hostname.Hostname()+"\n"), 0600))
+	o, err := object.NewCore(p)
+	require.NoError(t, err)
+	recv := &DataRecv{to: headReceiver{o: o, head: t.TempDir()}, Configs: []string{"gw/a.conf:/a.conf"}}
+	assert.Equal(t, naming.Paths{{Name: "gw", Kind: naming.KindCfg, Namespace: naming.NsRoot}}, recv.DatastoreList(context.Background()))
+}

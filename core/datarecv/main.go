@@ -356,14 +356,11 @@ func (t *DataRecv) DatastoreList(_ context.Context) naming.Paths {
 
 func (t *DataRecv) getMetadataByKind(head string, kinds ...naming.Kind) []object.KVInstall {
 	l := make([]object.KVInstall, 0)
+	if head == "" {
+		return l
+	}
 	for _, kind := range kinds {
 		refs := t.getRefsByKind(kind)
-		if len(refs) == 0 {
-			return l
-		}
-		if head == "" {
-			return l
-		}
 		for _, ref := range refs {
 			md := t.parseReference(ref, kind, head)
 			if md.IsZero() {
