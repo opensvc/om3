@@ -33,3 +33,26 @@ func TestVGInfo_Size(t *testing.T) {
 		require.Equal(t, expected, size)
 	}
 }
+
+// The device-mapper name of a logical volume says its group, a "-" of the
+// names doubled: the volumes of the group "app-db" are not the ones of the
+// group "app".
+func TestDMVGName(t *testing.T) {
+	for name, want := range map[string]string{
+		"app-lv1":        "app",
+		"app--db-lv1":    "app-db",
+		"app--db-my--lv": "app-db",
+		"app-my--lv":     "app",
+		"vgdata-lvdata":  "vgdata",
+		"a--b--c-d":      "a-b-c",
+	} {
+		vg, ok := dmVGName(name)
+		require.True(t, ok, name)
+		require.Equal(t, want, vg, name)
+	}
+	_, ok := dmVGName("mpatha")
+	require.False(t, ok, "no logical volume name")
+	_, ok = dmVGName("app--db")
+	require.False(t, ok, "a doubled dash only")
+	require.Equal(t, "app--db-lv1", DMName("app-db", "lv1"), "the names DMName makes")
+}
