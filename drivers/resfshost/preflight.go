@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/opensvc/om3/v3/core/resource"
 	"github.com/opensvc/om3/v3/util/device"
 	"github.com/opensvc/om3/v3/util/file"
 	"github.com/opensvc/om3/v3/util/findmnt"
@@ -31,6 +32,12 @@ func (t *T) ProvisionConflicts(ctx context.Context) []string {
 	}
 	if holders, err := device.New(dev).Holders(); err == nil && len(holders) > 0 {
 		l = append(l, fmt.Sprintf("%s is held by %s", dev, holders))
+		return l
+	}
+	if resource.PeerRecorded(ctx) {
+		// The filesystem the leader made on the shared device: what
+		// is about this node, the mount point and the device in use,
+		// is checked still.
 		return l
 	}
 	if sig := deviceSignature(ctx, dev); sig != "" {

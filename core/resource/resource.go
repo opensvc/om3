@@ -267,6 +267,13 @@ type (
 	ProvisionStatus struct {
 		Mtime time.Time     `json:"mtime,omitempty"`
 		State provisioned.T `json:"state"`
+
+		// Recorded says a provision made the resource on the node, or a
+		// sysadmin declared it with a provision --state-only: what it
+		// holds is its own. The instance of a node joining the object
+		// reads it of its peers, to tell a shared resource the leader
+		// made from something else's of the same name.
+		Recorded bool `json:"recorded,omitempty"`
 	}
 
 	// TagSet is the list of unique tag names found in the resource definition.

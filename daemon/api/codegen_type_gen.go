@@ -3732,6 +3732,10 @@ type ResourceMonitorRestart struct {
 type ResourceProvisionStatus struct {
 	Mtime time.Time `json:"mtime"`
 
+	// Recorded a provision made the resource on the node, or a sysadmin declared
+	// it with a provision --state-only: what it holds is its own
+	Recorded *bool `json:"recorded,omitempty"`
+
 	// State service, instance or resource provisioned state
 	State Provisioned `json:"state"`
 }

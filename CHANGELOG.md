@@ -1098,6 +1098,17 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     checked again: an object provisioned before this version may be refused
     a new provision for what it holds itself, and `--adopt` once records it.
 
+    A shared resource a peer instance of the object records, the leader
+    having made it, as on a node added to the `nodes` of a provisioned
+    object, is the resource itself: the check of that node leaves out the
+    volume group, the logical volume, the zpool, the zvol, the md array, the
+    crypt header, the loop file or the filesystem signature of its name, and
+    keeps the mount point busy and the device mounted or held. The
+    `provisioned` status of a resource says `recorded`. A peer state the node
+    can not read vouches for nothing. Which volume group the peer recorded is
+    not compared, its uuid nor the wwid of its physical volumes: a foreign
+    one of the same name on the storage of the new node passes.
+
 * **Create and deploy go through the api**
 
     `om <path> create` and `om <path> deploy` send the configuration to the

@@ -13812,6 +13812,11 @@ components:
           format: date-time
         state:
           $ref: '#/components/schemas/Provisioned'
+        recorded:
+          type: boolean
+          description: |
+            a provision made the resource on the node, or a sysadmin declared
+            it with a provision --state-only: what it holds is its own
 
     ResourceStatus:
       x-go-type: resource.Status
