@@ -374,7 +374,7 @@ func (t *Array) privateKey() ([]byte, error) {
 	if ref == "" {
 		return nil, fmt.Errorf("%s: the private_key keyword must name the key the login token is signed with, as in \"from %s/sec/array1 key private_key\"", t.Name(), naming.NsSys)
 	}
-	km, err := datarecv.ParseKeyMetaRelWithFallback(ref, naming.NsSys, "private_key")
+	km, err := datarecv.ParseKeyMetaRelWithFallback(datarecv.SelfRef(ref, t.Path()), naming.NsSys, "private_key")
 	if err != nil {
 		return nil, err
 	}

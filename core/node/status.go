@@ -22,6 +22,10 @@ const (
 	// CompatNetworkKind is the level of the agent knowing the network
 	// object kind.
 	CompatNetworkKind uint64 = 2
+
+	// CompatArrayKind is the level of the agent knowing the array and
+	// the pool object kinds, which came with the network one.
+	CompatArrayKind uint64 = 2
 )
 
 type (

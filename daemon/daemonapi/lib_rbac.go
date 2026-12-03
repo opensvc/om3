@@ -88,10 +88,12 @@ func configRbacRefusals(ctx echo.Context, p naming.Path, body []byte) []error {
 // included: the registries and the stores offered to every namespace from
 // there are root's, their keys read as root, and their endpoints not held to
 // the node.endpoint_rules, as the ones of a namespace are. A network is
-// root's wherever: every node applies it as root.
+// root's wherever: every node applies it as root, as it sets up the disks
+// of the pools and of the arrays.
 func systemRegistryRbac(p naming.Path) error {
-	if p.Kind == naming.KindNetwork {
-		return fmt.Errorf("%w: %s: a network requires the root grant", ErrDenied, p)
+	switch p.Kind {
+	case naming.KindNetwork, naming.KindArray, naming.KindPool:
+		return fmt.Errorf("%w: %s: a %s requires the root grant", ErrDenied, p, p.Kind)
 	}
 	if (p.Kind != naming.KindRegistry && p.Kind != naming.KindStore) || p.Namespace != naming.NsSys {
 		return nil
@@ -99,15 +101,21 @@ func systemRegistryRbac(p naming.Path) error {
 	return fmt.Errorf("%w: %s: a %s of the system namespace requires the root grant", ErrDenied, p, p.Kind)
 }
 
-// networkNamespaceRbac refuses a network object outside the system
-// namespace, root's included: every node applies a network as root, so the
-// networks are root's, offered from the system namespace, and a network
-// object of another namespace would be none.
+// networkNamespaceRbac refuses a network, an array or a pool object outside
+// the system namespace, root's included: every node applies a network, and
+// sets up the disks of a pool and of its array, as root, so they are root's,
+// offered from the system namespace, and an object of another namespace
+// would be none.
 func networkNamespaceRbac(p naming.Path) error {
-	if p.Kind != naming.KindNetwork || p.Namespace == naming.NsSys {
+	switch p.Kind {
+	case naming.KindNetwork, naming.KindArray, naming.KindPool:
+	default:
 		return nil
 	}
-	return fmt.Errorf("%w: %s: a network is an object of the system namespace, as system/network/%s", ErrDenied, p, p.Name)
+	if p.Namespace == naming.NsSys {
+		return nil
+	}
+	return fmt.Errorf("%w: %s: a %s is an object of the system namespace, as system/%s/%s", ErrDenied, p, p.Kind, p.Kind, p.Name)
 }
 
 // registryRbac refuses a write naming, in the registry keyword of a
@@ -1459,10 +1467,10 @@ func hasRoleAdminOn(grants rbac.Grants, namespace string) bool {
 // It reads the user configuration of this node, so it is asked on the node
 // that writes the key.
 //
-// A key of a registry or a store of the system namespace is root's to
-// write, as the object is: see systemRegistryRbac.
+// A key of a registry, a store or an array of the system namespace is
+// root's to write, as the object is: see systemRegistryRbac.
 func assertUsrKeyWrite(ctx echo.Context, p naming.Path) (bool, error) {
-	if (p.Kind == naming.KindRegistry || p.Kind == naming.KindStore) && p.Namespace == naming.NsSys {
+	if (p.Kind == naming.KindRegistry || p.Kind == naming.KindStore || p.Kind == naming.KindArray) && p.Namespace == naming.NsSys {
 		return assertRoot(ctx)
 	}
 	if p.Kind != naming.KindUsr {

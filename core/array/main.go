@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/opensvc/om3/v3/core/driver"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/xconfig"
 	"github.com/opensvc/om3/v3/util/key"
 )
@@ -16,10 +17,25 @@ type (
 		SetConfig(*xconfig.T)
 		Config() *xconfig.T
 		Run([]string) error
+
+		// SetObject says the array is the array object p, its
+		// keywords in the DEFAULT section of cfg.
+		SetObject(p naming.Path, cfg *xconfig.T)
+
+		// Path is the array object, zero for an array of the
+		// cluster configuration.
+		Path() naming.Path
+
+		// Key is the key of an option of the array in its
+		// configuration: in the DEFAULT section of an array object,
+		// in the array#<name> section of the cluster configuration.
+		Key(option string) key.T
 	}
 	Array struct {
-		name   string
-		config *xconfig.T
+		name    string
+		config  *xconfig.T
+		path    naming.Path
+		section string
 	}
 	Disk struct {
 		DiskID     string   `json:"disk_id"`
@@ -49,6 +65,26 @@ func (c *Mappings) Set(value string) error {
 
 func (c *Mappings) Type() string {
 	return "array.Mappings"
+}
+
+// ObjectConfig returns the array object a reference names, and its
+// configuration, false when it names none: a name alone is the array object
+// of the system namespace. It is set by the object layer, which this
+// package can not import.
+var ObjectConfig func(ref string) (naming.Path, *xconfig.T, bool)
+
+// Bind makes d the array ref names: the array object a name alone or a
+// path names, or else the array#<name> section of config, the configuration
+// of the node.
+func Bind(d Driver, ref string, config *xconfig.T) {
+	if ObjectConfig != nil {
+		if p, cfg, ok := ObjectConfig(ref); ok {
+			d.SetObject(p, cfg)
+			return
+		}
+	}
+	d.SetName(ref)
+	d.SetConfig(config)
 }
 
 func New() *Array {
@@ -94,7 +130,26 @@ func (t *Array) SetName(s string) {
 	}
 }
 
+// SetObject says the array is the array object p, its keywords in the
+// DEFAULT section of cfg. Its name stays array#<name>, as the one of the
+// section it replaces.
+func (t *Array) SetObject(p naming.Path, cfg *xconfig.T) {
+	t.SetName(p.Name)
+	t.config = cfg
+	t.path = p
+	t.section = "DEFAULT"
+}
+
+// Path is the array object, zero for an array of the cluster
+// configuration.
+func (t Array) Path() naming.Path {
+	return t.path
+}
+
 func (t Array) Key(s string) key.T {
+	if t.section != "" {
+		return key.T{Section: t.section, Option: s}
+	}
 	if t.name == "" {
 		panic("array has no name")
 	}

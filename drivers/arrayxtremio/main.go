@@ -128,7 +128,7 @@ func (t Array) password() (string, error) {
 	}
 	// The value is not quoted in the errors: when it names no sec, it may be
 	// the password itself, and an error is logged.
-	km, err := datarecv.ParseKeyMetaRelWithFallback(s, naming.NsSys, "password")
+	km, err := datarecv.ParseKeyMetaRelWithFallback(datarecv.SelfRef(s, t.Path()), naming.NsSys, "password")
 	if err != nil || km.Path.Kind != naming.KindSec {
 		return "", fmt.Errorf("the password keyword does not name a sec key, as \"from system/sec/<name> key password\" does")
 	}

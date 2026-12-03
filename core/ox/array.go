@@ -16,7 +16,9 @@ import (
 // a driver ox cannot run, of an array declared in a configuration ox must not
 // read. "om array <name> <command>" is where those live.
 //
-// What is left is what the daemon can answer, which is the listing.
+// What is left is what the daemon can answer: the listing, and the commands
+// of the array objects, system/array/<name>, which the api serves as the
+// ones of any object.
 var (
 	cmdArray = &cobra.Command{
 		GroupID: commoncmd.GroupIDSubsystems,
@@ -36,4 +38,5 @@ func init() {
 	cmdArray.AddCommand(
 		newCmdArrayList(),
 	)
+	addKindObjectCommands(cmdArray, "array")
 }

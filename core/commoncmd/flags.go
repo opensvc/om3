@@ -254,6 +254,18 @@ func FlagMigrateNetworks(flags *pflag.FlagSet, p *bool) {
 	flags.BoolVar(p, "networks", false, "make system/network objects of the network sections")
 }
 
+// FlagMigratePools adds the --pools of the migration of the cluster
+// configuration, making pool objects of its pool sections.
+func FlagMigratePools(flags *pflag.FlagSet, p *bool) {
+	flags.BoolVar(p, "pools", false, "make system/pool objects of the pool sections")
+}
+
+// FlagMigrateArrays adds the --arrays of the migration of the cluster
+// configuration, making array objects of its array sections.
+func FlagMigrateArrays(flags *pflag.FlagSet, p *bool) {
+	flags.BoolVar(p, "arrays", false, "make system/array objects of the array sections")
+}
+
 func FlagDryRun(flags *pflag.FlagSet, p *bool) {
 	flags.BoolVar(p, "dry-run", false, "show the action execution plan")
 }

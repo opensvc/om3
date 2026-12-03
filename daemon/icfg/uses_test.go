@@ -113,9 +113,9 @@ environment = DB_PASSWORD from ./sec/db key password
 // it from a delete while the object leaves its unprovision to the sysadmin.
 // A network of the cluster configuration is no object to use.
 func TestGetUsesSaysTheNetworkObjectsJoined(t *testing.T) {
-	prev := networkObjectExists
-	t.Cleanup(func() { networkObjectExists = prev })
-	networkObjectExists = func(p naming.Path) bool { return p.Name == "backend" }
+	prev := objectExists
+	t.Cleanup(func() { objectExists = prev })
+	objectExists = func(p naming.Path) bool { return p.Name == "backend" }
 	p, err := naming.ParsePath("repro/svc/d")
 	require.NoError(t, err)
 	conf := "[DEFAULT]\nnodes = n1\n\n[ip#1]\ntype = netns\nnetns = container#1\nnetwork = backend\n\n[ip#2]\ntype = netns\nnetns = container#1\nnetwork = front\n"
@@ -123,4 +123,24 @@ func TestGetUsesSaysTheNetworkObjectsJoined(t *testing.T) {
 	require.NoError(t, err)
 	m := &Manager{path: p}
 	assert.Equal(t, []string{"system/network/backend"}, m.getUses(oc.Config()))
+}
+
+// A vol taking its storage from a pool object uses it, named by its name
+// or by its path. A pool of the cluster configuration is no object to use.
+func TestGetUsesSaysThePoolObjectOfAVol(t *testing.T) {
+	prev := objectExists
+	t.Cleanup(func() { objectExists = prev })
+	objectExists = func(p naming.Path) bool { return p.Name == "fast" }
+	p, err := naming.ParsePath("repro/vol/d")
+	require.NoError(t, err)
+	for conf, want := range map[string][]string{
+		"[DEFAULT]\nnodes = n1\npool = fast\n":             {"system/pool/fast"},
+		"[DEFAULT]\nnodes = n1\npool = system/pool/fast\n": {"system/pool/fast"},
+		"[DEFAULT]\nnodes = n1\npool = slow\n":             {},
+	} {
+		oc, err := object.NewConfigurer(p, object.WithConfigData([]byte(conf)), object.WithVolatile(true))
+		require.NoError(t, err)
+		m := &Manager{path: p}
+		assert.Equal(t, want, m.getUses(oc.Config()), conf)
+	}
 }

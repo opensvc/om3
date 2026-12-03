@@ -4564,6 +4564,8 @@ func newCmdObjectConfigMigrate(kind string) *cobra.Command {
 	commoncmd.FlagDryRun(flags, &options.DryRun)
 	if naming.Kind(kind) == naming.KindCcfg {
 		commoncmd.FlagMigrateNetworks(flags, &options.Networks)
+		commoncmd.FlagMigrateArrays(flags, &options.Arrays)
+		commoncmd.FlagMigratePools(flags, &options.Pools)
 	}
 	return cmd
 }
@@ -4605,8 +4607,9 @@ func newCmdObjectValidateConfig(kind string) *cobra.Command {
 func newCmdPoolList() *cobra.Command {
 	var options commoncmd.CmdPoolList
 	cmd := &cobra.Command{
-		Use:   "list",
-		Short: "list the storage pools",
+		GroupID: commoncmd.GroupIDQuery,
+		Use:     "list",
+		Short:   "list the storage pools",
 		Long: `List the storage pools.
 
 The sizes shown are what a pool can still hand out to volumes, which is the

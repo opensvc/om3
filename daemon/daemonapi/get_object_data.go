@@ -15,7 +15,7 @@ import (
 func (a *DaemonAPI) GetObjectData(ctx echo.Context, namespace string, kind naming.Kind, name string, params api.GetObjectDataParams) error {
 	log := LogHandler(ctx, "GetObjectData")
 
-	if kind == naming.KindSec || kind == naming.KindRegistry || kind == naming.KindStore {
+	if kind == naming.KindSec || kind == naming.KindRegistry || kind == naming.KindStore || kind == naming.KindArray {
 		if v, err := assertSecReader(ctx, namespace); !v {
 			return err
 		}
@@ -56,7 +56,7 @@ func (a *DaemonAPI) GetObjectData(ctx echo.Context, namespace string, kind namin
 				result.Items = append(result.Items, api.DataKey{Name: name, Bytes: b})
 			}
 		}
-		if (kind == naming.KindSec || kind == naming.KindRegistry || kind == naming.KindStore) && len(*params.Names) > 0 {
+		if (kind == naming.KindSec || kind == naming.KindRegistry || kind == naming.KindStore || kind == naming.KindArray) && len(*params.Names) > 0 {
 			auditSecRead(ctx, log, p, *params.Names, "")
 		}
 		return ctx.JSON(http.StatusOK, result)
@@ -70,7 +70,7 @@ func (a *DaemonAPI) GetObjectData(ctx echo.Context, namespace string, kind namin
 		if resp, err := c.GetObjectDataWithResponse(ctx.Request().Context(), namespace, kind, name, &params); err != nil {
 			return JSONProblemf(ctx, http.StatusInternalServerError, "Request peer", "%s: %s", nodename, err)
 		} else if len(resp.Body) > 0 {
-			if (kind == naming.KindSec || kind == naming.KindRegistry || kind == naming.KindStore) && resp.StatusCode() == http.StatusOK && params.Names != nil && len(*params.Names) > 0 {
+			if (kind == naming.KindSec || kind == naming.KindRegistry || kind == naming.KindStore || kind == naming.KindArray) && resp.StatusCode() == http.StatusOK && params.Names != nil && len(*params.Names) > 0 {
 				auditSecRead(ctx, log, p, *params.Names, nodename)
 			}
 			return ctx.JSONBlob(resp.StatusCode(), resp.Body)

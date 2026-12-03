@@ -179,13 +179,20 @@ func NewCmdPool() *cobra.Command {
 		GroupID: GroupIDSubsystems,
 		Use:     "pool",
 		Short:   "manage storage pools",
-		Long:    " A pool is a vol provider. Pools abstract the hardware and software specificities of the cluster infrastructure.",
+		Long: `A pool is a vol provider. Pools abstract the hardware and software specificities of the cluster infrastructure.
+
+A pool is a pool#<name> section of the cluster configuration, or a pool
+object of the system namespace, system/pool/<name>, its keywords in the
+DEFAULT section, which root alone writes. A pool object replaces a section
+of the same name, and a volume names it by its name or by its path. om
+cluster config migrate --pools makes pool objects of the sections.`,
 	}
 }
 
 // NewCmdPoolVolume creates the "volume" subcommand for pool
 func NewCmdPoolVolume() *cobra.Command {
 	return &cobra.Command{
+		GroupID: GroupIDSubsystems,
 		Use:     "volume",
 		Short:   "manage storage pool volumes",
 		Aliases: []string{"vol"},

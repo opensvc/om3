@@ -76,4 +76,9 @@ func TestRegistryReferences(t *testing.T) {
 	assert.Error(t, systemRegistryRbac(naming.Path{Namespace: "system", Kind: naming.KindNetwork, Name: "backend"}), "a network is root's")
 	assert.NoError(t, networkNamespaceRbac(naming.Path{Namespace: "system", Kind: naming.KindNetwork, Name: "backend"}))
 	assert.ErrorContains(t, networkNamespaceRbac(naming.Path{Namespace: "ns1", Kind: naming.KindNetwork, Name: "backend"}), "a network is an object of the system namespace")
+	for _, kind := range []naming.Kind{naming.KindArray, naming.KindPool} {
+		assert.Error(t, systemRegistryRbac(naming.Path{Namespace: "system", Kind: kind, Name: "san1"}), "%s is root's", kind)
+		assert.NoError(t, networkNamespaceRbac(naming.Path{Namespace: "system", Kind: kind, Name: "san1"}))
+		assert.ErrorContains(t, networkNamespaceRbac(naming.Path{Namespace: "ns1", Kind: kind, Name: "san1"}), "is an object of the system namespace, as system/"+kind.String()+"/san1")
+	}
 }

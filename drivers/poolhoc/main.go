@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/opensvc/om3/v3/core/array"
 	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/pool"
 	"github.com/opensvc/om3/v3/core/xconfig"
@@ -114,8 +115,7 @@ func (t T) Usage(ctx context.Context) (pool.Usage, error) {
 
 func (t T) array() *arrayhoc.Array {
 	a := arrayhoc.New()
-	a.SetName(t.arrayName())
-	a.SetConfig(t.Config().(*xconfig.T))
+	array.Bind(a, t.arrayName(), t.NodeConfig().(*xconfig.T))
 	return a
 }
 
@@ -237,7 +237,7 @@ func (t *T) DiskName(vol pool.Volumer) string {
 			Section: "cluster",
 			Option:  "id",
 		}
-		clusterID := t.Config().GetString(k)
+		clusterID := t.NodeConfig().GetString(k)
 		s += strings.SplitN(clusterID, "-", 2)[0] + "-"
 
 	}

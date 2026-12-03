@@ -486,6 +486,11 @@ func NodeKeywordGroups() []keywords.DriverGroup {
 // returns false for a keyword of no such configuration, or naming no group
 // of them.
 func nodeKeywordGroups(kw *keywords.Keyword) ([]keywords.DriverGroup, bool) {
+	if o, ok := sectionKindOrigin(kw); ok {
+		// A keyword of a network, an array or a pool object is the
+		// one of its section, in the DEFAULT section of the object.
+		kw = o
+	}
 	if !nodeConfigIndex().has(kw) {
 		return nil, false
 	}

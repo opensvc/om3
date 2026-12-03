@@ -422,7 +422,7 @@ func (t Array) password() (string, error) {
 	// Parse key reference with backward compatibility
 	// New format: password = from system/sec/array1 key password
 	// Old format: password = system/sec/array1 (uses default key "password")
-	km, err = datarecv.ParseKeyMetaRelWithFallback(s, naming.NsSys, "password")
+	km, err = datarecv.ParseKeyMetaRelWithFallback(datarecv.SelfRef(s, t.Path()), naming.NsSys, "password")
 	if err != nil {
 		return "", err
 	}

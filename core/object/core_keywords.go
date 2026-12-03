@@ -438,7 +438,7 @@ var keywordStore = keywords.Store{
 		Converter: xconfig.NodesConverter,
 		Default:   "*",
 		Inherit:   keywords.InheritHead,
-		Kind:      naming.NewKinds(naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindNscfg, naming.KindRegistry, naming.KindStore, naming.KindNetwork),
+		Kind:      naming.NewKinds(naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindNscfg, naming.KindRegistry, naming.KindStore, naming.KindNetwork, naming.KindArray, naming.KindPool),
 		Option:    "nodes",
 		Group:     objectGroupNodes.ID,
 		Scopable:  true,
@@ -1382,9 +1382,7 @@ func KeywordStoreWithDrivers(kind naming.Kind) keywords.Store {
 	} else {
 		store = keywordStore.WithKind(kind)
 	}
-	if kind == naming.KindNetwork {
-		store = append(store, networkKeywords()...)
-	}
+	store = append(store, sectionKindKeywordStore(kind)...)
 	for _, drvID := range driver.List() {
 		factory := resource.NewResourceFunc(drvID)
 		if factory == nil {

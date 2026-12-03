@@ -21,7 +21,7 @@ func (t *CmdArrayList) Run() error {
 
 	var arr api.ArrayList
 
-	cols := "NAME:name,TYPE:type"
+	cols := "NAME:name,TYPE:type,PATH:path"
 
 	c, err := client.New()
 	if err != nil {

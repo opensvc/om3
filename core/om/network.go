@@ -30,19 +30,22 @@ func init() {
 	cmdNetworkIP.AddCommand(
 		newCmdNetworkIPList(),
 	)
-	addNetworkObjectCommands(cmdNetwork)
+	addKindObjectCommands(cmdNetwork, "network")
 }
 
-// addNetworkObjectCommands adds to the network command the commands of the
-// network objects, system/network/<name>, named by their path: the ones of
-// a registry, as a network object holds keywords and no key.
-func addNetworkObjectCommands(cmd *cobra.Command) {
-	kind := "network"
-	cmd.AddGroup(
-		commoncmd.NewGroupOrchestrated(),
-		commoncmd.NewGroupQuery(),
-		commoncmd.NewGroupSubsystems(),
-	)
+// addKindObjectCommands adds to the command of a kind the commands of its
+// objects, system/<kind>/<name>, named by their path: the ones of a
+// registry, the key commands for an array, which holds keys.
+func addKindObjectCommands(cmd *cobra.Command, kind string) {
+	if !cmd.ContainsGroup(commoncmd.GroupIDOrchestrated) {
+		cmd.AddGroup(commoncmd.NewGroupOrchestrated())
+	}
+	if !cmd.ContainsGroup(commoncmd.GroupIDQuery) {
+		cmd.AddGroup(commoncmd.NewGroupQuery())
+	}
+	if !cmd.ContainsGroup(commoncmd.GroupIDSubsystems) {
+		cmd.AddGroup(commoncmd.NewGroupSubsystems())
+	}
 	cmdObjectConfig := commoncmd.NewCmdObjectConfig(kind)
 	cmdObjectInstance := commoncmd.NewCmdObjectInstance(kind)
 	cmdObjectPrint := commoncmd.NewCmdObjectPrint(kind)
@@ -59,6 +62,9 @@ func addNetworkObjectCommands(cmd *cobra.Command) {
 		commoncmd.NewCmdObjectMonitor("", kind),
 		newCmdObjectPurge(kind),
 	)
+	if kind == "array" {
+		cmd.AddCommand(newCmdRegistryKey(kind))
+	}
 	cmdObjectConfig.AddCommand(
 		commands.NewCmdObjectConfigDoc(kind),
 		newCmdObjectConfigEdit(kind),

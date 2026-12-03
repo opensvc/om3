@@ -49,7 +49,7 @@ func (t States) LoadTreeNode(head *tree.Node) {
 	head.AddColumn().AddText(t.Node.Name).SetColor(rawconfig.Color.Bold)
 	head.AddColumn()
 	switch t.Path.Kind {
-	case naming.KindSec, naming.KindCfg, naming.KindCcfg, naming.KindUsr, naming.KindNscfg, naming.KindRegistry, naming.KindStore, naming.KindNetwork:
+	case naming.KindSec, naming.KindCfg, naming.KindCcfg, naming.KindUsr, naming.KindNscfg, naming.KindRegistry, naming.KindStore, naming.KindNetwork, naming.KindArray, naming.KindPool:
 		head.AddColumn()
 		desc := head.AddColumn()
 		desc.AddText(t.descString())

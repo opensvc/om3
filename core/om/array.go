@@ -19,7 +19,14 @@ var (
 		GroupID: commoncmd.GroupIDSubsystems,
 		Use:     "array [NAME] [COMMAND]",
 		Short:   "manage storage arrays",
-		Long:    `An array is a backend storage provider for pools.`,
+		Long: `An array is a backend storage provider for pools.
+
+An array is an array#<name> section of the cluster configuration, or an
+array object of the system namespace, system/array/<name>, its keywords in
+the DEFAULT section, which root alone writes, and the keys its keywords name
+from . key <key> held in the object, encrypted as the ones of a sec. An array
+object replaces a section of the same name. om cluster config migrate
+--arrays makes array objects of the sections.`,
 		Example: `  om array freenas add disk --name d1 --size 1g
   om array freenas
   om array list`,
@@ -52,7 +59,7 @@ var (
 )
 
 func init() {
-	commoncmd.CmdWithArg(cmdArray, `NAME     The array to act on, named by its section with or without the "array#" prefix.`)
+	commoncmd.CmdWithArg(cmdArray, `NAME     The array to act on: the array object system/array/NAME, or else the section of the cluster configuration, with or without the "array#" prefix.`)
 	commoncmd.CmdWithArg(cmdArray, `COMMAND  A command of the driver of that array. "om array NAME" lists them.`)
 	root.AddCommand(
 		cmdArray,
@@ -66,6 +73,7 @@ func init() {
 	cmdArray.AddCommand(
 		newCmdArrayList(),
 	)
+	addKindObjectCommands(cmdArray, "array")
 }
 
 // arrayNameFromArgs returns the array a command line names, and the words of
@@ -114,6 +122,11 @@ func runArray(cmd *cobra.Command, args []string) error {
 	// The name as it was typed is the one a help text shows, so what it
 	// prints is a command the reader can type back.
 	typedName := arrayName
+	if drv := o.Array(arrayName); drv != nil && !drv.Path().IsZero() {
+		// The array object system/array/<name>, or the one its path
+		// names, replaces the section of its name.
+		return runArrayDriver(cmd, drv, typedName, args)
+	}
 	arrayName, err = arraySection(o.MergedConfig().SectionStrings(), arrayName, func(section string) string {
 		return o.MergedConfig().GetString(key.T{Section: section, Option: "name"})
 	})
@@ -130,7 +143,11 @@ func runArray(cmd *cobra.Command, args []string) error {
 	}
 	drv.SetName(arrayName)
 	drv.SetConfig(o.MergedConfig())
+	return runArrayDriver(cmd, drv, typedName, args)
+}
 
+// runArrayDriver runs the words of an action of the driver of the array.
+func runArrayDriver(cmd *cobra.Command, drv array.Driver, typedName string, args []string) error {
 	if actioner, ok := drv.(array.Actioner); ok {
 		// The words that reached here are the words a help text has to show,
 		// so it names the array the actions are of.
@@ -178,9 +195,13 @@ func arraySection(sections []string, name string, nameOf func(section string) st
 	}
 }
 
-// hasArraySection is true when the node or cluster config has an array
-// section of that name, given with or without the "array#" prefix.
+// hasArraySection is true when an array object of that name or path, or an
+// array section of the node or cluster config of that name, given with or
+// without the "array#" prefix, exists.
 func hasArraySection(o *object.Node, name string) bool {
+	if drv := o.Array(name); drv != nil && !drv.Path().IsZero() {
+		return true
+	}
 	if !strings.HasPrefix(name, "array#") {
 		name = "array#" + name
 	}

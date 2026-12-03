@@ -1469,7 +1469,11 @@ type ArbitratorStatus struct {
 // ArrayItem defines model for ArrayItem.
 type ArrayItem struct {
 	Name string `json:"name"`
-	Type string `json:"type"`
+
+	// Path the array object, system/array/<name>, empty for an array#<name>
+	// section of the cluster configuration
+	Path *string `json:"path,omitempty"`
+	Type string  `json:"type"`
 }
 
 // ArrayItems defines model for ArrayItems.

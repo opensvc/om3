@@ -8999,6 +8999,11 @@ components:
           type: string
         type:
           type: string
+        path:
+          type: string
+          description: |
+            the array object, system/array/<name>, empty for an array#<name>
+            section of the cluster configuration
 
     ArrayItems:
       type: array

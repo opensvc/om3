@@ -22,6 +22,15 @@ import (
 // nothing, never being started.
 func (t *Manager) getUses(cf *xconfig.T) []string {
 	l := make([]string, 0)
+	if t.path.Kind == naming.KindVol {
+		// The pool object the vol takes its storage from, a pool of
+		// the cluster configuration being none.
+		if s := cf.GetString(key.New("DEFAULT", "pool")); s != "" {
+			if p, err := naming.ParseRef(s, naming.KindPool, naming.NsSys); err == nil && p.Namespace == naming.NsSys && objectExists(p) {
+				l = append(l, p.String())
+			}
+		}
+	}
 	for _, section := range cf.SectionStrings() {
 		for _, s := range t.getSectionUses(cf, section) {
 			if !slices.Contains(l, s) {
@@ -33,9 +42,9 @@ func (t *Manager) getUses(cf *xconfig.T) []string {
 	return l
 }
 
-// networkObjectExists says the network object exists on the node. It is
+// objectExists says the network or pool object exists on the node. It is
 // replaced by the tests.
-var networkObjectExists = func(p naming.Path) bool {
+var objectExists = func(p naming.Path) bool {
 	return p.Exists()
 }
 
@@ -85,7 +94,7 @@ func (t *Manager) getSectionUses(cf *xconfig.T, section string) []string {
 		// The network objects an ip, a drbd disk or a vm join, a
 		// network of the cluster configuration being none.
 		for _, name := range get("network") {
-			if p, err := naming.NewPath(naming.NsSys, naming.KindNetwork, name); err == nil && networkObjectExists(p) {
+			if p, err := naming.NewPath(naming.NsSys, naming.KindNetwork, name); err == nil && objectExists(p) {
 				add(p.String())
 			}
 		}

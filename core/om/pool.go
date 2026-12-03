@@ -20,4 +20,5 @@ func init() {
 	cmdPoolVolume.AddCommand(
 		newCmdPoolVolumeList(),
 	)
+	addKindObjectCommands(cmdPool, "pool")
 }

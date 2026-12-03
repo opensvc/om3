@@ -52,6 +52,17 @@ const (
 	// configuration in its DEFAULT section, and the namespaces its share
 	// lets name it. It holds no key.
 	KindNetwork Kind = "network"
+
+	// KindArray is the kind of objects describing a storage array the
+	// cluster offers, the keywords of an array#<name> section of the
+	// cluster configuration in its DEFAULT section, the keys reaching it
+	// encrypted as the ones of a sec.
+	KindArray Kind = "array"
+
+	// KindPool is the kind of objects describing a storage pool the
+	// cluster offers, the keywords of a pool#<name> section of the cluster
+	// configuration in its DEFAULT section. It holds no key.
+	KindPool Kind = "pool"
 )
 
 var (
@@ -66,6 +77,8 @@ var (
 		string(KindRegistry): nil,
 		string(KindStore):    nil,
 		string(KindNetwork):  nil,
+		string(KindArray):    nil,
+		string(KindPool):     nil,
 	}
 
 	KindDataStore = []Kind{
@@ -79,6 +92,7 @@ var (
 		KindUsr,
 		KindRegistry,
 		KindStore,
+		KindArray,
 	}
 
 	KindAll = []Kind{
@@ -92,6 +106,8 @@ var (
 		KindRegistry,
 		KindStore,
 		KindNetwork,
+		KindArray,
+		KindPool,
 	}
 
 	KindStrings = []string{
@@ -105,6 +121,8 @@ var (
 		string(KindRegistry),
 		string(KindStore),
 		string(KindNetwork),
+		string(KindArray),
+		string(KindPool),
 	}
 )
 
