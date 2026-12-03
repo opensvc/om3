@@ -304,7 +304,9 @@ func (t *DataRecv) getDirPerm() os.FileMode {
 func (t *DataRecv) getPerm(kind naming.Kind) os.FileMode {
 	if t.Perm == nil {
 		switch kind {
-		case naming.KindSec:
+		case naming.KindSec, naming.KindUsr:
+			// A usr key is the password or the certificate private
+			// key of a user, as secret as a sec key.
 			return defaultSecPerm
 		default:
 			return defaultPerm
