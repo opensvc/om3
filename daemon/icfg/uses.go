@@ -16,8 +16,8 @@ import (
 // the object use on this node, as it evaluates the configuration, sorted:
 // the datastores they read keys of, by name or by a pattern of their name,
 // the registries and the registry_creds secs their pulls log in with, the
-// store objects their syncs write into, the network objects they join, and
-// the vol objects the volume
+// store objects their syncs write into, the network objects they join, the
+// array objects their disks are made on, and the vol objects the volume
 // resources are. A disabled resource uses
 // nothing, never being started.
 func (t *Manager) getUses(cf *xconfig.T) []string {
@@ -43,7 +43,7 @@ func (t *Manager) getUses(cf *xconfig.T) []string {
 	return l
 }
 
-// objectExists says the network or pool object exists on the node. It is
+// objectExists says the network, pool or array object exists on the node. It is
 // replaced by the tests.
 var objectExists = func(p naming.Path) bool {
 	return p.Exists()
@@ -96,6 +96,16 @@ func (t *Manager) getSectionUses(cf *xconfig.T, section string) []string {
 		// network of the cluster configuration being none.
 		for _, name := range get("network") {
 			if p, err := naming.NewPath(naming.NsSys, naming.KindNetwork, name); err == nil && objectExists(p) {
+				add(p.String())
+			}
+		}
+	}
+	if group == driver.GroupDisk {
+		// The array object a disk is made on, a vol of a rados pool
+		// mapping its image with the keyring of the array at each
+		// start, an array of the cluster configuration being none.
+		if s := cf.GetString(key.New(section, "array")); s != "" {
+			if p, err := naming.ParseRef(s, naming.KindArray, t.path.Namespace); err == nil && objectExists(p) {
 				add(p.String())
 			}
 		}

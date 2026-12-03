@@ -12,6 +12,8 @@ import (
 	"github.com/opensvc/om3/v3/util/hostname"
 
 	_ "github.com/opensvc/om3/v3/drivers/resappforking"
+	_ "github.com/opensvc/om3/v3/drivers/resdiskdisk"
+	_ "github.com/opensvc/om3/v3/drivers/resdiskrados"
 	_ "github.com/opensvc/om3/v3/drivers/resipnetns"
 	_ "github.com/opensvc/om3/v3/drivers/resvol"
 )
@@ -138,6 +140,30 @@ func TestGetUsesSaysThePoolObjectOfAVol(t *testing.T) {
 		"[DEFAULT]\nnodes = n1\npool = system/pool/fast\n": {"system/pool/fast"},
 		"[DEFAULT]\nnodes = n1\npool = slow\n":             {},
 		"[DEFAULT]\nnodes = n1\npool = ./pool/fast\n":      {"repro/pool/fast"},
+	} {
+		oc, err := object.NewConfigurer(p, object.WithConfigData([]byte(conf)), object.WithVolatile(true))
+		require.NoError(t, err)
+		m := &Manager{path: p}
+		assert.Equal(t, want, m.getUses(oc.Config()), conf)
+	}
+}
+
+// A disk uses the array object it is made on, as a vol of a rados pool maps
+// its image with the keyring of its array at each start: a bare name is the
+// one the cluster offers, an array of the cluster configuration being none.
+func TestGetUsesSaysTheArrayObjectOfADisk(t *testing.T) {
+	prev := objectExists
+	t.Cleanup(func() { objectExists = prev })
+	objectExists = func(p naming.Path) bool { return p.Name == "ceph1" }
+	p, err := naming.ParsePath("repro/vol/d")
+	require.NoError(t, err)
+	for conf, want := range map[string][]string{
+		"[DEFAULT]\nnodes = n1\n[disk#0]\ntype = rados\narray = repro/array/ceph1\n":                      {"repro/array/ceph1"},
+		"[DEFAULT]\nnodes = n1\n[disk#0]\ntype = rados\narray = ./array/ceph1\n":                          {"repro/array/ceph1"},
+		"[DEFAULT]\nnodes = n1\n[disk#0]\ntype = disk\narray = ceph1\n":                                   {"system/array/ceph1"},
+		"[DEFAULT]\nnodes = n1\n[disk#0]\ntype = disk\narray = san1\n":                                    {},
+		"[DEFAULT]\nnodes = n1\n[disk#0]\ntype = rados\narray = ceph1\ndisable = true\n":                  {},
+		"[DEFAULT]\nnodes = n1\n[disk#0]\ntype = rados\narray = repro/array/ceph1\n[fs#0]\ntype = flag\n": {"repro/array/ceph1"},
 	} {
 		oc, err := object.NewConfigurer(p, object.WithConfigData([]byte(conf)), object.WithVolatile(true))
 		require.NoError(t, err)

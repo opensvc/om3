@@ -325,10 +325,11 @@ func FlagForce(flags *pflag.FlagSet, p *bool) {
 // FlagForceAway is the force of a purge, a delete or an unprovision to go on
 // without the instance a node away holds up or provisioned, which it can
 // not reach: that instance is kept stopped on the return of its node, to
-// purge or keep there. With --local, it also allows the dangerous operations
-// of the action.
+// purge or keep there. It also purges or deletes an array object volumes
+// leaving their unprovision to the sysadmin use. With --local, it also allows
+// the dangerous operations of the action.
 func FlagForceAway(flags *pflag.FlagSet, p *bool) {
-	flags.BoolVar(p, "force", false, "go on without the instance a node away holds up or provisioned, then kept stopped on its return; with --local, allow dangerous operations")
+	flags.BoolVar(p, "force", false, "go on without the instance a node away holds up or provisioned, then kept stopped on its return, and purge or delete an array volumes with unprovision=false use; with --local, allow dangerous operations")
 }
 
 // FlagConfigForce is the force of a configuration write a resource up on a

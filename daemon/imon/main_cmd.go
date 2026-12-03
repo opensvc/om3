@@ -741,7 +741,7 @@ func (t *Manager) onSetInstanceMonitor(c *msgbus.SetInstanceMonitor) {
 				reason = t.hardAffinityNeverMet(t.scopeNodes)
 			}
 			if reason == "" && *c.Value.GlobalExpect == instance.MonitorGlobalExpectPurged {
-				reason = t.usedByProtectedRefusal()
+				reason = t.usedByProtectedRefusal(c.Value.GlobalExpectOptions)
 			}
 			if reason == "" && *c.Value.GlobalExpect != instance.MonitorGlobalExpectProvisioned && !forceAway(c.Value.GlobalExpectOptions) {
 				reason = t.awayInstancesRefusal(*c.Value.GlobalExpect)
@@ -753,7 +753,7 @@ func (t *Manager) onSetInstanceMonitor(c *msgbus.SetInstanceMonitor) {
 				return err
 			}
 		case instance.MonitorGlobalExpectDeleted:
-			reason := t.usedByProtectedRefusal()
+			reason := t.usedByProtectedRefusal(c.Value.GlobalExpectOptions)
 			if reason == "" && !forceAway(c.Value.GlobalExpectOptions) {
 				reason = t.awayInstancesRefusal(*c.Value.GlobalExpect)
 			}

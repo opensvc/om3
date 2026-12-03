@@ -74,7 +74,7 @@ func TestAPurgeOrADeleteOfWhatAProtectedObjectUsesIsRefusedUpfront(t *testing.T)
 	// unprovision@n1 = false: n1 alone protects.
 	setUser(t, user, "n1", true, provisioned.True, "repro/cfg/d", "repro/vol/d-data")
 	setUser(t, user, "n2", false, provisioned.True, "repro/cfg/d", "repro/vol/d-data")
-	reason := m.usedByProtectedRefusal()
+	reason := m.usedByProtectedRefusal(nil)
 	assert.Contains(t, reason, "used by repro/svc/d on n1")
 	assert.Contains(t, reason, "unprovision=false")
 	assert.NotContains(t, reason, "n2")
@@ -82,15 +82,15 @@ func TestAPurgeOrADeleteOfWhatAProtectedObjectUsesIsRefusedUpfront(t *testing.T)
 	// unprovision@n2 = false: n2 alone protects.
 	setUser(t, user, "n1", false, provisioned.True, "repro/cfg/d", "repro/vol/d-data")
 	setUser(t, user, "n2", true, provisioned.True, "repro/cfg/d", "repro/vol/d-data")
-	assert.Contains(t, m.usedByProtectedRefusal(), "used by repro/svc/d on n2")
+	assert.Contains(t, m.usedByProtectedRefusal(nil), "used by repro/svc/d on n2")
 
 	// A node not using it there does not protect it.
 	setUser(t, user, "n2", true, provisioned.True, "repro/vol/d-data")
-	assert.Empty(t, m.usedByProtectedRefusal(), "n2 does not use it")
+	assert.Empty(t, m.usedByProtectedRefusal(nil), "n2 does not use it")
 
 	// Freed by the sysadmin, and declared so.
 	setUser(t, user, "n2", true, provisioned.False, "repro/cfg/d", "repro/vol/d-data")
-	assert.Empty(t, m.usedByProtectedRefusal(), "freed by the sysadmin")
+	assert.Empty(t, m.usedByProtectedRefusal(nil), "freed by the sysadmin")
 
 	// Every orchestration path: the purge and the delete are refused.
 	setUser(t, user, "n1", true, provisioned.True, "repro/cfg/d", "repro/vol/d-data")
@@ -207,11 +207,11 @@ func TestAnObjectBeingProvisionedProtectsWhatItUses(t *testing.T) {
 	cfg := mustParsePath(t, "repro/cfg/coming")
 	m := &Manager{path: cfg}
 	setUser(t, user, "n1", true, provisioned.False, "repro/cfg/coming")
-	assert.Empty(t, m.usedByProtectedRefusal(), "unprovisioned and idle, it holds nothing")
+	assert.Empty(t, m.usedByProtectedRefusal(nil), "unprovisioned and idle, it holds nothing")
 
 	instance.MonitorData.Set(user, "n1", &instance.Monitor{GlobalExpect: instance.MonitorGlobalExpectProvisioned, State: instance.MonitorStateProvisionProgress})
 	t.Cleanup(func() { instance.MonitorData.Unset(user, "n1") })
-	assert.Contains(t, m.usedByProtectedRefusal(), "repro/svc/coming on n1")
+	assert.Contains(t, m.usedByProtectedRefusal(nil), "repro/svc/coming on n1")
 }
 
 // A failed action is terminal: an unprovisioned instance whose provision
@@ -223,10 +223,38 @@ func TestAnObjectWhoseProvisionFailedProtectsNothing(t *testing.T) {
 	setUser(t, user, "n1", true, provisioned.False, "repro/cfg/failed")
 	instance.MonitorData.Set(user, "n1", &instance.Monitor{GlobalExpect: instance.MonitorGlobalExpectProvisioned, State: instance.MonitorStateProvisionFailure})
 	t.Cleanup(func() { instance.MonitorData.Unset(user, "n1") })
-	assert.Empty(t, m.usedByProtectedRefusal())
+	assert.Empty(t, m.usedByProtectedRefusal(nil))
 
 	// One a failed stop left running still uses what it names.
 	instance.StatusData.Set(user, "n1", &instance.Status{Avail: status.Up, Provisioned: provisioned.False})
 	instance.MonitorData.Set(user, "n1", &instance.Monitor{State: instance.MonitorStateStopFailure})
-	assert.Contains(t, m.usedByProtectedRefusal(), "repro/svc/failed on n1")
+	assert.Contains(t, m.usedByProtectedRefusal(nil), "repro/svc/failed on n1")
+}
+
+// An array object a protected vol maps its disk through is kept from a purge
+// or a delete as the other objects it uses are, unless forced: it holds no
+// data, and is made again with its keys.
+func TestAnArrayAProtectedVolUsesIsRefusedUnlessForced(t *testing.T) {
+	user := mustParsePath(t, "repro/vol/d")
+	arr := mustParsePath(t, "repro/array/ceph1")
+	setUser(t, user, "n1", true, provisioned.True, "repro/array/ceph1")
+	m := &Manager{path: arr}
+
+	reason := m.usedByProtectedRefusal(nil)
+	assert.Contains(t, reason, "used by repro/vol/d on n1")
+	assert.Contains(t, reason, "--force")
+	assert.Contains(t, m.usedByProtectedRefusal(instance.MonitorGlobalExpectOptionsPurged{}), "used by repro/vol/d on n1")
+	assert.Empty(t, m.usedByProtectedRefusal(instance.MonitorGlobalExpectOptionsPurged{Force: true}), "a forced purge")
+	assert.Empty(t, m.usedByProtectedRefusal(instance.MonitorGlobalExpectOptionsDeleted{Force: true}), "a forced delete")
+	assert.Contains(t, askFor(t, arr, instance.MonitorGlobalExpectPurged), "used by repro/vol/d on n1")
+	assert.Contains(t, askFor(t, arr, instance.MonitorGlobalExpectDeleted), "used by repro/vol/d on n1")
+
+	// The force lifts the refusal of an array alone: the data of a vol, the
+	// keys of a datastore, are not made again.
+	vol := mustParsePath(t, "repro/vol/d-data")
+	setUser(t, mustParsePath(t, "repro/svc/d"), "n1", true, provisioned.True, "repro/vol/d-data")
+	m = &Manager{path: vol}
+	reason = m.usedByProtectedRefusal(instance.MonitorGlobalExpectOptionsPurged{Force: true})
+	assert.Contains(t, reason, "used by repro/svc/d on n1", "a vol stays refused")
+	assert.NotContains(t, reason, "--force")
 }
