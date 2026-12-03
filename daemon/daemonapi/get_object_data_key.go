@@ -56,7 +56,7 @@ func (a *DaemonAPI) GetObjectDataKey(ctx echo.Context, namespace string, kind na
 		b, err := ks.DecodeKey(params.Name)
 		switch {
 		case err == nil:
-			if kind == naming.KindSec {
+			if secretKeyKinds.Has(kind) {
 				auditSecRead(ctx, log, p, []string{params.Name}, "")
 			}
 			var contentType string
@@ -83,7 +83,7 @@ func (a *DaemonAPI) GetObjectDataKey(ctx echo.Context, namespace string, kind na
 		if resp, err := c.GetObjectDataKeyWithResponse(ctx.Request().Context(), namespace, kind, name, &params); err != nil {
 			return JSONProblemf(ctx, http.StatusInternalServerError, "Request peer", "%s: %s", nodename, err)
 		} else if resp.StatusCode() == http.StatusOK {
-			if kind == naming.KindSec {
+			if secretKeyKinds.Has(kind) {
 				auditSecRead(ctx, log, p, []string{params.Name}, nodename)
 			}
 			// The value of the key, as the peer answers it: an

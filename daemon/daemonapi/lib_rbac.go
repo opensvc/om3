@@ -1311,9 +1311,14 @@ func assertSecReader(ctx echo.Context, namespace string) (bool, error) {
 	)
 }
 
+// secretKeyKinds are the kinds whose keys are read as the ones of a sec: by
+// the administrators and the secret readers of the namespace, each read
+// audited.
+var secretKeyKinds = naming.NewKinds(naming.KindSec, naming.KindRegistry, naming.KindStore, naming.KindArray)
+
 // auditSecRead logs, at the debug level, the read of the key values names of
-// the sec p by the authenticated user, never the values: who read a secret
-// can be traced.
+// the sec, registry, store or array p by the authenticated user, never the
+// values: who read a secret can be traced.
 func auditSecRead(ctx echo.Context, log *plog.Logger, p naming.Path, names []string, from string) {
 	username := ""
 	if user, ok := ctx.Get("user").(*daemonauth.Info); ok && user != nil {
