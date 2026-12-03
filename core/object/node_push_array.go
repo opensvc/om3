@@ -23,6 +23,10 @@ type (
 		Type  string `json:"type"`
 		Keys  int    `json:"keys"`
 		Error string `json:"error,omitempty"`
+
+		// Note says why nothing was pushed, as for a driver reporting
+		// nothing to the collector.
+		Note string `json:"note,omitempty"`
 	}
 
 	// oc3ArrayBody is what an array pushes: its name, its type, and the
@@ -49,22 +53,34 @@ var pushArrayTimeout = 2 * time.Minute
 // credentials have expired must not keep the ones that are reachable from
 // being reported. What failed is in the result, and in the error.
 func (t Node) PushArrays(ctx context.Context, name string) ([]ArrayPush, error) {
-	oc3, err := t.CollectorFeeder()
-	if err != nil {
-		return nil, err
-	}
 	// The name is the section, with or without its "array#" prefix, because
 	// both spellings reach here: the scheduler names the section it read the
 	// schedule from, an operator usually names the array alone. Node.Array
 	// accepts both already.
 	name = strings.TrimPrefix(name, "array#")
-
-	l := make([]ArrayPush, 0)
-	var errs error
+	items := make([]ArrayItem, 0)
 	for _, item := range t.ListArrays() {
 		if name != "" && item.Name != name {
 			continue
 		}
+		items = append(items, item)
+	}
+	if name != "" && len(items) == 0 {
+		return nil, fmt.Errorf("no array found matching %s in the node or cluster config", name)
+	}
+	return t.PushArrayItems(ctx, items)
+}
+
+// PushArrayItems reports the configuration of the arrays items to the
+// collector, as PushArrays does for the arrays it names.
+func (t Node) PushArrayItems(ctx context.Context, items []ArrayItem) ([]ArrayPush, error) {
+	oc3, err := t.CollectorFeeder()
+	if err != nil {
+		return nil, err
+	}
+	l := make([]ArrayPush, 0)
+	var errs error
+	for _, item := range items {
 		push := ArrayPush{Name: item.Name, Type: item.Type}
 		if err := t.pushArray(ctx, oc3, item, &push); err != nil {
 			push.Error = err.Error()
@@ -72,9 +88,6 @@ func (t Node) PushArrays(ctx context.Context, name string) ([]ArrayPush, error) 
 			errs = errors.Join(errs, fmt.Errorf("array %s: %w", item.Name, err))
 		}
 		l = append(l, push)
-	}
-	if name != "" && len(l) == 0 {
-		return l, fmt.Errorf("no array found matching %s in the node or cluster config", name)
 	}
 	return l, errs
 }
@@ -92,7 +105,11 @@ func (t Node) pushArray(ctx context.Context, oc3 *httphelper.T, item ArrayItem, 
 func (t Node) pushArrayWithDriver(ctx context.Context, oc3 *httphelper.T, drv array.Driver, item ArrayItem, push *ArrayPush) error {
 	reporter, ok := drv.(array.Reporter)
 	if !ok {
-		return fmt.Errorf("the %s driver does not report its configuration", item.Type)
+		// Nothing to push is no failure: a push of every array, as the
+		// scheduler runs, is not to fail on an array whose driver has
+		// no report, as freenas or ceph.
+		push.Note = fmt.Sprintf("nothing to push: the %s driver reports nothing to the collector", item.Type)
+		return nil
 	}
 	data, err := array.Collect(ctx, reporter)
 	if err != nil {

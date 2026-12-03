@@ -12,9 +12,10 @@ import (
 // necessarily one of its nodes. Acting on an array is neither: the driver runs
 // where it is invoked, reaching the array over its own management network, and
 // it reads the credentials from the configuration of a node. So there is no
-// "ox array <name> <command>": the words after the array would name actions of
-// a driver ox cannot run, of an array declared in a configuration ox must not
-// read. "om array <name> <command>" is where those live.
+// "ox array -s <array> native": its words would name actions of a driver ox
+// cannot run, of an array declared in a configuration ox must not read, nor
+// "ox array push", which runs that driver too. "om array -s <array> native"
+// is where those live.
 //
 // What is left is what the daemon can answer: the listing, and the commands
 // of the array objects, system/array/<name>, which the api serves as the

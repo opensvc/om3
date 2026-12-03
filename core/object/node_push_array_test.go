@@ -126,15 +126,16 @@ func TestAnArrayThatCannotBeReadIsNotPushed(t *testing.T) {
 	assert.Zero(t, feeder.calls, "nothing must be pushed")
 }
 
-// TestADriverThatDoesNotReportSaysSo pins the message for a driver that has no
-// Reports of its own yet.
+// TestADriverThatDoesNotReportSaysSo pins the note for a driver that has no
+// Reports of its own, as freenas or ceph: nothing to push is no failure, so
+// a push of every array does not fail on it.
 func TestADriverThatDoesNotReportSaysSo(t *testing.T) {
 	feeder, cli := newArrayFeeder(t, http.StatusAccepted)
 	push := ArrayPush{}
 	node := Node{}
 	err := node.pushArrayWithDriver(context.Background(), cli, &silentArray{}, ArrayItem{Name: "arr1", Type: "quiet"}, &push)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "does not report its configuration")
+	require.NoError(t, err)
+	assert.Equal(t, "nothing to push: the quiet driver reports nothing to the collector", push.Note)
 	assert.Zero(t, feeder.calls)
 }
 

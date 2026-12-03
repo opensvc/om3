@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/spf13/pflag"
 
@@ -73,7 +72,7 @@ var (
 	FlagArray = Flag{
 		Name:      "array",
 		Shorthand: "a",
-		Usage:     "the array to act on, deprecated by the NAME argument",
+		Usage:     "the array to act on, deprecated by om array -s <array> native",
 		Kind:      String,
 	}
 	FlagBlocksize = Flag{
@@ -206,19 +205,6 @@ func (t Flag) defaultStringSlice() []string {
 		return l
 	}
 	return nil
-}
-
-// NameFromFirstArg returns the array named by the first word of a command
-// line, and the words that follow it.
-//
-// "om array <name> <action>" names the array where a reader expects to find
-// it, before the words saying what to do with it. A first word beginning with
-// a dash is an option and names no array, and neither does no word at all.
-func NameFromFirstArg(args []string) (string, []string) {
-	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return "", args
-	}
-	return args[0], args[1:]
 }
 
 // NameFromArgs returns the array named in a command line, and whether it names

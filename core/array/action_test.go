@@ -206,37 +206,6 @@ func TestAskingForHelpStillNamesTheArray(t *testing.T) {
 	assert.Equal(t, "", name)
 }
 
-// TestNameFromFirstArgReadsTheWordAndNotTheOption covers the extraction of the
-// array named where a reader expects it, before the words saying what to do
-// with it.
-func TestNameFromFirstArgReadsTheWordAndNotTheOption(t *testing.T) {
-	cases := []struct {
-		args     []string
-		name     string
-		expected []string
-	}{
-		{[]string{"freenas", "add", "disk"}, "freenas", []string{"add", "disk"}},
-		{[]string{"array#freenas", "add", "disk"}, "array#freenas", []string{"add", "disk"}},
-
-		// The array alone, which is how the actions of its driver are listed.
-		{[]string{"freenas"}, "freenas", []string{}},
-
-		// An option names no array, whether it is the one that used to name it
-		// or the help.
-		{[]string{"-a", "freenas", "add", "disk"}, "", []string{"-a", "freenas", "add", "disk"}},
-		{[]string{"--array=freenas"}, "", []string{"--array=freenas"}},
-		{[]string{"--help"}, "", []string{"--help"}},
-
-		// Nothing at all.
-		{[]string{}, "", []string{}},
-	}
-	for _, tc := range cases {
-		name, rest := NameFromFirstArg(tc.args)
-		require.Equalf(t, tc.name, name, "args %v", tc.args)
-		require.Equalf(t, tc.expected, rest, "args %v", tc.args)
-	}
-}
-
 // A help text of a driver has to print a command the reader can type back.
 // The tree is reached as "om array <name>", which is no command of its own, so
 // the words that reached it are handed in and cobra has to use them for this
