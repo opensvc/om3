@@ -83,8 +83,14 @@ type LogReader struct {
 	mu      sync.Mutex
 	index   int
 
-	// dropped counts the entries dropped at capacity, the oldest ones.
+	// dropped counts the entries dropped at capacity, the oldest ones, by
+	// a read that ends.
 	dropped int
+
+	// out is the output of a follow: at capacity, the oldest entry is
+	// written to it rather than dropped. nil otherwise, and once it is
+	// closed.
+	out chan logEntry
 
 	stop chan struct{}
 	wg   sync.WaitGroup
@@ -113,6 +119,15 @@ func New(opts ...Option) *LogReader {
 func (lr *LogReader) Start(streams []NodeStream, output io.Writer, renderer RenderFunc, follow bool) {
 	// Channel for sorted entries
 	sorted := make(chan logEntry, lr.config.MaxEntries)
+
+	// A follow never ends to sort a whole window: it writes the oldest
+	// entry at capacity rather than dropping it, its memory bounded and
+	// nothing lost.
+	if follow {
+		lr.mu.Lock()
+		lr.out = sorted
+		lr.mu.Unlock()
+	}
 
 	// Start all node readers
 	for _, stream := range streams {
@@ -212,6 +227,11 @@ func (lr *LogReader) followManager(out chan logEntry) {
 		case <-lr.stop:
 			// Drain remaining entries before exiting
 			lr.drain(out, 0)
+			// A reader still reading must not write to the closed
+			// output.
+			lr.mu.Lock()
+			lr.out = nil
+			lr.mu.Unlock()
 			close(out)
 			return
 		case <-ticker.C:
@@ -231,10 +251,17 @@ func (lr *LogReader) addEntry(entry logEntry) {
 	lr.mu.Lock()
 	defer lr.mu.Unlock()
 
-	// If at capacity, remove oldest entry (first in sorted slice)
+	// If at capacity, remove oldest entry (first in sorted slice): a
+	// follow writes it, in the order a drain would, a read that ends drops
+	// it.
 	if len(lr.entries) >= lr.config.MaxEntries {
+		oldest := lr.entries[0]
 		lr.entries = lr.entries[1:]
-		lr.dropped++
+		if lr.out != nil {
+			lr.out <- oldest
+		} else {
+			lr.dropped++
+		}
 	}
 
 	// Insert in sorted position (oldest first) using binary search
@@ -282,7 +309,7 @@ func (lr *LogReader) drain(out chan logEntry, minAge time.Duration) {
 
 // Dropped returns the number of the entries dropped at capacity, the oldest
 // ones: a read that ends shows the last MaxEntries entries of its window
-// only.
+// only. A follow drops none, writing the oldest entry at capacity.
 func (lr *LogReader) Dropped() int {
 	lr.mu.Lock()
 	defer lr.mu.Unlock()

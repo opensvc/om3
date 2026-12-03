@@ -89,7 +89,8 @@ func (t *CmdNodeLogs) Remote() error {
 
 // warnDroppedLogs says on stderr the output misses the oldest entries of the
 // window read, past the most the command keeps to sort them, rather than
-// letting it look complete.
+// letting it look complete. A read that ends only drops entries: a follow
+// writes them.
 func warnDroppedLogs(dropped int) {
 	if dropped == 0 {
 		return
