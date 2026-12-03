@@ -60,6 +60,18 @@ func (t *T) loggerWithProc(p proc.T) *plog.Logger {
 	return t.Log().Attr("cmd", p.CommandLine()).Attr("cmd_pid", p.PID())
 }
 
+var _ resource.ProvisionStarter = (*T)(nil)
+
+// ProvisionStart starts the app at the end of its provision on the placement
+// leader only: see resapp.ProvisionStarts.
+func (t *T) ProvisionStart(ctx context.Context) error {
+	if !resapp.ProvisionStarts(ctx, t.IsStandby()) {
+		t.Log().Tracef("skip the start of the provision off the placement leader")
+		return nil
+	}
+	return t.Start(ctx)
+}
+
 // Start the Resource
 func (t *T) Start(ctx context.Context) (err error) {
 	var opts []funcopt.O
