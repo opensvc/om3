@@ -56,3 +56,28 @@ func TestSelectOfKind(t *testing.T) {
 	assert.Equal(t, naming.Path{Namespace: naming.NsSys, Kind: naming.KindArray, Name: "freenas"}, KindPath(naming.KindArray, "freenas"))
 	assert.Equal(t, naming.Path{Namespace: "test", Kind: naming.KindPool, Name: "rados1"}, KindPath(naming.KindPool, "test/pool/rados1"))
 }
+
+// A command acting on one store, as the removal of a snapshot, takes the one
+// the selector names, by its path or its name: none, or several, is an
+// error naming them.
+func TestOneStore(t *testing.T) {
+	defer func() { SelectorNamespace = "" }()
+	refs := []string{"system/store/tar1", "tar0", "test/store/tar2", "test/store/plakar1"}
+	for selector, want := range map[string]string{
+		"tar1":              "system/store/tar1",
+		"system/store/tar1": "system/store/tar1",
+		"tar0":              "tar0",
+		"test/store/tar2":   "test/store/tar2",
+	} {
+		got, err := OneStore(refs, selector)
+		require.NoError(t, err, selector)
+		assert.Equal(t, want, got, selector)
+	}
+	_, err := OneStore(refs, "")
+	assert.ErrorContains(t, err, "name the store with -s")
+	_, err = OneStore(refs, "test/store/*")
+	assert.ErrorContains(t, err, "2 stores selected")
+	SelectorNamespace = "test"
+	_, err = OneStore(refs, "tar2")
+	assert.NoError(t, err, "a name of the namespace of -n")
+}

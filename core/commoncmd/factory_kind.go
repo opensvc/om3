@@ -327,9 +327,13 @@ func NewCmdStoreSnapshotRm() *cobra.Command {
 named by its id or a prefix of it.
 
 A run marked protected, by a sync update with --protect, is never removed by
-the retention: this command is how it goes.`,
+the retention: this command is how it goes.
+
+The store is the one -s selects, by its path or by its name in the system
+namespace.`,
 		Example: ForProgram(`  # remove a run kept before an upgrade
-  om store snapshot rm --store tar1 --snapshot 7c0e41d2`),
+  om store snapshot rm -s tar1 --snapshot 7c0e41d2
+  om system/store/tar1 snapshot rm --snapshot 7c0e41d2`),
 	}
 }
 

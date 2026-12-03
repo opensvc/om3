@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/opensvc/om3/v3/core/backup"
+	"github.com/opensvc/om3/v3/core/commoncmd"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/object"
 )
@@ -12,19 +13,26 @@ import (
 type (
 	CmdStoreSnapshotRm struct {
 		OptsGlobal
-		Store    string
 		Snapshot string
 	}
 )
 
-// Run removes the run the snapshot id names from the store, protected or
-// not: the retention never removes a protected one.
+// Run removes the run the snapshot id names from the store the selector
+// names, protected or not: the retention never removes a protected one.
 func (t *CmdStoreSnapshotRm) Run() error {
 	n, err := object.NewNode()
 	if err != nil {
 		return err
 	}
-	s, err := n.Store(t.Store, naming.Path{})
+	refs := make([]string, 0)
+	for _, item := range n.ListStores() {
+		refs = append(refs, item.Store)
+	}
+	ref, err := commoncmd.OneStore(refs, t.ObjectSelector)
+	if err != nil {
+		return err
+	}
+	s, err := n.Store(ref, naming.Path{})
 	if err != nil {
 		return err
 	}

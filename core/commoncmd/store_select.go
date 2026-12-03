@@ -1,6 +1,7 @@
 package commoncmd
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -71,4 +72,26 @@ func SelectOfKind[T any](items []T, kind naming.Kind, path func(T) naming.Path, 
 		}
 	}
 	return l, nil
+}
+
+// OneStore returns the one store of refs the selector of a store command
+// selects, with the -n/--namespace of the command, as a command acting on
+// one store, as the removal of a snapshot, names it: none selected, or more
+// than one, is an error naming them.
+func OneStore(refs []string, selector string) (string, error) {
+	if selector == "" && SelectorNamespace == "" {
+		return "", fmt.Errorf("name the store with -s, as -s system/store/tar1 or -s tar1")
+	}
+	l, err := SelectStores(refs, func(s string) string { return s }, selector)
+	if err != nil {
+		return "", err
+	}
+	switch len(l) {
+	case 1:
+		return l[0], nil
+	case 0:
+		return "", fmt.Errorf("no store selected by %q", selector)
+	default:
+		return "", fmt.Errorf("%d stores selected by %q, name one: %s", len(l), selector, strings.Join(l, ", "))
+	}
 }
