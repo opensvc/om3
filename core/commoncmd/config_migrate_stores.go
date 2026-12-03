@@ -247,6 +247,10 @@ func (t *CmdObjectConfigMigrate) createStoreObject(c *client.T, src storeSource)
 		cfg, err := xconfig.NewObject("", current)
 		if err != nil || !sameStoreOptions(cfg, src) {
 			fmt.Printf("%sexists with other keywords: %s is kept, unset what you do not mean and migrate again\n", prefix, src.ref())
+			if src.from.IsZero() {
+				// The object wins over the section of its name.
+				fmt.Printf("%sa bare name reads the object meanwhile, not the %s section\n", prefix, src.section)
+			}
 			return false, nil
 		}
 		fmt.Printf("%sexists, kept as it is: %s is migrated to it\n", prefix, src.ref())

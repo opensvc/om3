@@ -175,6 +175,7 @@ func (t *CmdObjectConfigMigrate) createSectionObject(c *client.T, k sectionKind,
 		cfg, err := xconfig.NewObject("", current)
 		if err != nil || !k.sameOptions(cfg, cluster, section) {
 			fmt.Printf("%sexists with other keywords: the %s section is kept, unset what you do not mean and migrate again\n", prefix, section)
+			fmt.Printf("%sa bare name reads the object meanwhile, not the %s section\n", prefix, section)
 			return false, nil
 		}
 		fmt.Printf("%sexists, kept as it is: the %s section is migrated to it\n", prefix, section)
