@@ -5606,6 +5606,8 @@ paths:
         - $ref: '#/components/parameters/LogGrep'
         - $ref: '#/components/parameters/LogFollow'
         - $ref: '#/components/parameters/LogLines'
+        - $ref: '#/components/parameters/LogSince'
+        - $ref: '#/components/parameters/LogUntil'
       responses:
         200:
           description: OK
@@ -6226,6 +6228,8 @@ paths:
         - $ref: '#/components/parameters/LogGrep'
         - $ref: '#/components/parameters/LogFollow'
         - $ref: '#/components/parameters/LogLines'
+        - $ref: '#/components/parameters/LogSince'
+        - $ref: '#/components/parameters/LogUntil'
         - $ref: '#/components/parameters/Paths'
       responses:
         200:
@@ -6234,6 +6238,8 @@ paths:
             text/event-stream:
               schema:
                 $ref: '#/components/schemas/LogList'
+        400:
+          $ref: '#/components/responses/400'
         401:
           $ref: '#/components/responses/401'
         403:
@@ -14755,9 +14761,38 @@ components:
     LogLines:
       name: lines
       in: query
-      description: report this number of past last log entries
+      description: |
+        Report this number of past last log entries, 50 by default. With
+        since or until, the last entries of their window, every entry of it
+        by default or when 0 or less.
       schema:
         type: integer
+
+    LogSince:
+      name: since
+      in: query
+      description: |
+        Report the log entries logged since this time: a negative duration
+        before now, as -1h or -90m, judged on the clock of the node, or a
+        RFC3339 time, as 2026-12-02T10:00:00Z or 2026-12-02T10:00:00+01:00.
+        Another value, a positive duration included, is answered 400, as a
+        since after the until. The window is read in whole seconds, since
+        rounded down and until up: it may hold up to a second more at each
+        end. A daemon of a version not knowing it ignores it, and answers
+        its last entries.
+      schema:
+        type: string
+      example: -1h
+
+    LogUntil:
+      name: until
+      in: query
+      description: |
+        Report the log entries logged until this time, of the form of
+        since. Refused with follow, which journalctl would ignore it with.
+      schema:
+        type: string
+      example: -10m
 
     inQueryNamespaceOptional:
       name: namespace

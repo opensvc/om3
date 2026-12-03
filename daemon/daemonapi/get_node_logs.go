@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v4"
 
@@ -111,26 +112,16 @@ func (a *DaemonAPI) getLocalNodeLogs(ctx echo.Context, params api.GetNodeLogsPar
 	}
 
 	stream := streamlog.NewStream()
-	var follow bool
-	if params.Follow != nil {
-		follow = *params.Follow
+	streamConfig, err := logStreamConfig(params, matches, time.Now())
+	if err == nil {
+		err = stream.Start(streamConfig)
 	}
-	lines := 50
-	if params.Lines != nil {
-		lines = *params.Lines
-	}
-	streamConfig := streamlog.StreamConfig{
-		Follow:  follow,
-		Lines:   lines,
-		Matches: matches,
-		Grep:    params.Grep,
-	}
-	if err := stream.Start(streamConfig); errors.Is(err, streamlog.ErrGrepUnsupported) {
-		// The read asks journalctl for a filter it can not apply: the
-		// client is told, rather than answered no line.
-		return JSONProblemf(ctx, http.StatusNotImplemented, "Grep unsupported", "%s: %s", a.localhost, err)
-	} else if err != nil {
-		return JSONProblemf(ctx, http.StatusInternalServerError, http.StatusText(http.StatusInternalServerError), "%s", err)
+	if err != nil {
+		// Refused before anything is sent: the client is told why,
+		// rather than answered no line. The node is named, as the
+		// journalctl of one node can lack a filter another has.
+		status, title := logStartErrorStatus(err)
+		return JSONProblemf(ctx, status, title, "%s: %s", a.localhost, err)
 	}
 	defer func() {
 		if err := stream.Stop(); err != nil {
@@ -143,6 +134,9 @@ func (a *DaemonAPI) getLocalNodeLogs(ctx echo.Context, params api.GetNodeLogsPar
 	w.Flush()
 
 	sseWriter := sseevent.NewWriter(w)
+	// id numbers the entries sent, as the events of a daemon events
+	// stream are: a client tells them apart, and sees one missing.
+	var id uint64
 	for {
 		select {
 		case <-ctx.Request().Context().Done():
@@ -151,10 +145,11 @@ func (a *DaemonAPI) getLocalNodeLogs(ctx echo.Context, params api.GetNodeLogsPar
 			if readable != nil && !readable(ev.M) {
 				continue
 			}
-			if _, err := sseWriter.Write(&event.Event{Kind: "log", Data: ev.B}); err != nil {
+			if _, err := sseWriter.Write(&event.Event{Kind: "log", ID: id, Data: ev.B}); err != nil {
 				log.Tracef("sseWriter.Write: %s", err)
 				break
 			}
+			id++
 			w.Flush()
 		case err := <-stream.Errors():
 			if err == nil {
@@ -242,4 +237,52 @@ func filtersFromPaths(paths naming.Paths) (filters []string) {
 		filters = append(filters, "OBJ_PATH="+path.String())
 	}
 	return
+}
+
+// logStreamConfig returns the journal read of the log request params, since
+// and until read as streamlog.ParseTime does, on the clock of the node at
+// now.
+//
+// The last 50 entries are read by default. With since or until, every entry
+// of their window, or the last lines of it when lines is given.
+func logStreamConfig(params api.GetNodeLogsParams, matches []string, now time.Time) (streamlog.StreamConfig, error) {
+	c := streamlog.StreamConfig{
+		Matches: matches,
+		Grep:    params.Grep,
+	}
+	if params.Follow != nil {
+		c.Follow = *params.Follow
+	}
+	var since, until string
+	if params.Since != nil {
+		since = *params.Since
+	}
+	if params.Until != nil {
+		until = *params.Until
+	}
+	var err error
+	if c.Since, c.Until, err = streamlog.ParseWindow(since, until, now); err != nil {
+		return c, err
+	}
+	switch {
+	case params.Lines != nil:
+		c.Lines = *params.Lines
+	case since == "" && until == "":
+		c.Lines = 50
+	}
+	return c, nil
+}
+
+// logStartErrorStatus returns the http status and title of the error of a
+// journal read refused as it starts.
+func logStartErrorStatus(err error) (int, string) {
+	switch {
+	case errors.Is(err, streamlog.ErrGrepUnsupported):
+		// The read asks journalctl for a filter it can not apply.
+		return http.StatusNotImplemented, "Grep unsupported"
+	case errors.Is(err, streamlog.ErrTimeSpec), errors.Is(err, streamlog.ErrFollowUntil):
+		return http.StatusBadRequest, "Invalid parameter"
+	default:
+		return http.StatusInternalServerError, http.StatusText(http.StatusInternalServerError)
+	}
 }

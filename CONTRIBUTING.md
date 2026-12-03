@@ -173,3 +173,39 @@ keys of their data read from the struct.
 
 `TestEveryKindHasAText` compares the texts with `msgbus.Kinds()` both ways: a
 kind with no text, or a text of no kind, fails the build.
+
+# Data and api
+
+## Name a collection keyed by name in the singular
+
+A field holding a map whose keys are the names of what it holds is named in
+the singular, after one of them: `cluster.node.<node>.instance.<path>.status`,
+`node.pool.<pool>`, `node.network.<network>`. Read with its key, the path says
+what it points at: the instance of a path on a node, not the instances of a
+node.
+
+The same goes for the api paths: the segment an identifier follows is
+singular, as in `/api/node/name/{nodename}` and
+`/api/object/path/{namespace}/{kind}/{name}`. A path answering a list, with no
+identifier after it, may be plural, as `/config/keywords` or `/sync/snapshots`.
+
+A map of values that are not things with a life of their own keeps its plural,
+as `labels`, `charges` or `claims` do: its keys are attributes, not names.
+
+Some collections were published in the plural before the rule, and keep their
+name:
+
+- `resources` of the instance config, monitor and status, and `subsets` of
+  the instance config;
+- `parents` and `children` of the instance monitor;
+- `arbitrators` of the node status;
+- `instances` of the object status;
+- `peers` of the heartbeat streams.
+
+They are the public format of the daemon: the nodes of a cluster exchange them
+over the heartbeats, possibly between versions, and the web interface, the
+collector, the `ox template` templates and the scripts of the users read them.
+Renaming one breaks all of these at once, the collector without an error, as it
+reads the keys by name. A rename would have to publish both names for a
+version at least, and is not worth it for the name alone. A new collection
+follows the rule.
