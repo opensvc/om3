@@ -286,6 +286,15 @@ func (t *T) netClear() {
 	}
 }
 
+// netDownStatus adds to the status log of the container not running the
+// reason its start is refused for its network filter, as on a node whose
+// cgroups attach no filter: the start error alone said it.
+func (t *T) netDownStatus() {
+	if err := t.netIssue(); err != nil {
+		t.StatusLog().Warn("%s: a start is refused", err)
+	}
+}
+
 // netStatus adds what the status of the running container says of its
 // network filter to its status log.
 func (t *T) netStatus() {

@@ -258,6 +258,7 @@ func (t *T) Status(ctx context.Context) status.T {
 		t.netStatus()
 		return status.Up
 	}
+	t.netDownStatus()
 	return status.Down
 }
 

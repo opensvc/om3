@@ -2,14 +2,19 @@ package rescontainerkvm
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/opensvc/om3/v3/core/claim"
+	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/netrule"
 	"github.com/opensvc/om3/v3/drivers/shared/netwarden"
+	"github.com/opensvc/om3/v3/util/capabilities"
 )
 
 func TestNetKeywordsTakeThePorts(t *testing.T) {
@@ -63,4 +68,26 @@ func TestNetIssueOfAGuestWithNoInterfaceOfOm(t *testing.T) {
 	// The start is refused before anything is made.
 	_, err := r.networkUp(context.Background())
 	assert.ErrorContains(t, err, "the ones of the network keyword")
+}
+
+// A guest not running whose net_rules the node can not apply is undef, with
+// the reason, as on a node not kvm capable: its start refuses them before it
+// sets anything up. A guest running holds what it holds: the error is not
+// its configuration's then, and its status says it.
+func TestNetRulesTheNodeCanNotApplyAreAConfigError(t *testing.T) {
+	r := newPlacedGuest(t, "/machine.slice/machine-qemu.scope", claim.Unbounded)
+	drvCap := driver.NewID(driver.GroupContainer, "kvm").Cap()
+	capabilities.Register(func(context.Context) ([]string, error) { return []string{drvCap}, nil })
+	require.NoError(t, capabilities.Scan(t.Context()))
+	ctx := context.Background()
+
+	r.Net = netwarden.T{Rules: "allow any"}
+	assert.NoError(t, r.ConfigError(ctx), "the guest runs")
+
+	require.NoError(t, os.Remove(filepath.Join(guestPIDDirs[0], r.Name+".pid")))
+	assert.EqualError(t, r.ConfigError(ctx),
+		"netwarden: net_rules filters the interfaces om makes for the guest, the ones of the network keyword, and it names none")
+
+	r.Net = netwarden.T{}
+	assert.NoError(t, r.ConfigError(ctx), "no rule")
 }

@@ -1003,12 +1003,18 @@ func (t *T) SubDevices(ctx context.Context) device.L {
 // A memory cap below what the guest is defined with is one too: the guest
 // would be killed the moment it touches enough of its memory, which it does
 // by booting, and running looks like a crash of the guest.
+//
+// So are net_rules the node can not apply, as on a node without nft: the
+// start refuses them before it sets anything up.
 func (t *T) ConfigError(ctx context.Context) error {
 	if t.hasGuestPIDFile() {
 		return nil
 	}
 	if !capabilities.Has(drvID.Cap()) {
 		return fmt.Errorf("this node is not kvm capable")
+	}
+	if err := t.netIssue(); err != nil {
+		return err
 	}
 	return t.memCapError()
 }

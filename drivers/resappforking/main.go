@@ -131,8 +131,11 @@ func (t *T) Status(ctx context.Context) status.T {
 		return status.NotApplicable
 	}
 	s := t.CommonStatus(ctx)
-	if s == status.Up {
+	switch s {
+	case status.Up:
 		t.NetStatus()
+	case status.Down:
+		t.NetDownStatus()
 	}
 	return s
 }

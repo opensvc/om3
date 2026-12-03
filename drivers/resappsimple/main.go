@@ -369,8 +369,11 @@ func (t *T) Status(ctx context.Context) status.T {
 	} else {
 		s = t.status(ctx)
 	}
-	if s == status.Up {
+	switch s {
+	case status.Up:
 		t.NetStatus()
+	case status.Down:
+		t.NetDownStatus()
 	}
 	return s
 }

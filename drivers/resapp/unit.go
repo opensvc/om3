@@ -89,6 +89,19 @@ func (t *T) NetClear() {
 
 // NetStatus adds what the status of the running resource says of its
 // network filter to its status log.
+// NetDownStatus adds to the status log of the resource not running the
+// reason its start is refused for its network filter, as on a node whose
+// cgroups attach no filter: the start error alone said it.
+//
+// The status of an application is what its check command says, after the
+// node may tell it holds nothing: the resource is down, and not undef, with
+// the reason said.
+func (t *T) NetDownStatus() {
+	if err := t.Net.Check(t.NetTarget()); err != nil {
+		t.StatusLog().Warn("%s: a start is refused", err)
+	}
+}
+
 func (t *T) NetStatus() {
 	infos, warnings := t.Net.Status(t.NetTarget())
 	for _, s := range infos {

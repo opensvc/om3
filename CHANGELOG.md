@@ -456,7 +456,9 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     no restart policy and restarts the containers itself, the filter set first, where the engine would
     restart one unfiltered. A `--cgroup-parent` or a `--cgroups` option in `run_args` is refused with it
     as well: read after the placement of om, it would have the engine place the container out of the slice
-    the filter is set on. The status of the resource shows
+    the filter is set on. The status of the resource down says why its start is refused, the warning ending
+    with `a start is refused`, a kvm guest not running being undef with the reason, as on a node not kvm
+    capable. The status of the resource running shows
     the filter in force, what each rule resolves to in the order of the rules, the implicit ones included, the addresses of the rules naming another namespace counted and not listed, and
     warns when it is not the one applied, and of the rules the daemon does not apply to what runs: refused,
     given to a command in no unit, or not applied yet. A rule naming a
