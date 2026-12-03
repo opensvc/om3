@@ -416,7 +416,7 @@ func (t *Manager) orchestratePlacedFromStartFailed() {
 	case t.objStatus.Avail == status.Up:
 		t.startedClearIfReached()
 	default:
-		t.loggerWithState().Infof("local instance is start failed -> set done")
+		t.loggerWithState().Infof("local instance is %s -> set done", t.state.State)
 		t.done()
 		t.clearPending()
 	}

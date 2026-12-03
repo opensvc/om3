@@ -347,7 +347,7 @@ func (t *Manager) clearStartFailed() {
 		// avoid flex instance start loop
 		return
 	}
-	t.log.Infof("clear instance start failed: the object is up")
+	t.log.Infof("clear instance %s: the object is up", t.state.State)
 	t.transitionTo(instance.MonitorStateIdle)
 }
 

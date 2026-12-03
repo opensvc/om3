@@ -262,7 +262,7 @@ func (t *Manager) startedFromStarted() {
 
 func (t *Manager) startedFromStartFailed() {
 	if t.isStarted() {
-		t.loggerWithState().Infof("object is up -> set done and idle, clear start failed")
+		t.loggerWithState().Infof("object is up -> set done and idle, clear %s", t.state.State)
 		t.doneAndIdle()
 		return
 	}
