@@ -26,5 +26,7 @@ func (a *DaemonAPI) GetInstanceLogs(ctx echo.Context, nodename string, namespace
 		Grep:   params.Grep,
 		Follow: params.Follow,
 		Lines:  params.Lines,
+		Since:  params.Since,
+		Until:  params.Until,
 	})
 }

@@ -21,6 +21,11 @@ type GetLogs struct {
 	Paths    *[]string
 	Lines    *int
 	Follow   *bool
+
+	// Since and Until bound the entries read to a window: systemd
+	// timestamps, as the journalctl of the node takes them.
+	Since *string
+	Until *string
 }
 
 func (t *GetLogs) SetPaths(l *[]string) *GetLogs {
@@ -45,6 +50,16 @@ func (t *GetLogs) SetLines(n *int) *GetLogs {
 
 func (t *GetLogs) SetFollow(n *bool) *GetLogs {
 	t.Follow = n
+	return t
+}
+
+func (t *GetLogs) SetSince(s *string) *GetLogs {
+	t.Since = s
+	return t
+}
+
+func (t *GetLogs) SetUntil(s *string) *GetLogs {
+	t.Until = s
 	return t
 }
 
@@ -112,6 +127,8 @@ func (t GetLogs) eventsBase() (*http.Response, error) {
 		Follow: t.Follow,
 		Lines:  t.Lines,
 		Paths:  t.Paths,
+		Since:  t.Since,
+		Until:  t.Until,
 	}
 	resp, err := t.client.GetNodeLogs(context.Background(), t.nodename, &params)
 	if err != nil {
