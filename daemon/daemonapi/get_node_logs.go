@@ -134,6 +134,9 @@ func (a *DaemonAPI) getLocalNodeLogs(ctx echo.Context, params api.GetNodeLogsPar
 	w.Flush()
 
 	sseWriter := sseevent.NewWriter(w)
+	// id numbers the entries sent, as the events of a daemon events
+	// stream are: a client tells them apart, and sees one missing.
+	var id uint64
 	for {
 		select {
 		case <-ctx.Request().Context().Done():
@@ -142,10 +145,11 @@ func (a *DaemonAPI) getLocalNodeLogs(ctx echo.Context, params api.GetNodeLogsPar
 			if readable != nil && !readable(ev.M) {
 				continue
 			}
-			if _, err := sseWriter.Write(&event.Event{Kind: "log", Data: ev.B}); err != nil {
+			if _, err := sseWriter.Write(&event.Event{Kind: "log", ID: id, Data: ev.B}); err != nil {
 				log.Tracef("sseWriter.Write: %s", err)
 				break
 			}
+			id++
 			w.Flush()
 		case err := <-stream.Errors():
 			if err == nil {
