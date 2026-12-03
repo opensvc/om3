@@ -60,7 +60,7 @@ func configRbacRefusals(ctx echo.Context, p naming.Path, body []byte) []error {
 	cfg := configurer.Config()
 	grants := grantsFromContext(ctx)
 
-	if err := networkNamespaceRbac(p); err != nil {
+	if err := networkNamespaceRbac(p, cfg); err != nil {
 		return []error{err}
 	}
 	if grants.HasGrant(rbac.GrantRoot) {
@@ -83,39 +83,78 @@ func configRbacRefusals(ctx echo.Context, p naming.Path, body []byte) []error {
 	return slices.DeleteFunc(l, func(err error) bool { return err == nil })
 }
 
-// systemRegistryRbac refuses a write of a registry or a store of the system
-// namespace to whoever is not root, an administrator of that namespace
-// included: the registries and the stores offered to every namespace from
-// there are root's, their keys read as root, and their endpoints not held to
-// the node.endpoint_rules, as the ones of a namespace are. A network is
-// root's wherever: every node applies it as root, as it sets up the disks
-// of the pools and of the arrays.
+// systemRegistryRbac refuses a write of a registry, a store, an array or a
+// pool of the system namespace to whoever is not root, an administrator of
+// that namespace included: the ones offered to every namespace from there
+// are root's, their keys read as root, and their endpoints not held to the
+// node.endpoint_rules, as the ones of a namespace are. A network is root's
+// wherever: every node applies it as root.
 func systemRegistryRbac(p naming.Path) error {
 	switch p.Kind {
-	case naming.KindNetwork, naming.KindArray, naming.KindPool:
+	case naming.KindNetwork:
 		return fmt.Errorf("%w: %s: a %s requires the root grant", ErrDenied, p, p.Kind)
+	case naming.KindRegistry, naming.KindStore, naming.KindArray, naming.KindPool:
+	default:
+		return nil
 	}
-	if (p.Kind != naming.KindRegistry && p.Kind != naming.KindStore) || p.Namespace != naming.NsSys {
+	if p.Namespace != naming.NsSys {
 		return nil
 	}
 	return fmt.Errorf("%w: %s: a %s of the system namespace requires the root grant", ErrDenied, p, p.Kind)
 }
 
-// networkNamespaceRbac refuses a network, an array or a pool object outside
-// the system namespace, root's included: every node applies a network, and
-// sets up the disks of a pool and of its array, as root, so they are root's,
-// offered from the system namespace, and an object of another namespace
-// would be none.
-func networkNamespaceRbac(p naming.Path) error {
+// networkNamespaceRbac refuses a network object outside the system
+// namespace, root's included: every node applies a network as root, so it
+// is root's, offered from the system namespace, and an object of another
+// namespace would be none.
+//
+// An array or a pool outside the system namespace is one of a driver whose
+// arrays or pools are namespaced, see driver.Namespaced: the nodes set up the
+// disks of the other ones as root, with tools om holds to nothing. A rados
+// pool of a namespace rests on a ceph array, the node reaching no cluster
+// of its own for it.
+func networkNamespaceRbac(p naming.Path, cfg *xconfig.T) error {
+	group := driver.GroupUnknown
 	switch p.Kind {
-	case naming.KindNetwork, naming.KindArray, naming.KindPool:
+	case naming.KindNetwork:
+	case naming.KindArray:
+		group = driver.GroupArray
+	case naming.KindPool:
+		group = driver.GroupPool
 	default:
 		return nil
 	}
 	if p.Namespace == naming.NsSys {
 		return nil
 	}
-	return fmt.Errorf("%w: %s: a %s is an object of the system namespace, as system/%s/%s", ErrDenied, p, p.Kind, p.Kind, p.Name)
+	if group == driver.GroupUnknown {
+		return fmt.Errorf("%w: %s: a %s is an object of the system namespace, as system/%s/%s", ErrDenied, p, p.Kind, p.Kind, p.Name)
+	}
+	typeKey := key.New("DEFAULT", "type")
+	typ := cfg.GetString(typeKey)
+	if !driver.IsNamespaced(driver.NewID(group, typ)) {
+		return refusalOf(typeKey, fmt.Errorf("%w: %s: a %s %s is an object of the system namespace, as system/%s/%s: %s", ErrDenied, p, typ, p.Kind, p.Kind, p.Name, namespacedTypes(group)))
+	}
+	if p.Kind == naming.KindPool && typ == "rados" && cfg.GetString(key.New("DEFAULT", "array")) == "" {
+		return refusalOf(key.New("DEFAULT", "array"), fmt.Errorf("%w: %s: a rados pool of a namespace rests on a ceph array, as array = ./array/<name>", ErrDenied, p))
+	}
+	return nil
+}
+
+// namespacedTypes says the types of the group an object of a namespace may
+// be of.
+func namespacedTypes(group driver.Group) string {
+	l := make([]string, 0)
+	for id := range driver.All {
+		if id.Group == group && driver.IsNamespaced(id) {
+			l = append(l, id.Name)
+		}
+	}
+	slices.Sort(l)
+	if len(l) == 0 {
+		return "no type is one of a namespace"
+	}
+	return "a namespace has the types " + strings.Join(l, ", ")
 }
 
 // registryRbac refuses a write naming, in the registry keyword of a

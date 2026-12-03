@@ -267,7 +267,7 @@ func (t *vol) exposedDeviceResource(ctx context.Context) (resource.Driver, devic
 // PoolName is the pool the volume was claimed from, and "" for a volume
 // claimed from no pool.
 func (t *vol) PoolName() (string, error) {
-	return pool.RefName(t.config.GetString(key.T{Section: "DEFAULT", Option: "pool"})), nil
+	return pool.RefName(t.config.GetString(key.T{Section: "DEFAULT", Option: "pool"}), t.path.Namespace), nil
 }
 
 // ConfiguredSize is the size the volume is asked to be.
@@ -426,7 +426,7 @@ func (t *vol) PoolChargesOf(configData []byte) (map[string]int64, error) {
 // It is read from the configuration rather than from the storage, because a
 // claim is weighed before anything is provisioned.
 func (t *vol) PoolCharges() map[string]int64 {
-	own := pool.RefName(t.config.GetString(key.T{Section: "DEFAULT", Option: "pool"}))
+	own := pool.RefName(t.config.GetString(key.T{Section: "DEFAULT", Option: "pool"}), t.path.Namespace)
 	node, err := NewNode(WithVolatile(true))
 	if err != nil {
 		return nil

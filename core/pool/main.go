@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -245,19 +246,46 @@ func cString(config Config, poolName string, option string) string {
 	return config.GetString(key)
 }
 
-// RefName returns the name of the pool the pool keyword of a volume names:
-// a name alone, or the path of a pool object of the system namespace,
-// system/pool/<name>, which names the same pool. The claims, the grants and
-// the lookups count a pool by its name, so both forms count as one.
-func RefName(ref string) string {
+// RefName returns the name of the pool the pool keyword of a volume of the
+// namespace names: a name alone, or the path of a pool object of the system
+// namespace, system/pool/<name>, which names the same pool, and the path of
+// a pool object of another namespace, ./pool/<name> one of the namespace of
+// the volume. The claims, the grants and the lookups count a pool by its
+// name, so both forms count as one, and a pool of a namespace by its path,
+// as its name.
+func RefName(ref, namespace string) string {
 	if !strings.Contains(ref, naming.Separator) {
 		return ref
 	}
-	p, err := naming.ParseRef(ref, naming.KindPool, naming.NsSys)
-	if err != nil || p.Namespace != naming.NsSys {
+	p, err := naming.ParseRef(ref, naming.KindPool, namespace)
+	if err != nil {
 		return ref
 	}
+	if p.Namespace != naming.NsSys {
+		return p.String()
+	}
 	return p.Name
+}
+
+// Usable says a volume of the namespace may take its storage from the pool:
+// a pool of the cluster configuration or an implicit one serves every
+// namespace, a pool object its own namespace and the ones its share
+// admits. The system namespace, or none for a node command, uses the pools
+// of the system namespace alone.
+func Usable(p Pooler, namespace string) bool {
+	path := p.Path()
+	switch {
+	case path.IsZero():
+		return true
+	case path.Namespace == namespace:
+		return true
+	case namespace == "" || namespace == naming.NsSys:
+		return path.Namespace == naming.NsSys
+	case path.Namespace != naming.NsSys:
+		return false
+	}
+	share := p.Config().GetStrings(p.Key("share"))
+	return slices.Contains(share, "*") || slices.Contains(share, namespace)
 }
 
 func New(name string, config Config) Pooler {
@@ -335,9 +363,15 @@ func (t *T) SetConfig(c Config) {
 
 // SetObject says the pool is the pool object p, its keywords in the DEFAULT
 // section of cfg, node the configuration of the node. Its name is the one of
-// the object, as the one of the section it replaces.
+// the object, as the one of the section it replaces, and the path of a pool
+// object of a namespace other than system.
 func (t *T) SetObject(p naming.Path, cfg Config, node Config) {
 	t.name = p.Name
+	if p.Namespace != naming.NsSys {
+		// The name of a pool of a namespace is its path, which no
+		// pool of the system namespace takes.
+		t.name = p.String()
+	}
 	t.path = p
 	t.section = "DEFAULT"
 	t.config = cfg
@@ -471,6 +505,7 @@ type fsPooler interface {
 	MkblkOptions() string
 	MkfsOptions() string
 	FSType() string
+	Path() naming.Path
 }
 
 type FS struct {
@@ -514,10 +549,19 @@ func (t *FS) Keywords() []string {
 	} else if len(t.DefaultMkfsOptions) > 0 {
 		data = append(data, fmt.Sprintf("fs#%d.mkfs_opt=%s", t.FsIndex, args.New(t.DefaultMkfsOptions...).String()))
 	}
-	if opts := t.Pool.MntOptions(); opts != "" {
-		data = append(data, fmt.Sprintf("fs#%d.mnt_opt=%s", t.FsIndex, opts))
-	} else if len(t.DefaultMntOptions) > 0 {
-		data = append(data, fmt.Sprintf("fs#%d.mnt_opt=%s", t.FsIndex, args.New(t.DefaultMntOptions...).String()))
+	mntOpt := t.Pool.MntOptions()
+	if mntOpt == "" && len(t.DefaultMntOptions) > 0 {
+		mntOpt = args.New(t.DefaultMntOptions...).String()
+	}
+	if p := t.Pool.Path(); !p.IsZero() && p.Namespace != naming.NsSys {
+		// The storage of a pool of a namespace is the namespace's,
+		// whose content the node mounts as root: no setuid file nor
+		// device node on it is honored. Last, to win over the options
+		// of the pool.
+		mntOpt = strings.TrimPrefix(mntOpt+",nosuid,nodev", ",")
+	}
+	if mntOpt != "" {
+		data = append(data, fmt.Sprintf("fs#%d.mnt_opt=%s", t.FsIndex, mntOpt))
 	}
 	return data
 }

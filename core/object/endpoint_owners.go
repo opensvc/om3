@@ -283,23 +283,41 @@ func CheckNamespaceEndpoint(use, host string, owner naming.Path, share []string)
 
 // checkNamespaceEndpoint is CheckNamespaceEndpoint, replaced by the tests.
 var checkNamespaceEndpoint = func(use, host string, owner naming.Path, share []string) error {
+	_, err := resolveNamespaceEndpoint(use, host, owner, share)
+	return err
+}
+
+// ResolveNamespaceEndpoint returns the addresses host resolves to, every one
+// held to the rules of an endpoint the namespace of owner chose, as
+// CheckNamespaceEndpoint does: a tool given the addresses, and not the name,
+// connects to the ones checked, as the rbd commands reaching the monitors of
+// a ceph array of a namespace.
+func ResolveNamespaceEndpoint(use, host string, owner naming.Path, share []string) ([]net.IP, error) {
+	return resolveNamespaceEndpoint(use, host, owner, share)
+}
+
+// resolveNamespaceEndpoint is ResolveNamespaceEndpoint, replaced by the
+// tests.
+var resolveNamespaceEndpoint = func(use, host string, owner naming.Path, share []string) ([]net.IP, error) {
 	ips, err := net.LookupIP(host)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	policy, err := uri.Policy()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	rules, err := namespaceEndpointRules(owner.Namespace)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = policy.CheckNamespaceEndpoint(use, ips, httppolicy.Requester{
+	if _, err := policy.CheckNamespaceEndpoint(use, ips, httppolicy.Requester{
 		Namespace: owner.Namespace,
 		Share:     share,
 		Owners:    &lazyOwners{},
 		Rules:     rules,
-	})
-	return err
+	}); err != nil {
+		return nil, err
+	}
+	return ips, nil
 }

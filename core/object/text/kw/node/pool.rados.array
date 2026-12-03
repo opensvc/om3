@@ -1,0 +1,9 @@
+The ceph array whose cluster holds the images of the pool, by path:
+`./array/<name>` for an array of the namespace of the pool, `system/array/<name>`
+for one of the system namespace, whose share admits the namespace of the
+pool. The rbd commands reach the monitors of the array as its client, with
+its keyring, and not the ceph configuration of the node.
+
+A pool of a namespace other than system names an array: the node reaches no
+other cluster for it. A pool of the system namespace, or a `pool#<name>`
+section, without an array uses the ceph configuration of the node.

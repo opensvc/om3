@@ -1,0 +1,10 @@
+The namespaces whose volumes may take their storage from the pool, or `*` for
+all of them. By default, a pool serves the volumes of its own namespace
+alone.
+
+A volume of a namespace takes a pool of its own namespace first, then a
+pool of the system namespace whose share admits it, or a `pool#<name>`
+section of the cluster configuration, which serves every namespace. `om
+cluster config migrate --pools` makes `system/pool/<name>` of each
+`pool#<name>` section with `share = *`, so they keep serving every
+namespace.

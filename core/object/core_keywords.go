@@ -716,6 +716,30 @@ var keywordStore = keywords.Store{
 		Text:      keywords.NewText(fs, "text/kw/core/network.share"),
 	},
 
+	// Arrays and pools
+	{
+		Converter: converters.List,
+		Default:   "{namespace}",
+		Example:   "ns1 ns2",
+		Kind:      naming.NewKinds(naming.KindArray),
+		Option:    "share",
+		Group:     objectGroupSharing.ID,
+		Scopable:  false,
+		Section:   "DEFAULT",
+		Text:      keywords.NewText(fs, "text/kw/core/array.share"),
+	},
+	{
+		Converter: converters.List,
+		Default:   "{namespace}",
+		Example:   "ns1 ns2",
+		Kind:      naming.NewKinds(naming.KindPool),
+		Option:    "share",
+		Group:     objectGroupSharing.ID,
+		Scopable:  false,
+		Section:   "DEFAULT",
+		Text:      keywords.NewText(fs, "text/kw/core/pool.share"),
+	},
+
 	// Registries
 	{
 		Example:  "registry.example.com:5000",

@@ -15,6 +15,7 @@ import (
 	"github.com/opensvc/om3/v3/drivers/arrayfreenas"
 	_ "github.com/opensvc/om3/v3/drivers/pooldirectory"
 	_ "github.com/opensvc/om3/v3/drivers/poolloop"
+	_ "github.com/opensvc/om3/v3/drivers/poolrados"
 	_ "github.com/opensvc/om3/v3/drivers/poolshm"
 	"github.com/opensvc/om3/v3/testhelper"
 	"github.com/opensvc/om3/v3/util/key"
@@ -104,7 +105,71 @@ func TestThePoolObjectsArePools(t *testing.T) {
 	assert.Equal(t, "directory", pools["default"].Type(), "an object of the name of an implicit pool replaces it")
 	assert.Equal(t, "shm", pools["shm"].Type())
 
-	assert.Equal(t, "p1", pool.RefName("system/pool/p1"))
-	assert.Equal(t, "p1", pool.RefName("p1"))
-	assert.Equal(t, "ns1/pool/p1", pool.RefName("ns1/pool/p1"), "no pool of another namespace yet")
+	assert.Equal(t, "p1", pool.RefName("system/pool/p1", "ns1"))
+	assert.Equal(t, "p1", pool.RefName("p1", "ns1"))
+	assert.Equal(t, "ns1/pool/p1", pool.RefName("ns1/pool/p1", "ns2"), "a pool of a namespace is named by its path")
+	assert.Equal(t, "ns1/pool/p1", pool.RefName("./pool/p1", "ns1"))
+}
+
+// A pool object of a namespace is one of a namespaced driver, a rados pool on
+// a ceph array, named by its path. A volume of the namespace takes it first,
+// then a pool of the system namespace whose share admits the namespace, or a
+// pool of the cluster configuration. Its filesystems are mounted nosuid and
+// nodev, whatever the pool says.
+func TestTheNamespacePools(t *testing.T) {
+	env := testhelper.Setup(t)
+	clusterConf := "[cluster]\nname = c1\nsecret = 0123456789abcdef0123456789abcdef\n\n" +
+		"[pool#p0]\ntype = directory\npath = /srv/p0\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(clusterConf), 0o600))
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+	for s, conf := range map[string]string{
+		"system/pool/shared":  "[DEFAULT]\ntype = loop\npath = /srv/shared\nshare = ns1\n",
+		"system/pool/private": "[DEFAULT]\ntype = directory\npath = /srv/private\n",
+		"ns1/pool/fast":       "[DEFAULT]\ntype = rados\nrbd_pool = rbd\narray = ./array/ceph1\nmnt_opt = suid\n",
+		"ns1/pool/dir":        "[DEFAULT]\ntype = directory\npath = /srv/ns1\n",
+	} {
+		p, err := naming.ParsePath(s)
+		require.NoError(t, err)
+		o, err := object.NewPool(p, object.WithConfigData([]byte(conf)))
+		require.NoError(t, err)
+		require.NoError(t, o.Config().Commit())
+	}
+	n, err := object.NewNode(object.WithVolatile(true))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"p0", "private", "shared", "ns1/pool/dir", "ns1/pool/fast", "shm", "default"}, n.ListPools())
+	pools := make(map[string]pool.Pooler)
+	for _, p := range n.Pools() {
+		pools[p.Name()] = p
+	}
+	assert.NotContains(t, pools, "ns1/pool/dir", "a directory pool is the system namespace's alone")
+	require.Contains(t, pools, "ns1/pool/fast")
+	fast := pools["ns1/pool/fast"]
+
+	usable := func(namespace string) []string {
+		l := make([]string, 0)
+		for _, p := range n.Pools() {
+			if pool.Usable(p, namespace) {
+				l = append(l, p.Name())
+			}
+		}
+		return l
+	}
+	assert.Equal(t, []string{"p0", "shared", "ns1/pool/fast", "shm", "default"}, usable("ns1"))
+	assert.Equal(t, []string{"p0", "shm", "default"}, usable("ns2"))
+	assert.Equal(t, []string{"p0", "private", "shared", "shm", "default"}, usable("system"))
+
+	type fsPooler interface {
+		pool.Pooler
+		FSType() string
+		MntOptions() string
+		MkblkOptions() string
+		MkfsOptions() string
+	}
+	fs := pool.FS{Pool: fast.(fsPooler), Name: "v1", FsIndex: 1, OnDisk: "disk#0"}
+	assert.Contains(t, fs.Keywords(), "fs#1.mnt_opt=suid,nosuid,nodev", "the options of the pool, then the ones of a namespace")
+	fs = pool.FS{Pool: pools["shared"].(fsPooler), Name: "v1", FsIndex: 1, OnDisk: "disk#0"}
+	for _, s := range fs.Keywords() {
+		assert.NotContains(t, s, "nosuid", "a pool of the system namespace says its options")
+	}
 }

@@ -137,6 +137,7 @@ func TestGetUsesSaysThePoolObjectOfAVol(t *testing.T) {
 		"[DEFAULT]\nnodes = n1\npool = fast\n":             {"system/pool/fast"},
 		"[DEFAULT]\nnodes = n1\npool = system/pool/fast\n": {"system/pool/fast"},
 		"[DEFAULT]\nnodes = n1\npool = slow\n":             {},
+		"[DEFAULT]\nnodes = n1\npool = ./pool/fast\n":      {"repro/pool/fast"},
 	} {
 		oc, err := object.NewConfigurer(p, object.WithConfigData([]byte(conf)), object.WithVolatile(true))
 		require.NoError(t, err)

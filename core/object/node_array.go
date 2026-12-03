@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/opensvc/om3/v3/core/array"
+	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/xconfig"
 	"github.com/opensvc/om3/v3/util/key"
@@ -26,7 +27,8 @@ func init() {
 // arrayObjectConfig returns the array object ref names and its
 // configuration: a name alone is system/array/<name>, false when that object
 // does not exist, the array#<name> section of the cluster configuration
-// then naming the array.
+// then naming the array. An array object of another namespace is one of a
+// namespaced driver, or none.
 func arrayObjectConfig(ref string) (naming.Path, *xconfig.T, bool) {
 	ref = strings.TrimPrefix(ref, "array#")
 	p, err := naming.ParseRef(ref, naming.KindArray, naming.NsSys)
@@ -37,7 +39,12 @@ func arrayObjectConfig(ref string) (naming.Path, *xconfig.T, bool) {
 	if err != nil {
 		return p, nil, false
 	}
-	return p, o.Config(), true
+	cfg := o.Config()
+	if p.Namespace != naming.NsSys && !driver.IsNamespaced(driver.NewID(driver.GroupArray, cfg.GetString(key.New("DEFAULT", "type")))) {
+		// Root's alone, in the system namespace: see driver.Namespaced.
+		return p, nil, false
+	}
+	return p, cfg, true
 }
 
 // arrayObjectPaths returns the array objects of the system namespace

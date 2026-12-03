@@ -23,10 +23,11 @@ import (
 func (t *Manager) getUses(cf *xconfig.T) []string {
 	l := make([]string, 0)
 	if t.path.Kind == naming.KindVol {
-		// The pool object the vol takes its storage from, a pool of
-		// the cluster configuration being none.
+		// The pool object the vol takes its storage from, of the system
+		// namespace or of its own, a pool of the cluster configuration
+		// being none.
 		if s := cf.GetString(key.New("DEFAULT", "pool")); s != "" {
-			if p, err := naming.ParseRef(s, naming.KindPool, naming.NsSys); err == nil && p.Namespace == naming.NsSys && objectExists(p) {
+			if p, err := naming.ParseRef(s, naming.KindPool, t.path.Namespace); err == nil && objectExists(p) {
 				l = append(l, p.String())
 			}
 		}

@@ -185,7 +185,14 @@ A pool is a pool#<name> section of the cluster configuration, or a pool
 object of the system namespace, system/pool/<name>, its keywords in the
 DEFAULT section, which root alone writes. A pool object replaces a section
 of the same name, and a volume names it by its name or by its path. om
-cluster config migrate --pools makes pool objects of the sections.`,
+cluster config migrate --pools makes pool objects of the sections, with
+share = *.
+
+A rados pool resting on a ceph array may also be an object of another
+namespace, <namespace>/pool/<name>, which its administrator writes. A
+volume of a namespace takes a pool of its namespace first, then a pool
+of the system namespace whose share admits it, or a pool section. The
+filesystems of a pool of a namespace are mounted nosuid and nodev.`,
 	}
 }
 

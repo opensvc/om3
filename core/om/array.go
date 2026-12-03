@@ -26,7 +26,12 @@ array object of the system namespace, system/array/<name>, its keywords in
 the DEFAULT section, which root alone writes, and the keys its keywords name
 from . key <key> held in the object, encrypted as the ones of a sec. An array
 object replaces a section of the same name. om cluster config migrate
---arrays makes array objects of the sections.`,
+--arrays makes array objects of the sections.
+
+A ceph array may also be an object of another namespace, <namespace>/array/<name>,
+which its administrator writes: the nodes reach its monitors at the
+addresses the endpoint rules allow for ceph, with its keyring, for the
+rados pools of the namespace.`,
 		Example: `  om array freenas add disk --name d1 --size 1g
   om array freenas
   om array list`,

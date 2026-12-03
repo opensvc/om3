@@ -1,0 +1,8 @@
+The namespaces whose pools may rest on the array, or `*` for all of them.
+By default, an array serves the pools of its own namespace alone.
+
+A share gives the right to name the array in the `array` keyword of a pool of
+the namespace, `array = system/array/<name>`: the administrator of the
+array keeps its keys, which the nodes read to reach it. An array of a
+namespace other than system is one of a driver om holds to the endpoint
+rules, a ceph array alone for now.

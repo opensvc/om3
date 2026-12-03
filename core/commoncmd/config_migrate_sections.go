@@ -31,15 +31,15 @@ type sectionKind struct {
 	// compat is the level of the agent knowing the kind.
 	compat uint64
 
-	// share adds share = * to the objects: a network of the cluster
-	// configuration is every namespace's.
+	// share adds share = * to the objects: a network or a pool of the
+	// cluster configuration is every namespace's.
 	share bool
 }
 
 var (
 	networkSectionKind = sectionKind{kind: naming.KindNetwork, plural: "networks", flag: "--networks", compat: node.CompatNetworkKind, share: true}
 	arraySectionKind   = sectionKind{kind: naming.KindArray, plural: "arrays", flag: "--arrays", compat: node.CompatArrayKind}
-	poolSectionKind    = sectionKind{kind: naming.KindPool, plural: "pools", flag: "--pools", compat: node.CompatArrayKind}
+	poolSectionKind    = sectionKind{kind: naming.KindPool, plural: "pools", flag: "--pools", compat: node.CompatArrayKind, share: true}
 )
 
 // networkMigrationDoc says what the migration of the cluster configuration
@@ -62,7 +62,7 @@ const arrayMigrationDoc = "With --arrays, an array#<name> section of the cluster
 // poolMigrationDoc says what the migration of the cluster configuration
 // does of its pools, in the words of the help of the command.
 const poolMigrationDoc = "With --pools, a pool#<name> section of the cluster configuration becomes the pool object " +
-	"system/pool/<name>, its keywords in the DEFAULT section, and the section is deleted. " +
+	"system/pool/<name>, its keywords in the DEFAULT section and share = * added, and the section is deleted. " +
 	"The pool keyword of the volumes, naming a pool by its name, is kept. " +
 	"It waits for every node to run an agent knowing the pool kind: until then, the sections stay where every node reads them. " +
 	"Without --pools, the sections are kept and listed."

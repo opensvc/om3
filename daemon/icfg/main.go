@@ -431,7 +431,7 @@ func (t *Manager) configFileCheck() error {
 	cfg.Labels = cf.SectionMap("labels")
 	if t.path.Kind == naming.KindVol {
 		cfg.VolConfig = &instance.VolConfig{
-			Pool: pool.RefName(cf.GetString(keyPool)),
+			Pool: pool.RefName(cf.GetString(keyPool), t.path.Namespace),
 		}
 		if szPtr := cf.GetSize(keySize); szPtr != nil {
 			cfg.Size = *szPtr

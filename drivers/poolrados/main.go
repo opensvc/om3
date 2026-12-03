@@ -6,7 +6,9 @@ import (
 	"fmt"
 
 	"github.com/opensvc/om3/v3/core/driver"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/pool"
+	"github.com/opensvc/om3/v3/drivers/arrayceph"
 	"github.com/opensvc/om3/v3/drivers/resdiskrados"
 	"github.com/opensvc/om3/v3/util/command"
 )
@@ -23,6 +25,7 @@ var (
 
 func init() {
 	driver.Register(drvID, NewPooler)
+	driver.SetNamespaced(drvID)
 }
 
 func NewPooler() pool.Pooler {
@@ -54,6 +57,31 @@ func (t T) rbdPool() string {
 
 func (t T) rbdNamespace() string {
 	return t.GetString("rbd_namespace")
+}
+
+// arrayRef is the ceph array the pool rests on, "" for the cluster the ceph
+// configuration of the node says.
+func (t T) arrayRef() string {
+	return t.GetString("array")
+}
+
+// conn returns what reaches the cluster of the ceph array of the pool, as
+// the pool uses it, nil for a pool reaching the cluster the configuration
+// of the node says. A pool of a namespace other than system rests on an
+// array: the node reaches no cluster of its own for it.
+func (t T) conn() (*arrayceph.Conn, error) {
+	ref := t.arrayRef()
+	p := t.Path()
+	if ref == "" {
+		if !p.IsZero() && p.Namespace != naming.NsSys {
+			return nil, fmt.Errorf("%s: a rados pool of a namespace rests on a ceph array, as array = ./array/<name>", p)
+		}
+		return nil, nil
+	}
+	if p.IsZero() {
+		p = naming.Path{Namespace: naming.NsSys}
+	}
+	return arrayceph.Connect(ref, p)
 }
 
 func (t T) Capabilities() pool.Capabilities {
@@ -109,10 +137,17 @@ func (t T) Usage(ctx context.Context) (pool.Usage, error) {
 			Pools []dfPool
 		}
 	)
+	var args []string
+	if c, err := t.conn(); err != nil {
+		return pool.Usage{}, err
+	} else if c != nil {
+		args = c.Args()
+	}
+	args = append(args, "df", "--format", "json")
 	cmd := command.New(
 		command.WithContext(ctx),
 		command.WithName("ceph"),
-		command.WithVarArgs("df", "--format", "json"),
+		command.WithArgs(args),
 		command.WithBufferedStdout(),
 	)
 	b, err := cmd.Output()
@@ -166,6 +201,14 @@ func (t *T) BlkTranslate(name string, size int64, shared bool) ([]string, error)
 		"disk#0.type=rados",
 		"disk#0.name=" + rbd.ImageSpec(),
 		"disk#0.size={DEFAULT.size}",
+	}
+	c, err := t.conn()
+	if err != nil {
+		return nil, err
+	}
+	if c != nil {
+		// The array by its path, whatever namespace the volume is of.
+		data = append(data, "disk#0.array="+c.Path.String())
 	}
 	return data, nil
 }
