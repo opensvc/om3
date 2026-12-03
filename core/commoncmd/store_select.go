@@ -31,13 +31,34 @@ func StorePath(ref string) naming.Path {
 // store kind, each by StorePath of its reference: all of them with no
 // selector and no namespace.
 func SelectStores[T any](items []T, ref func(T) string, selector string) ([]T, error) {
-	expression := MergeSelector("", selector, naming.KindStore.String(), "")
+	return SelectOfKind(items, naming.KindStore, func(item T) naming.Path { return StorePath(ref(item)) }, selector)
+}
+
+// KindPath returns the path an item a listing of the kind names by ref is
+// selected by: the path of an object of the kind, as a pool of a namespace
+// is named, or system/<kind>/<name> for a bare name, the object of the
+// system namespace or the section of the cluster configuration migrating it
+// makes.
+func KindPath(kind naming.Kind, ref string) naming.Path {
+	if p, err := naming.ParsePath(ref); err == nil && p.Kind == kind && strings.Contains(ref, naming.Separator) {
+		return p
+	}
+	return naming.Path{Namespace: naming.NsSys, Kind: kind, Name: ref}
+}
+
+// SelectOfKind returns the items the selector of a command of the kind
+// selects, with the -n/--namespace of the command, as the objects of the
+// kind, each by the path path says: all of them with no selector and no
+// namespace. The path form, "om system/pool/default ls", is the selector
+// system/pool/default.
+func SelectOfKind[T any](items []T, kind naming.Kind, path func(T) naming.Path, selector string) ([]T, error) {
+	expression := MergeSelector("", selector, kind.String(), "")
 	if expression == "" {
 		return items, nil
 	}
 	paths := make(naming.Paths, 0, len(items))
 	for _, item := range items {
-		paths = append(paths, StorePath(ref(item)))
+		paths = append(paths, path(item))
 	}
 	selected, err := objectselector.New(expression, objectselector.WithPaths(paths), objectselector.WithConfigFilterDisabled()).Expand()
 	if err != nil {
@@ -45,7 +66,7 @@ func SelectStores[T any](items []T, ref func(T) string, selector string) ([]T, e
 	}
 	l := make([]T, 0, len(items))
 	for _, item := range items {
-		if slices.Contains(selected, StorePath(ref(item))) {
+		if slices.Contains(selected, path(item)) {
 			l = append(l, item)
 		}
 	}

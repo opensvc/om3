@@ -5,6 +5,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/opensvc/om3/v3/core/naming"
 )
 
 // The stores are selected as the objects of the store kind: a store of a
@@ -26,4 +28,31 @@ func TestSelectStores(t *testing.T) {
 	assert.Equal(t, []string{"system/store/tar1", "tar0"}, sel("", "system"))
 	assert.Equal(t, []string{"from test/sec/stores store#tar2", "system/store/tar1", "tar0"}, sel("tar*", ""))
 	assert.Equal(t, []string{"tbk/store/remote"}, sel("tbk/store/*", ""))
+}
+
+// The pools, networks and arrays a listing shows are selected as the objects
+// of their kind, as the path form "om system/pool/default ls" selects: a bare
+// name is the one of the system namespace, a pool of another namespace is
+// named by its path.
+func TestSelectOfKind(t *testing.T) {
+	defer func() { SelectorNamespace = "" }()
+	names := []string{"default", "shm", "fast", "test/pool/rados1"}
+	path := func(s string) naming.Path { return KindPath(naming.KindPool, s) }
+	sel := func(selector, ns string) []string {
+		t.Helper()
+		SelectorNamespace = ns
+		l, err := SelectOfKind(names, naming.KindPool, path, selector)
+		require.NoError(t, err)
+		return l
+	}
+	assert.Equal(t, names, sel("", ""), "all with no selector")
+	assert.Equal(t, []string{"default"}, sel("system/pool/default", ""), "the path form")
+	assert.Equal(t, []string{"default"}, sel("default", ""), "a bare name is of the system namespace")
+	assert.Equal(t, []string{"test/pool/rados1"}, sel("test/pool/rados1", ""))
+	assert.Equal(t, []string{"test/pool/rados1"}, sel("", "test"), "the namespace alone")
+	assert.Equal(t, []string{"default", "shm", "fast"}, sel("system/pool/*", ""))
+	_, err := SelectOfKind(names, naming.KindPool, path, "system/pool/missing")
+	assert.Error(t, err, "a pool the selector names and the node has not, as for a store")
+	assert.Equal(t, naming.Path{Namespace: naming.NsSys, Kind: naming.KindArray, Name: "freenas"}, KindPath(naming.KindArray, "freenas"))
+	assert.Equal(t, naming.Path{Namespace: "test", Kind: naming.KindPool, Name: "rados1"}, KindPath(naming.KindPool, "test/pool/rados1"))
 }

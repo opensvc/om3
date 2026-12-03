@@ -6,6 +6,7 @@ import (
 
 	"github.com/opensvc/om3/v3/core/client"
 	"github.com/opensvc/om3/v3/core/commoncmd"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/output"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/daemon/api"
@@ -46,6 +47,20 @@ func (t *CmdArrayList) Run() error {
 	default:
 		return fmt.Errorf("unexpected status code: %d", resp.StatusCode())
 	}
+
+	// The arrays the selector names, as the path form "ox
+	// system/array/freenas ls" does: an array object by its path, an
+	// array of the cluster configuration by the one migrating it makes.
+	items, err := commoncmd.SelectOfKind(arr.Items, naming.KindArray, func(item api.ArrayItem) naming.Path {
+		if item.Path != nil && *item.Path != "" {
+			return commoncmd.KindPath(naming.KindArray, *item.Path)
+		}
+		return commoncmd.KindPath(naming.KindArray, item.Name)
+	}, t.ObjectSelector)
+	if err != nil {
+		return err
+	}
+	arr.Items = items
 
 	render := func(items api.ArrayItems) error {
 		return output.Renderer{

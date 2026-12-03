@@ -4341,6 +4341,7 @@ With --node, each pool shows one line per node, and the sizes are that node's.`,
 	commoncmd.FlagOutput(flags, &options.Output)
 	commoncmd.FlagSort(flags, &options.Sort)
 	commoncmd.FlagPoolName(flags, &options.Name)
+	commoncmd.FlagObjectSelector(flags, &options.ObjectSelector)
 	commoncmd.FlagPoolPhysical(flags, &options.Physical)
 	commoncmd.FlagNodeSelector(flags, &options.NodeSelector)
 	return cmd
