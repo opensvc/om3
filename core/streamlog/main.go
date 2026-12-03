@@ -320,10 +320,16 @@ func (streamConfig StreamConfig) timeArgs() []string {
 }
 
 // validate refuses a config journalctl would not read as asked: an until
-// with follow, a since after the until.
+// with follow, a since in the future with follow, a since after the until.
+//
+// A follow since a time to come would read an empty window, then follow
+// from the end of the journal, sending the entries logged before that time.
 func (streamConfig StreamConfig) validate() error {
 	if streamConfig.Follow && !streamConfig.Until.IsZero() {
 		return ErrFollowUntil
+	}
+	if streamConfig.Follow && streamConfig.Since.After(time.Now()) {
+		return fmt.Errorf("%w: since is in the future, which follow can not wait for", ErrTimeSpec)
 	}
 	if !streamConfig.Since.IsZero() && !streamConfig.Until.IsZero() && streamConfig.Since.After(streamConfig.Until) {
 		return fmt.Errorf("%w: since is after until", ErrTimeSpec)

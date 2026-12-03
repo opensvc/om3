@@ -80,11 +80,15 @@ func TestReadOptions(t *testing.T) {
 }
 
 // Until is refused with follow, which journalctl ignores: it would follow
-// past it. A since after the until is refused. A follow since a time is not.
+// past it. A since after the until is refused, and a follow since a time to
+// come, which would send what is logged before it. A follow since a past
+// time is not.
 func TestValidate(t *testing.T) {
 	require.ErrorIs(t, StreamConfig{Follow: true, Until: testNow}.validate(), ErrFollowUntil)
 	require.ErrorIs(t, StreamConfig{Since: testNow, Until: testNow.Add(-time.Hour)}.validate(), ErrTimeSpec)
-	require.NoError(t, StreamConfig{Follow: true, Since: testNow.Add(-time.Hour)}.validate())
+	require.NoError(t, StreamConfig{Follow: true, Since: time.Now().Add(-time.Hour)}.validate())
+	require.ErrorIs(t, StreamConfig{Follow: true, Since: time.Now().Add(time.Hour)}.validate(), ErrTimeSpec, "a follow since a time to come")
+	require.NoError(t, StreamConfig{Since: time.Now().Add(time.Hour)}.validate(), "a read since a time to come is empty, not refused")
 	require.NoError(t, StreamConfig{Lines: 50}.validate())
 }
 

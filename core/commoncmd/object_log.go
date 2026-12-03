@@ -88,12 +88,13 @@ func (t *CmdObjectLogs) Remote(selStr string) error {
 	}
 
 	// Use the logreader utility to collect, sort, and display logs
-	logreader.CollectAndSortWithFormat(
+	dropped := logreader.CollectAndSortWithFormat(
 		streams,
 		os.Stdout, // output writer
 		t.Output,  // format (e.g., "", "json")
 		t.Follow,  // follow mode
 	)
+	warnDroppedLogs(dropped)
 
 	if unread > 0 {
 		return fmt.Errorf("the logs of %d node(s) could not be read", unread)

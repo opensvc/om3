@@ -73,15 +73,26 @@ func (t *CmdNodeLogs) Remote() error {
 
 	// Use the logreader utility to collect, sort, and display logs
 	// Pass os.Stdout as the writer (the actual output destination)
-	logreader.CollectAndSortWithFormat(
+	dropped := logreader.CollectAndSortWithFormat(
 		streams,
 		os.Stdout, // output writer
 		t.Output,  // format (e.g., "", "json")
 		t.Follow,  // follow mode
 	)
+	warnDroppedLogs(dropped)
 
 	if unread > 0 {
 		return fmt.Errorf("the logs of %d node(s) could not be read", unread)
 	}
 	return nil
+}
+
+// warnDroppedLogs says on stderr the output misses the oldest entries of the
+// window read, past the most the command keeps to sort them, rather than
+// letting it look complete.
+func warnDroppedLogs(dropped int) {
+	if dropped == 0 {
+		return
+	}
+	fmt.Fprintf(os.Stderr, "warning: the %d oldest log entries are not shown, past the last %d the command sorts: narrow --since or --until, or set --lines\n", dropped, logreader.DefaultMaxEntries)
 }

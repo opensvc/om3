@@ -14764,7 +14764,7 @@ components:
       description: |
         Report this number of past last log entries, 50 by default. With
         since or until, the last entries of their window, every entry of it
-        by default.
+        by default or when 0 or less.
       schema:
         type: integer
 
@@ -14776,8 +14776,10 @@ components:
         before now, as -1h or -90m, judged on the clock of the node, or a
         RFC3339 time, as 2026-12-02T10:00:00Z or 2026-12-02T10:00:00+01:00.
         Another value, a positive duration included, is answered 400, as a
-        since after the until. A daemon of a version not knowing it ignores
-        it, and answers its last entries.
+        since after the until. The window is read in whole seconds, since
+        rounded down and until up: it may hold up to a second more at each
+        end. A daemon of a version not knowing it ignores it, and answers
+        its last entries.
       schema:
         type: string
       example: -1h

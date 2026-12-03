@@ -19,8 +19,9 @@ func parseLogsFlags(t *testing.T, args ...string) OptsLogs {
 }
 
 // --since and --until take a negative duration, one starting with "-"
-// taken as a value, or a RFC3339 time. --lines is 50 by default, and the request carries no lines with a
-// bound and no --lines, for the whole window to be read.
+// taken as a value, or a RFC3339 time. --lines is 50 by default, and the
+// request carries no lines with a bound and no --lines, for the whole window
+// to be read.
 func TestLogsFlags(t *testing.T) {
 	o := parseLogsFlags(t)
 	assert.Equal(t, 50, o.Lines)
@@ -29,9 +30,12 @@ func TestLogsFlags(t *testing.T) {
 	assert.Nil(t, o.SinceParam())
 	assert.Nil(t, o.UntilParam())
 
+	// Validate reads the durations on the clock of the test: relative
+	// values only, a fixed time being before or after them by the day.
+	require.NoError(t, parseLogsFlags(t, "--since", "-10m", "--until", "-1m").Validate())
+
 	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	o = parseLogsFlags(t, "--since", "-10m", "--until", "2026-12-03T09:55:00Z")
-	require.NoError(t, o.Validate())
 	assert.Equal(t, "-10m", *o.SinceParam(), "sent as typed, each node judging a duration on its clock")
 	assert.Equal(t, "2026-12-03T09:55:00Z", *o.UntilParam())
 	assert.Nil(t, o.LinesParam(), "the whole window")
@@ -76,6 +80,9 @@ func TestLogsFollowUntilIsRefused(t *testing.T) {
 	assert.Error(t, parseLogsFlags(t, "--follow", "--until", "-1m").Validate())
 	assert.NoError(t, parseLogsFlags(t, "--follow", "--since", "-1h").Validate())
 	assert.NoError(t, parseLogsFlags(t, "--until", "-1m").Validate())
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	assert.Error(t, parseLogsFlags(t, "--follow", "--since", future).Validate(), "a follow since a time to come")
+	assert.NoError(t, parseLogsFlags(t, "--since", future).Validate())
 }
 
 // The cluster logs command passes its log options whole: one copied field by

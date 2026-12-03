@@ -82,8 +82,12 @@ type LogReader struct {
 	entries []logEntry
 	mu      sync.Mutex
 	index   int
-	stop    chan struct{}
-	wg      sync.WaitGroup
+
+	// dropped counts the entries dropped at capacity, the oldest ones.
+	dropped int
+
+	stop chan struct{}
+	wg   sync.WaitGroup
 }
 
 // New creates a new LogReader with the given options
@@ -230,6 +234,7 @@ func (lr *LogReader) addEntry(entry logEntry) {
 	// If at capacity, remove oldest entry (first in sorted slice)
 	if len(lr.entries) >= lr.config.MaxEntries {
 		lr.entries = lr.entries[1:]
+		lr.dropped++
 	}
 
 	// Insert in sorted position (oldest first) using binary search
@@ -273,6 +278,15 @@ func (lr *LogReader) drain(out chan logEntry, minAge time.Duration) {
 	for _, entry := range toSend {
 		out <- entry
 	}
+}
+
+// Dropped returns the number of the entries dropped at capacity, the oldest
+// ones: a read that ends shows the last MaxEntries entries of its window
+// only.
+func (lr *LogReader) Dropped() int {
+	lr.mu.Lock()
+	defer lr.mu.Unlock()
+	return lr.dropped
 }
 
 // nextIndex returns the next index for sort stability
@@ -411,9 +425,12 @@ func DefaultRenderFunc(format string, numStreams int) RenderFunc {
 // - opts: optional configuration options (max entries, drain interval)
 //
 // Entries are automatically dropped when MaxEntries is reached.
-func CollectAndSort(streams []NodeStream, output io.Writer, renderer RenderFunc, follow bool, opts ...Option) {
+//
+// It returns the number of the entries dropped at capacity, the oldest ones,
+// for the caller to say the output misses them.
+func CollectAndSort(streams []NodeStream, output io.Writer, renderer RenderFunc, follow bool, opts ...Option) int {
 	if len(streams) == 0 {
-		return
+		return 0
 	}
 
 	// Create log reader with options
@@ -421,6 +438,7 @@ func CollectAndSort(streams []NodeStream, output io.Writer, renderer RenderFunc,
 
 	// Start reading and processing
 	lr.Start(streams, output, renderer, follow)
+	return lr.Dropped()
 }
 
 // CollectAndSortWithFormat is a convenience function that uses the default renderer
@@ -432,6 +450,8 @@ func CollectAndSort(streams []NodeStream, output io.Writer, renderer RenderFunc,
 // - format: the output format (e.g., "", "json")
 // - follow: whether to continue reading new logs after initial backlog
 // - opts: optional configuration options (max entries, drain interval)
-func CollectAndSortWithFormat(streams []NodeStream, output io.Writer, format string, follow bool, opts ...Option) {
-	CollectAndSort(streams, output, DefaultRenderFunc(format, len(streams)), follow, opts...)
+//
+// It returns the number of the entries dropped, as CollectAndSort does.
+func CollectAndSortWithFormat(streams []NodeStream, output io.Writer, format string, follow bool, opts ...Option) int {
+	return CollectAndSort(streams, output, DefaultRenderFunc(format, len(streams)), follow, opts...)
 }

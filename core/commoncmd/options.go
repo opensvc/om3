@@ -112,15 +112,23 @@ func (t OptsLogs) bounded() bool {
 	return t.Since != "" || t.Until != ""
 }
 
-// Validate refuses --until with --follow, journalctl -f ignoring it, and a
-// --since or an --until that is not a negative duration or a RFC3339 time,
-// or a --since after the --until, before any request.
+// Validate refuses --until with --follow, journalctl -f ignoring it, a
+// --since in the future with --follow, and a --since or an --until that is
+// not a negative duration or a RFC3339 time, or a --since after the
+// --until, before any request.
 func (t OptsLogs) Validate() error {
 	if t.Follow && t.Until != "" {
 		return fmt.Errorf("--until can not be used with --follow")
 	}
-	_, _, err := t.window(time.Now())
-	return err
+	now := time.Now()
+	since, _, err := t.window(now)
+	if err != nil {
+		return err
+	}
+	if t.Follow && since.After(now) {
+		return fmt.Errorf("--since in the future can not be used with --follow")
+	}
+	return nil
 }
 
 // window returns the times of --since and --until read at now, refusing a

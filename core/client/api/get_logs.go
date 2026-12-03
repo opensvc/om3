@@ -22,8 +22,9 @@ type GetLogs struct {
 	Lines    *int
 	Follow   *bool
 
-	// Since and Until bound the entries read to a window: systemd
-	// timestamps, as the journalctl of the node takes them.
+	// Since and Until bound the entries read to a window: a negative
+	// duration before now, as "-1h", or a RFC3339 time, sent as typed,
+	// the node parsing them as streamlog.ParseTime does.
 	Since *string
 	Until *string
 }
