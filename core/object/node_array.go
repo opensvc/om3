@@ -47,6 +47,28 @@ func arrayObjectConfig(ref string) (naming.Path, *xconfig.T, bool) {
 	return p, cfg, true
 }
 
+// ArrayObjectsNamed returns the array objects of the system namespace whose
+// name keyword is name: the name the array answers to on its api, or the
+// serial number of a symmetrix, which the collector names an array with, the
+// v2 sections having been named otherwise. Such sections migrated to objects
+// keep their name keyword.
+func ArrayObjectsNamed(name string) naming.Paths {
+	l := make(naming.Paths, 0)
+	if name == "" {
+		return l
+	}
+	for _, p := range arrayObjectPaths() {
+		_, cfg, ok := arrayObjectConfig(p.String())
+		if !ok {
+			continue
+		}
+		if cfg.GetString(key.New("DEFAULT", "name")) == name {
+			l = append(l, p)
+		}
+	}
+	return l
+}
+
 // arrayObjectPaths returns the array objects of the system namespace
 // installed on the node. It is replaced by the tests.
 var arrayObjectPaths = func() naming.Paths {

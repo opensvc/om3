@@ -10,6 +10,7 @@ import (
 
 	"github.com/opensvc/om3/v3/core/array"
 	"github.com/opensvc/om3/v3/core/commoncmd"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/util/key"
 )
@@ -134,9 +135,17 @@ func runArray(cmd *cobra.Command, args []string) error {
 	}
 	arrayName, err = arraySection(o.MergedConfig().SectionStrings(), arrayName, func(section string) string {
 		return o.MergedConfig().GetString(key.T{Section: section, Option: "name"})
-	})
+	}, object.ArrayObjectsNamed(arrayName).StrSlice())
 	if err != nil {
 		return err
+	}
+	if !strings.HasPrefix(arrayName, "array#") {
+		// The array object whose name keyword the name is.
+		drv := o.Array(arrayName)
+		if drv == nil {
+			return fmt.Errorf("array %s: the array object %s can not be read", typedName, arrayName)
+		}
+		return runArrayDriver(cmd, drv, typedName, args)
 	}
 	arrayType, err := o.MergedConfig().GetStringStrict(key.T{Section: arrayName, Option: "type"})
 	if err != nil {
@@ -165,15 +174,20 @@ func runArrayDriver(cmd *cobra.Command, drv array.Driver, typedName string, args
 	return drv.Run(args)
 }
 
-// arraySection returns the array section name designates: the section
-// array#<name>, or else the array section whose name keyword is name, as v2
-// resolved it. A symmetrix array is named after its serial number this way,
-// the serial the remote half of an SRDF pair is reported with, and the
-// collector names the array to act on the remote half with.
+// arraySection returns the array name designates, no array object having
+// that name: the section array#<name>, or else the array section or the
+// array object of the system namespace whose name keyword is name, as v2
+// resolved it for the sections, objectsNamed being the paths of those
+// objects. A symmetrix array is named after its serial number this way, the
+// serial the remote half of an SRDF pair is reported with, and the collector
+// names the array to act on with, as it names a pure or an xtremio array
+// after the name it answers to on its api. A section migrated to an object
+// keeps its name keyword, and the collector the name.
 //
-// Two sections having that name is an error rather than a pick of the first,
-// which would act on an array the operator did not mean.
-func arraySection(sections []string, name string, nameOf func(section string) string) (string, error) {
+// It returns the section, or the path of the object. Two arrays having that
+// name is an error rather than a pick of the first, which would act on an
+// array the operator did not mean.
+func arraySection(sections []string, name string, nameOf func(section string) string, objectsNamed []string) (string, error) {
 	ref := name
 	if !strings.HasPrefix(ref, "array#") {
 		ref = "array#" + ref
@@ -190,13 +204,14 @@ func arraySection(sections []string, name string, nameOf func(section string) st
 			matches = append(matches, section)
 		}
 	}
+	matches = append(matches, objectsNamed...)
 	switch len(matches) {
 	case 0:
-		return "", fmt.Errorf("no section found matching %s, nor array section with name=%s, in the node or cluster config", ref, name)
+		return "", fmt.Errorf("no array object %s, no section %s, nor array section or array object with name=%s", naming.Path{Namespace: naming.NsSys, Kind: naming.KindArray, Name: strings.TrimPrefix(name, "array#")}, ref, name)
 	case 1:
 		return matches[0], nil
 	default:
-		return "", fmt.Errorf("array %s is ambiguous: the sections %s all have name=%s", name, strings.Join(matches, ", "), name)
+		return "", fmt.Errorf("array %s is ambiguous: %s all have name=%s", name, strings.Join(matches, ", "), name)
 	}
 }
 

@@ -173,3 +173,28 @@ func TestTheNamespacePools(t *testing.T) {
 		assert.NotContains(t, s, "nosuid", "a pool of the system namespace says its options")
 	}
 }
+
+// The array objects of the system namespace a name keyword names, as the
+// sections migrated to objects keep it: the collector names an array with the
+// name it answers to on its api, or the serial of a symmetrix.
+func TestArrayObjectsNamed(t *testing.T) {
+	env := testhelper.Setup(t)
+	clusterConf := "[cluster]\nname = c1\nsecret = 0123456789abcdef0123456789abcdef\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(clusterConf), 0o600))
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+	for name, conf := range map[string]string{
+		"x1":   "[DEFAULT]\ntype = xtremio\nname = xio-prod\napi = https://x1.example/api/json/v3\nusername = om\n",
+		"x2":   "[DEFAULT]\ntype = xtremio\napi = https://x2.example/api/json/v3\nusername = om\n",
+		"vmax": "[DEFAULT]\ntype = symmetrix\nname = 000297600001\n",
+	} {
+		p := naming.Path{Namespace: naming.NsSys, Kind: naming.KindArray, Name: name}
+		o, err := object.NewArray(p, object.WithConfigData([]byte(conf)))
+		require.NoError(t, err)
+		require.NoError(t, o.Config().Commit())
+	}
+	assert.Equal(t, []string{"system/array/x1"}, object.ArrayObjectsNamed("xio-prod").StrSlice())
+	assert.Equal(t, []string{"system/array/vmax"}, object.ArrayObjectsNamed("000297600001").StrSlice())
+	assert.Empty(t, object.ArrayObjectsNamed("x2"), "the object name is not its name keyword")
+	assert.Empty(t, object.ArrayObjectsNamed(""))
+}
