@@ -42,7 +42,7 @@ func (t *Manager) stopOnPurpose() {
 		// avoid multiple concurrent stop execs
 	case instance.MonitorStateStopFailure:
 		t.done()
-	case instance.MonitorStateStartFailure:
+	case instance.MonitorStateStartFailure, instance.MonitorStateEvicted:
 		t.stoppedFromFailed()
 	case instance.MonitorStateWaitChildren:
 		t.setWaitChildren()
@@ -74,7 +74,7 @@ func (t *Manager) stop() {
 		// avoid multiple concurrent stop execs
 	case instance.MonitorStateStopFailure:
 		// avoid a retry-loop
-	case instance.MonitorStateStartFailure:
+	case instance.MonitorStateStartFailure, instance.MonitorStateEvicted:
 		t.stoppedFromFailed()
 	case instance.MonitorStateWaitSyncs:
 		if !t.setWaitSyncs() {

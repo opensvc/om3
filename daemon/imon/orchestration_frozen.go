@@ -6,6 +6,7 @@ func (t *Manager) orchestrateFrozen() {
 	switch t.state.State {
 	case instance.MonitorStateIdle,
 		instance.MonitorStateStartFailure,
+		instance.MonitorStateEvicted,
 		instance.MonitorStateStopFailure,
 		instance.MonitorStatePurgeFailed,
 		instance.MonitorStateProvisionFailure,

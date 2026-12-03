@@ -1594,6 +1594,10 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
 ### Core
 
+* **An instance the monitor action switch stopped is `evicted`**: v2 and v3 left it `start failed`, though no start failed. The stop of `monitor_action = switch`, for a monitored resource found down, now ends on the new instance monitor state `evicted`, whose `state_reason` says the resource and its status, as `stopped by the monitor action switch: fs#1 down`. The orchestrations, the placement and the sessions treat it as `start failed`: the node is no candidate to start or lead the object until the instance is cleared, or set idle once the object is up on another node, and `om <path> print status` shows it as an error. A tool matching `start failed` to find an eviction matches `evicted` now.
+
+    During a rolling upgrade, an agent before this one decodes `evicted` as `unknown`, and keeps the evicted node among its candidates: if it ranks that node first, it does not start the object, and the failover waits until it is upgraded or the instance cleared. No node starts the object twice: the evicting node runs this version, and leaves itself out.
+
 * **A start with scsireserv finding no device to reserve fails**: v3 started the resource unprotected, the reservation of an empty list of devices succeeding, as on a node whose lvm 2.03 hints never listed the volume group of a `disk.vg`. The start of a resource with `scsireserv = true`, its provision as leader and `om <path> instance prstart` now fail with `scsireserv: no device to reserve found on this node`. Before the listing, a `disk.vg` with `scsireserv` rescans the physical volumes, `pvscan --cache`, as v2 did, and a `disk.zpool` neither imported nor with its devices cached lists them from `zpool import`, the scan of the importable pools, refusing two importable pools of its name.
 
 * **Object Names policy change:**

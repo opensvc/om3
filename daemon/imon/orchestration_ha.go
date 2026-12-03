@@ -326,8 +326,11 @@ func stoppedFlagLoweredBy(state instance.MonitorState, local instance.Status, is
 	}
 }
 
+// clearStartFailed sets idle an instance not started, its start failed or
+// evicted by the monitor action switch, once the object is up, on another
+// node then: the node is a candidate again.
 func (t *Manager) clearStartFailed() {
-	if t.state.State != instance.MonitorStateStartFailure {
+	if !t.state.State.IsOneOf(instance.MonitorStatesNotStarted...) {
 		return
 	}
 	if t.objStatus.Avail != status.Up {

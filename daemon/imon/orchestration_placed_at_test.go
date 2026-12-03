@@ -117,7 +117,7 @@ func newWaitFilesTestManager(t *testing.T) (*Manager, string, *[]instance.Monito
 		"container#1": {Status: status.Down},
 	}}
 	queued := make([]instance.MonitorState, 0)
-	testQueueAction = func(newState instance.MonitorState) {
+	testQueueAction = func(newState, _, _ instance.MonitorState) {
 		queued = append(queued, newState)
 	}
 	t.Cleanup(func() { testQueueAction = nil })

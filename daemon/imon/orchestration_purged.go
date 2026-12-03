@@ -21,6 +21,7 @@ func (t *Manager) orchestratePurged() {
 		instance.MonitorStateFreezeFailure,
 		instance.MonitorStateProvisionFailure,
 		instance.MonitorStateStartFailure,
+		instance.MonitorStateEvicted,
 		instance.MonitorStateUnfreezeFailure:
 		// A failure the purge has nothing to keep of, as the delete:
 		// a start failed, a standby restart of a booting node among

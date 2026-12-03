@@ -11,7 +11,8 @@ func (t *Manager) orchestrateUnprovisioned() {
 	switch t.state.State {
 	case instance.MonitorStateIdle,
 		instance.MonitorStateProvisionFailure,
-		instance.MonitorStateStartFailure:
+		instance.MonitorStateStartFailure,
+		instance.MonitorStateEvicted:
 		t.UnprovisionedFromIdle()
 	case instance.MonitorStateWaitNonLeader:
 		t.UnprovisionedFromWaitNonLeader()

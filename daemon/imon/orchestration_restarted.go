@@ -76,6 +76,7 @@ func (t *Manager) orchestrateRestarted() {
 	case instance.MonitorStateStopFailure:
 	case instance.MonitorStateStartProgress:
 	case instance.MonitorStateStartFailure:
+	case instance.MonitorStateEvicted:
 	default:
 		t.log.Errorf("don't know how to restart from %s", t.state.State)
 	}
@@ -184,7 +185,7 @@ func (t *Manager) orchestrateRestartedOnRestarted() {
 		switch instanceMonitor.State {
 		case instance.MonitorStateRestarted:
 			continue
-		case instance.MonitorStateStartFailure:
+		case instance.MonitorStateStartFailure, instance.MonitorStateEvicted:
 			continue
 		case instance.MonitorStateStopFailure:
 			continue

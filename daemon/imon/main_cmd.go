@@ -1144,17 +1144,28 @@ func (t *Manager) needOrchestrate(c cmdOrchestrate) {
 		return
 	default:
 	}
-	if t.state.State == c.state {
-		t.change = true
-		t.state.State = c.newState
-		t.updateIfChange()
-	}
+	t.endAction(c)
 	select {
 	case <-t.ctx.Done():
 		return
 	default:
 	}
 	t.orchestrate()
+}
+
+// endAction sets the state an action ended on, when the instance is still in
+// the state of the action: an instance evicted by the monitor action switch
+// takes the reason of its eviction.
+func (t *Manager) endAction(c cmdOrchestrate) {
+	if t.state.State != c.state {
+		return
+	}
+	t.change = true
+	t.state.State = c.newState
+	if c.newState == instance.MonitorStateEvicted {
+		t.state.StateReason = t.evictReason
+	}
+	t.updateIfChange()
 }
 
 func (t *Manager) sortCandidates(candidates []string) []string {
@@ -1326,17 +1337,15 @@ func (t *Manager) IsInstanceStatusNotApplicable(node string) (bool, bool) {
 	}
 }
 
-func (t *Manager) IsInstanceStartFailed(node string) (bool, bool) {
+// IsInstanceNotStarted says the instance of node did not start there, its
+// start failed or the monitor action switch evicted it, which leaves the node
+// out of the placement, and whether its monitor is known.
+func (t *Manager) IsInstanceNotStarted(node string) (bool, bool) {
 	instMon, ok := t.GetInstanceMonitor(node)
 	if !ok {
 		return false, false
 	}
-	switch instMon.State {
-	case instance.MonitorStateStartFailure:
-		return true, true
-	default:
-		return false, true
-	}
+	return instMon.State.IsOneOf(instance.MonitorStatesNotStarted...), true
 }
 
 func (t *Manager) IsNodeMonitorStatusRankable(node string) (bool, bool) {
@@ -1483,7 +1492,7 @@ func (t *Manager) startCandidatesWith(isDaemonDecision, hardAffinity bool) []str
 		if instStatus, ok := t.instStatus[node]; !ok || instStatus.Provisioned.IsOneOf(provisioned.Mixed, provisioned.False) {
 			continue
 		}
-		if failed, ok := t.IsInstanceStartFailed(node); !ok || failed {
+		if notStarted, ok := t.IsInstanceNotStarted(node); !ok || notStarted {
 			continue
 		}
 		if v, ok := t.IsNodeMonitorStatusRankable(node); !ok || !v {
@@ -1505,7 +1514,7 @@ func (t *Manager) leaderCandidates() []string {
 		if v, ok := t.IsInstanceStatusNotApplicable(node); !ok || v {
 			continue
 		}
-		if failed, ok := t.IsInstanceStartFailed(node); !ok || failed {
+		if notStarted, ok := t.IsInstanceNotStarted(node); !ok || notStarted {
 			continue
 		}
 		candidates = append(candidates, node)
@@ -1578,7 +1587,7 @@ func (t *Manager) queueLastAction(action func() error, newState, successState, e
 
 func (t *Manager) queueAction(action func() error, newState, successState, errorState instance.MonitorState) {
 	if testQueueAction != nil {
-		testQueueAction(newState)
+		testQueueAction(newState, successState, errorState)
 		return
 	}
 	_ = runner.Run(t.instConfig.Priority, t.runnerLabel(newState.String()), func() error {

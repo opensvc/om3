@@ -22,6 +22,7 @@ import (
 var provisionedFailureStates = []instance.MonitorState{
 	instance.MonitorStateProvisionFailure,
 	instance.MonitorStateStartFailure,
+	instance.MonitorStateEvicted,
 	instance.MonitorStateWaitAffinityFailure,
 }
 
@@ -41,7 +42,7 @@ func (t *Manager) orchestrateProvisioned() {
 		t.provisionedFromWaitLeader()
 	case instance.MonitorStateProvisionFailure:
 		t.provisionedFromProvisionFailed()
-	case instance.MonitorStateStartFailure:
+	case instance.MonitorStateStartFailure, instance.MonitorStateEvicted:
 		t.provisionedFromProvisionFailed()
 	case instance.MonitorStateWaitParents:
 		t.provisionedFromWaitParents()
