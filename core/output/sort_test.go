@@ -183,6 +183,19 @@ func TestSortDataStillOrdersOnAFieldNoColumnShows(t *testing.T) {
 	assert.Equal(t, []string{"b", "a"}, names(items))
 }
 
+// A column shown in a format, as a size, orders on its field: the bytes, not
+// the text the table shows.
+func TestSortDataOrdersOnAColumnShownInAFormat(t *testing.T) {
+	columns := tabColumns("tab=NAME:name,SIZE:rank|size,OBJECT:name|ref")
+	assert.Equal(t, "rank", columns["SIZE"])
+	assert.Equal(t, "name", columns["OBJECT"])
+	items := []sortItem{{Name: "a", Rank: 2048}, {Name: "b", Rank: 606}, {Name: "c", Rank: 1048576}}
+	require.NoError(t, sortData(items, "size", columns))
+	assert.Equal(t, []string{"b", "a", "c"}, names(items))
+	require.NoError(t, sortDataByColumns(items, "tab=SIZE:rank|size,NAME:name"))
+	assert.Equal(t, []string{"b", "a", "c"}, names(items))
+}
+
 // The error says what the names could have been.
 func TestSortDataNamesTheColumnsItRejects(t *testing.T) {
 	columns := tabColumns("tab=NAME:name,RANK:rank")
