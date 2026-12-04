@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 
+	collset "github.com/golang-collections/collections/set"
+
 	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/resource"
@@ -40,7 +42,10 @@ func (t holdSource) RID() string { return t.section }
 // The configurer evaluates from the configuration alone, as one made with
 // WithStaticReferences: a value referencing what another resource exposes is
 // not held by this resource, but by the one it comes from. A disabled
-// resource holds nothing, never being started.
+// resource holds nothing, never being started, nor does a noaction one,
+// never started nor stopped by the object, as a noaction ip naming an
+// address the node or another object configures. Enabling the resource or
+// removing its noaction tag is a write adding its holds, judged then.
 func Holds(p naming.Path, oc Configurer, nodes []string) []resource.ObjectHold {
 	cfg := oc.Config()
 	type holdKey struct {
@@ -59,6 +64,9 @@ func Holds(p naming.Path, oc Configurer, nodes []string) []resource.ObjectHold {
 				if disabled, ok := b.(bool); ok && disabled {
 					continue
 				}
+			}
+			if isNoAction(cfg, section, node) {
+				continue
 			}
 			shared := false
 			if b, err := cfg.EvalAs(key.New(section, "shared"), node); err == nil {
@@ -105,6 +113,17 @@ func Holds(p naming.Path, oc Configurer, nodes []string) []resource.ObjectHold {
 		return strings.Compare(a.Value, b.Value)
 	})
 	return l
+}
+
+// isNoAction says the resource of the section is tagged noaction on the
+// node, as the resource reads its tags: the object never acts on it.
+func isNoAction(cfg *xconfig.T, section, node string) bool {
+	v, err := cfg.EvalAs(key.New(section, "tags"), node)
+	if err != nil {
+		return false
+	}
+	tags, ok := v.(*collset.Set)
+	return ok && tags.Has("noaction")
 }
 
 // sectionHolder returns the driver of the resource section, allocated and

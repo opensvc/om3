@@ -1,6 +1,8 @@
 package daemonapi
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -9,8 +11,10 @@ import (
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/resource"
 	"github.com/opensvc/om3/v3/daemon/api"
+	"github.com/opensvc/om3/v3/testhelper"
 
 	_ "github.com/opensvc/om3/v3/drivers/resfshost"
+	_ "github.com/opensvc/om3/v3/drivers/resiphost"
 	_ "github.com/opensvc/om3/v3/drivers/resvol"
 )
 
@@ -97,4 +101,37 @@ func TestHoldConflictsAreAlertsOfADryRun(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok, "a write stops")
 	assert.ErrorIs(t, check.refusal.err, ErrHoldConflict)
+}
+
+// A noaction ip holds nothing, so an object naming the address another
+// holds is written, as the node address a noaction ip publishes for an app.
+// Removing its noaction tag later adds the hold, which is judged then: by
+// the tags of the resource, a scope of them, or the ones of DEFAULT.
+func TestNoActionHoldsAndItsRemoval(t *testing.T) {
+	testhelper.Setup(t)
+	web, _ := naming.ParsePath("ns1/svc/web")
+	app, _ := naming.ParsePath("ns1/svc/app")
+	stubPublishedHolds(t, publishedHold{Path: web, ObjectHold: resource.ObjectHold{
+		RID:   "ip#1",
+		Hold:  resource.Hold{Class: "ip address", Value: "10.0.0.5"},
+		Nodes: []string{"n1"},
+	}})
+	noaction := []byte("[DEFAULT]\nnodes = n1\n[ip#1]\ntype = host\nname = 10.0.0.5\ndev = eth0\ntags = noaction\nstandby = true\n")
+	require.NoError(t, refuseHoldConflicts(nil, app, noaction, []string{"n1"}, false), "a create naming the address noaction")
+
+	require.NoError(t, os.MkdirAll(filepath.Dir(app.ConfigFile()), 0o755))
+	require.NoError(t, os.WriteFile(app.ConfigFile(), noaction, 0o600))
+	for name, body := range map[string]string{
+		"the tag removed":          "[DEFAULT]\nnodes = n1\n[ip#1]\ntype = host\nname = 10.0.0.5\ndev = eth0\nstandby = true\n",
+		"the tag replaced":         "[DEFAULT]\nnodes = n1\n[ip#1]\ntype = host\nname = 10.0.0.5\ndev = eth0\ntags = foo\nstandby = true\n",
+		"the tag scoped to a peer": "[DEFAULT]\nnodes = n1\n[ip#1]\ntype = host\nname = 10.0.0.5\ndev = eth0\ntags@n2 = noaction\nstandby = true\n",
+	} {
+		err := refuseHoldConflicts(nil, app, []byte(body), []string{"n1"}, false)
+		assert.ErrorIs(t, err, ErrHoldConflict, name)
+	}
+	assert.NoError(t, refuseHoldConflicts(nil, app, []byte("[DEFAULT]\nnodes = n1\n[ip#1]\ntype = host\nname = 10.0.0.5\ndev = eth0\ntags = noaction\nstandby = false\n"), []string{"n1"}, false), "an unrelated change")
+
+	require.NoError(t, os.WriteFile(app.ConfigFile(), []byte("[DEFAULT]\nnodes = n1\ntags = noaction\n[ip#1]\ntype = host\nname = 10.0.0.5\ndev = eth0\n"), 0o600))
+	err := refuseHoldConflicts(nil, app, []byte("[DEFAULT]\nnodes = n1\n[ip#1]\ntype = host\nname = 10.0.0.5\ndev = eth0\n"), []string{"n1"}, false)
+	assert.ErrorIs(t, err, ErrHoldConflict, "the tag of DEFAULT removed")
 }

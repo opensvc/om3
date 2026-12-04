@@ -1089,6 +1089,13 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     receiver of its replicated data. Enabling it is refused while another
     holds them.
 
+    A resource tagged `noaction` on a node holds nothing there, the object
+    never starting nor stopping it: a noaction ip naming an address the node
+    or another object configures is written, as v2 did. Removing the tag, or
+    scoping it away from a node, is a write adding the holds, refused while
+    another object holds them. `standby = true` alone still holds, a standby
+    resource being started on every node.
+
     A volume is used by one object, unless every object using it says
     `exclusive = false` on its volume resource. v2 let any object use a
     volume another used: the objects sharing a volume since v2 keep it, and
