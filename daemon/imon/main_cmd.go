@@ -682,6 +682,17 @@ func (t *Manager) onSetInstanceMonitor(c *msgbus.SetInstanceMonitor) {
 			return err
 		}
 
+		// The orchestration of the object would read the instance data of
+		// a node of another data format level, frozen, and would not
+		// reach that node: only the abort of the one in progress is
+		// accepted.
+		if reason := t.dataCompatPause(); reason != "" && *c.Value.GlobalExpect != instance.MonitorGlobalExpectAborted {
+			err := fmt.Errorf("%s: use the --local actions", reason)
+			t.log.Infof("set instance monitor: %s", err)
+			globalExpectRefused()
+			return err
+		}
+
 		switch *c.Value.GlobalExpect {
 		case instance.MonitorGlobalExpectPlacedAt:
 			options, ok := c.Value.GlobalExpectOptions.(instance.MonitorGlobalExpectOptionsPlacedAt)
@@ -915,6 +926,22 @@ func (t *Manager) onForgetPeer(c *msgbus.ForgetPeer) {
 	delete(t.nodeMonitor, c.Node)
 	delete(t.nodeStats, c.Node)
 	delete(t.nodeStatus, c.Node)
+	delete(t.ignoredPeers, c.Node)
+	t.onChange()
+}
+
+func (t *Manager) onHeartbeatPeerCompatUpdated(c *msgbus.HeartbeatPeerCompatUpdated) {
+	if c.Value.IsIgnored == t.ignoredPeers[c.Node] {
+		return
+	}
+	if c.Value.IsIgnored {
+		if t.ignoredPeers == nil {
+			t.ignoredPeers = make(map[string]bool)
+		}
+		t.ignoredPeers[c.Node] = true
+	} else {
+		delete(t.ignoredPeers, c.Node)
+	}
 	t.onChange()
 }
 
@@ -996,6 +1023,9 @@ func (t *Manager) AllInstanceMonitors() map[string]instance.Monitor {
 func (t *Manager) isHAOrchestrateable() (bool, string) {
 	if issue, _ := t.tombstoneIssue(); issue != "" {
 		return false, issue
+	}
+	if reason := t.dataCompatPause(); reason != "" {
+		return false, reason
 	}
 	if (t.objStatus.Topology == topology.Failover) && (t.objStatus.Avail == status.Warn) {
 		return false, "failover object is warn state"

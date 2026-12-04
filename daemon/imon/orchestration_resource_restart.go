@@ -147,6 +147,11 @@ func (t *Manager) doMonitorAction(rid string, action instance.MonitorAction) {
 			t.log.Errorf("monitor action %s: %s", action, err)
 		}
 	case instance.MonitorActionSwitch:
+		if reason := t.dataCompatPause(); reason != "" {
+			// No peer would take the object over.
+			t.log.Warnf("monitor action %s skipped: %s", action, reason)
+			return
+		}
 		t.createPendingWithDuration(stopDuration)
 		t.disableMonitor("monitor action switch stopping")
 		// The instance stopped is evicted, and not start failed: no
