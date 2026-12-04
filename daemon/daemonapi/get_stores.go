@@ -40,6 +40,7 @@ func (a *DaemonAPI) GetStores(ctx echo.Context) error {
 		}
 		i := api.StoreItem{
 			Store: item.Store,
+			Path:  item.Path,
 			Type:  item.Type,
 			Url:   item.URL,
 			Share: item.Share,

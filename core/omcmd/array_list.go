@@ -28,16 +28,20 @@ func (t *CmdArrayList) Run() error {
 		return err
 	}
 
-	cols := "NAME:name,TYPE:type,PATH:path"
-
 	render := func(items []object.ArrayItem) error {
 		return output.Renderer{
-			DefaultOutput: "tab=" + cols,
+			DefaultOutput: commoncmd.ArrayListOutput,
 			Output:        t.Output,
 			Sort:          t.Sort,
 			Color:         t.Color,
-			Data:          items,
-			Colorize:      rawconfig.Colorize,
+			Data: commoncmd.ListingData(t.Output, items, func() any {
+				lines := make([]commoncmd.ArrayLine, len(items))
+				for i, item := range items {
+					lines[i] = commoncmd.NewArrayLine(item.Name, item.Type, item.Path)
+				}
+				return lines
+			}),
+			Colorize: rawconfig.Colorize,
 		}.Print()
 	}
 

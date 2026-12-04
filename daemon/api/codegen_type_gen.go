@@ -2624,9 +2624,13 @@ type Network struct {
 	Free    big.Int   `json:"free"`
 	Name    string    `json:"name"`
 	Network string    `json:"network"`
-	Size    big.Int   `json:"size"`
-	Type    string    `json:"type"`
-	Used    big.Int   `json:"used"`
+
+	// Path the network object, system/network/<name>, empty for a
+	// network#<name> section of the cluster configuration
+	Path string  `json:"path,omitempty"`
+	Size big.Int `json:"size"`
+	Type string  `json:"type"`
+	Used big.Int `json:"used"`
 }
 
 // NetworkAddress The addresses the resources of an object publish, the instances of
@@ -3327,6 +3331,11 @@ type Pool struct {
 	Name        string `json:"name"`
 	Node        string `json:"node"`
 
+	// Path the pool object, system/pool/<name> for a pool named by its name,
+	// empty for a pool#<name> section of the cluster configuration and
+	// the pools every node has
+	Path string `json:"path,omitempty"`
+
 	// Shared whether every node sees the same storage, as the nodes of an array
 	// pool do, so that what the cluster holds of it is what one node
 	// reports and not the sum of what they all report
@@ -3907,6 +3916,9 @@ type StoreConfig struct {
 type StoreItem struct {
 	// NodeStats The stats of the directory of each node, by node name, for a store keeping its runs in a directory of each node.
 	NodeStats *map[string]StoreStats `json:"node_stats,omitempty"`
+
+	// Path The store object, empty for a store#<name> section of the cluster configuration or of a sec.
+	Path string `json:"path,omitempty"`
 
 	// Share The namespaces whose objects may use the store, * for every one.
 	Share []string `json:"share"`

@@ -48,6 +48,10 @@ type StoreItem struct {
 	Type  string `json:"type"`
 	URL   string `json:"url"`
 
+	// Path is the store object, empty for a store section of the
+	// cluster configuration or of a sec.
+	Path string `json:"path,omitempty"`
+
 	// Share are the namespaces whose objects may use the store: every
 	// one for a store of the cluster configuration, the namespace of the
 	// sec and the ones it shares with otherwise.
@@ -361,6 +365,7 @@ func (t *Node) ListStores() []StoreItem {
 			}
 			l = append(l, StoreItem{
 				Store: p.String(),
+				Path:  p.String(),
 				Type:  config.GetString(key.New(backup.ObjectSection, "type")),
 				URL:   config.GetString(key.New(backup.ObjectSection, "url")),
 				Share: share,

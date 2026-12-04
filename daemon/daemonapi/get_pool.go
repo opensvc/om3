@@ -6,7 +6,9 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/nodeselector"
+	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/pool"
 	"github.com/opensvc/om3/v3/daemon/api"
 )
@@ -71,6 +73,7 @@ func (a *DaemonAPI) getNodePools(ctx echo.Context, name *string, nodeMap nodesel
 			LogicalSize:  stat.LogicalSize,
 			LogicalUsed:  stat.LogicalUsed,
 			Name:         e.Name,
+			Path:         object.KindObjectPath(naming.KindPool, e.Name),
 			Node:         e.Node,
 			Shared:       stat.Shared,
 			Size:         stat.Size,
@@ -110,6 +113,7 @@ func (a *DaemonAPI) getClusterPools(ctx echo.Context, name *string) api.PoolItem
 				LogicalSize:  stat.LogicalSize,
 				LogicalUsed:  stat.LogicalUsed,
 				Name:         e.Name,
+				Path:         object.KindObjectPath(naming.KindPool, e.Name),
 				Shared:       stat.Shared,
 				Size:         stat.Size,
 				Type:         stat.Type,

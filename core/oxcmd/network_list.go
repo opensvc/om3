@@ -43,11 +43,11 @@ func (t *CmdNetworkList) Run() error {
 		}
 		resp.JSON200.Items = items
 		return output.Renderer{
-			DefaultOutput: "tab=NAME:name,TYPE:type,NETWORK:network,SIZE:size,USED:used,FREE:free,ERRORS:errors[*]",
+			DefaultOutput: commoncmd.NetworkListOutput,
 			Output:        t.Output,
 			Sort:          t.Sort,
 			Color:         t.Color,
-			Data:          resp.JSON200,
+			Data:          commoncmd.ListingData(t.Output, *resp.JSON200, func() any { return commoncmd.NetworkViews(resp.JSON200.Items) }),
 			Colorize:      rawconfig.Colorize,
 		}.Print()
 	case 401:

@@ -95,3 +95,36 @@ func OneStore(refs []string, selector string) (string, error) {
 		return "", fmt.Errorf("%d stores selected by %q, name one: %s", len(l), selector, strings.Join(l, ", "))
 	}
 }
+
+// KindRef returns the name a keyword names the object at path by, as the
+// listings of the kinds the system namespace offers show it: its name alone
+// for an object of the system namespace, system/store/tar1 as tar1, and its
+// path otherwise.
+func KindRef(path string) string {
+	if l := strings.Split(path, "/"); len(l) == 3 && l[0] == naming.NsSys {
+		return l[2]
+	}
+	return path
+}
+
+// ArrayLine is an array as a listing shows it: the name a keyword names it
+// by, the array object, empty for an array#<name> section of the cluster
+// configuration, and its type.
+type ArrayLine struct {
+	Array  string `json:"array"`
+	Object string `json:"object"`
+	Type   string `json:"type"`
+}
+
+// ArrayListOutput is the columns of an array listing.
+const ArrayListOutput = "tab=ARRAY:array,OBJECT:object,TYPE:type"
+
+// NewArrayLine returns the array of that name, type and path, as a listing
+// shows it.
+func NewArrayLine(name, typ, path string) ArrayLine {
+	line := ArrayLine{Array: name, Object: path, Type: typ}
+	if path != "" {
+		line.Array = KindRef(path)
+	}
+	return line
+}

@@ -5,6 +5,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/network"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/daemon/api"
@@ -32,6 +33,7 @@ func (a *DaemonAPI) GetNetworks(ctx echo.Context, params api.GetNetworksParams) 
 	for _, stat := range get() {
 		item := api.Network{
 			Name:    stat.Name,
+			Path:    object.KindObjectPath(naming.KindNetwork, stat.Name),
 			Type:    stat.Type,
 			Network: stat.Network,
 			Free:    *stat.Free,

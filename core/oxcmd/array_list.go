@@ -22,8 +22,6 @@ func (t *CmdArrayList) Run() error {
 
 	var arr api.ArrayList
 
-	cols := "NAME:name,TYPE:type,PATH:path"
-
 	c, err := client.New()
 	if err != nil {
 		return err
@@ -64,12 +62,22 @@ func (t *CmdArrayList) Run() error {
 
 	render := func(items api.ArrayItems) error {
 		return output.Renderer{
-			DefaultOutput: "tab=" + cols,
+			DefaultOutput: commoncmd.ArrayListOutput,
 			Output:        t.Output,
 			Sort:          t.Sort,
 			Color:         t.Color,
-			Data:          commoncmd.ListingData(t.Output, arr, func() any { return items }),
-			Colorize:      rawconfig.Colorize,
+			Data: commoncmd.ListingData(t.Output, arr, func() any {
+				lines := make([]commoncmd.ArrayLine, len(items))
+				for i, item := range items {
+					var path string
+					if item.Path != nil {
+						path = *item.Path
+					}
+					lines[i] = commoncmd.NewArrayLine(item.Name, item.Type, path)
+				}
+				return lines
+			}),
+			Colorize: rawconfig.Colorize,
 		}.Print()
 	}
 

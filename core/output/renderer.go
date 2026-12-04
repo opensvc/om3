@@ -542,15 +542,28 @@ func emptyNotNull(data any) any {
 // cellFormats are the formats a column of a tab render may name after its
 // path, as SIZE:data.size|size.
 var cellFormats = map[string]bool{
+	"ref":  true,
 	"size": true,
 }
 
 // formatCell returns the value of a cell in the format its column names,
 // and false for a column naming none, or a value the format does not take,
 // which is then printed as it is: "size" prints a number of bytes in the
-// compact binary units, 4gi for 4294967296.
+// compact binary units, 4gi for 4294967296, and "ref" an object path as a
+// keyword names an object of its kind, its name alone for an object of the
+// system namespace, system/store/tar1 as tar1, and its path otherwise.
 func formatCell(format string, v reflect.Value) (string, bool) {
-	if format != "size" {
+	switch format {
+	case "ref":
+		if v.Kind() != reflect.String {
+			return "", false
+		}
+		if l := strings.Split(v.String(), "/"); len(l) == 3 && l[0] == "system" {
+			return l[2], true
+		}
+		return "", false
+	case "size":
+	default:
 		return "", false
 	}
 	switch v.Kind() {

@@ -11613,6 +11613,12 @@ components:
       properties:
         name:
           type: string
+        path:
+          type: string
+          description: |
+            the network object, system/network/<name>, empty for a
+            network#<name> section of the cluster configuration
+          x-go-type-skip-optional-pointer: true
         type:
           type: string
         network:
@@ -12839,6 +12845,13 @@ components:
       properties:
         name:
           type: string
+        path:
+          type: string
+          description: |
+            the pool object, system/pool/<name> for a pool named by its name,
+            empty for a pool#<name> section of the cluster configuration and
+            the pools every node has
+          x-go-type-skip-optional-pointer: true
         node:
           type: string
         type:
@@ -14281,6 +14294,10 @@ components:
         store:
           type: string
           description: The reference to the store, as the store keyword of a sync.store resource and the store parameter of the store snapshot requests name it.
+        path:
+          type: string
+          description: The store object, empty for a store#<name> section of the cluster configuration or of a sec.
+          x-go-type-skip-optional-pointer: true
         type:
           type: string
         url:

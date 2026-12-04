@@ -3,8 +3,6 @@ package omcmd
 import (
 	"context"
 	"fmt"
-	"math/big"
-	"strings"
 
 	"github.com/opensvc/om3/v3/core/client"
 	"github.com/opensvc/om3/v3/core/commoncmd"
@@ -12,8 +10,6 @@ import (
 	"github.com/opensvc/om3/v3/core/output"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/daemon/api"
-	"github.com/opensvc/om3/v3/util/sizeconv"
-	"github.com/opensvc/om3/v3/util/unstructured"
 )
 
 type (
@@ -46,29 +42,9 @@ func (t *CmdNetworkList) Run() error {
 			return err
 		}
 		resp.JSON200.Items = items
-		cols := "NAME:name,TYPE:type,NETWORK:network,SIZE:size,USED:used,FREE:free,ERRORS:errors"
-		convertToFloat64 := func(bi big.Int) float64 {
-			f, _ := bi.Float64()
-			return f
-		}
-		views := make(unstructured.List, len(resp.JSON200.Items))
-		for i, network := range resp.JSON200.Items {
-			u := map[string]any{
-				"name":    network.Name,
-				"type":    network.Type,
-				"network": network.Network,
-				"size":    sizeconv.BSizeCompact(convertToFloat64(network.Size)),
-				"used":    sizeconv.BSizeCompact(convertToFloat64(network.Used)),
-				"free":    sizeconv.BSizeCompact(convertToFloat64(network.Free)),
-				// Why a network is not set up, as its ranges
-				// overlapping another's.
-				"errors": joinErrors(network.Errors),
-			}
-			views[i] = u
-		}
-		lines := commoncmd.ListingData(t.Output, *resp.JSON200, func() any { return views })
+		lines := commoncmd.ListingData(t.Output, *resp.JSON200, func() any { return commoncmd.NetworkViews(resp.JSON200.Items) })
 		return output.Renderer{
-			DefaultOutput: "tab=" + cols,
+			DefaultOutput: commoncmd.NetworkListOutput,
 			Output:        t.Output,
 			Sort:          t.Sort,
 			Color:         t.Color,
@@ -83,12 +59,4 @@ func (t *CmdNetworkList) Run() error {
 		pb = *resp.JSON500
 	}
 	return fmt.Errorf("%s", pb)
-}
-
-// joinErrors is the errors of a network, as a column says them.
-func joinErrors(l *[]string) string {
-	if l == nil {
-		return ""
-	}
-	return strings.Join(*l, "; ")
 }

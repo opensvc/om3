@@ -81,3 +81,15 @@ func TestOneStore(t *testing.T) {
 	_, err = OneStore(refs, "tar2")
 	assert.NoError(t, err, "a name of the namespace of -n")
 }
+
+// The kind listings name an object of the system namespace by its name
+// alone, as a keyword names it, and the others by their path; an array of
+// the cluster configuration by its section name, with no object.
+func TestKindRef(t *testing.T) {
+	assert.Equal(t, "tar1", KindRef("system/store/tar1"))
+	assert.Equal(t, "test/store/tar2", KindRef("test/store/tar2"))
+	assert.Equal(t, "from ns1/sec/s1 store#x", KindRef("from ns1/sec/s1 store#x"))
+	assert.Equal(t, ArrayLine{Array: "freenas", Object: "system/array/freenas", Type: "freenas"}, NewArrayLine("freenas", "freenas", "system/array/freenas"))
+	assert.Equal(t, ArrayLine{Array: "ns1/array/ceph1", Object: "ns1/array/ceph1", Type: "ceph"}, NewArrayLine("ceph1", "ceph", "ns1/array/ceph1"))
+	assert.Equal(t, ArrayLine{Array: "a1", Type: "pure"}, NewArrayLine("a1", "pure", ""))
+}
