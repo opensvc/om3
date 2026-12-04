@@ -608,3 +608,33 @@ func ReleaseRemoved(p naming.Path, rids map[string]bool) (int, error) {
 	}
 	return released, errs
 }
+
+// ErrNotShared is the error of a network the namespace of the object naming
+// it may not name.
+var ErrNotShared = errors.New("does not share with the namespace")
+
+// Usable says the objects of the namespace may name the network: a network
+// of the cluster configuration, or an implicit one, every namespace, and a
+// network object the namespaces its share admits, the system one always.
+func Usable(nw Networker, namespace string) bool {
+	p := nw.Path()
+	if p.IsZero() || namespace == "" || namespace == p.Namespace {
+		return true
+	}
+	shares := nw.Config().GetStrings(nw.Key("share"))
+	return slices.Contains(shares, "*") || slices.Contains(shares, namespace)
+}
+
+// LookupFor returns the network named name, as Lookup does, for an object of
+// the namespace: a network object whose share does not admit the namespace
+// is refused, as a registry or a store is.
+func LookupFor(name, namespace string) (Networker, []string, error) {
+	nw, names, err := Lookup(name)
+	if err != nil || nw == nil {
+		return nw, names, err
+	}
+	if !Usable(nw, namespace) {
+		return nil, nil, fmt.Errorf("network %s: %s %w %s", name, nw.Path(), ErrNotShared, namespace)
+	}
+	return nw, nil, nil
+}

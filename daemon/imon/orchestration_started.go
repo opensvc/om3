@@ -31,7 +31,7 @@ func (t *Manager) orchestrateStarted() {
 		t.startedFromReady()
 	case instance.MonitorStateStartSuccess:
 		t.startedFromStarted()
-	case instance.MonitorStateStartFailure:
+	case instance.MonitorStateStartFailure, instance.MonitorStateEvicted:
 		t.startedFromStartFailed()
 	case instance.MonitorStateStartProgress:
 		t.startedFromAny()
@@ -262,15 +262,15 @@ func (t *Manager) startedFromStarted() {
 
 func (t *Manager) startedFromStartFailed() {
 	if t.isStarted() {
-		t.loggerWithState().Infof("object is up -> set done and idle, clear start failed")
+		t.loggerWithState().Infof("object is up -> set done and idle, clear %s", t.state.State)
 		t.doneAndIdle()
 		return
 	}
 	if t.state.OrchestrationIsDone {
 		return
 	}
-	if t.isAllState(instance.MonitorStateStartFailure) {
-		t.loggerWithState().Infof("all instances start failed -> set done")
+	if t.isAllState(instance.MonitorStatesNotStarted...) {
+		t.loggerWithState().Infof("all instances start failed or evicted -> set done")
 		t.done()
 		return
 	}

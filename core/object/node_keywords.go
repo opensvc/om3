@@ -1535,6 +1535,14 @@ var (
 		Text:    "The ceph pool namespace where to create images.",
 		Types:   []string{"rados"},
 	}
+	kwNodePoolRadosArray = keywords.Keyword{
+		Example: "./array/ceph1",
+		Option:  "array",
+		Group:   nodeGroupSource.ID,
+		Section: "pool",
+		Text:    keywords.NewText(fs, "text/kw/node/pool.rados.array"),
+		Types:   []string{"rados"},
+	}
 	kwNodePoolLabelPrefix = keywords.Keyword{
 		Option:  "label_prefix",
 		Group:   nodeGroupCreation.ID,
@@ -2125,7 +2133,7 @@ var (
 		Types:   []string{"brocade"},
 	}
 	kwNodeArrayType = keywords.Keyword{
-		Candidates: []string{"freenas", "hds", "symmetrix", "hp3par", "xtremio", "hoc", "pure", "truenas"},
+		Candidates: []string{"ceph", "freenas", "hds", "symmetrix", "hp3par", "xtremio", "hoc", "pure", "truenas"},
 		Option:     "type",
 		Group:      nodeGroupIdentity.ID,
 		Required:   true,
@@ -2227,6 +2235,34 @@ var (
 		Section: "array",
 		Text:    keywords.NewText(fs, "text/kw/node/array.username,optional"),
 		Types:   []string{"hp3par", "symmetrix"},
+	}
+	kwNodeArrayCephMonHost = keywords.Keyword{
+		Converter: converters.List,
+		Example:   "mon1.ceph.example mon2.ceph.example:6789",
+		Option:    "mon_host",
+		Group:     nodeGroupEndpoint.ID,
+		Required:  true,
+		Section:   "array",
+		Text:      keywords.NewText(fs, "text/kw/node/array.ceph.mon_host"),
+		Types:     []string{"ceph"},
+	}
+	kwNodeArrayCephClientID = keywords.Keyword{
+		Example:  "tenant1",
+		Option:   "client_id",
+		Group:    nodeGroupCredentials.ID,
+		Required: true,
+		Section:  "array",
+		Text:     keywords.NewText(fs, "text/kw/node/array.ceph.client_id"),
+		Types:    []string{"ceph"},
+	}
+	kwNodeArrayCephKeyring = keywords.Keyword{
+		Example:  "from . key keyring",
+		Option:   "keyring",
+		Group:    nodeGroupCredentials.ID,
+		Required: true,
+		Section:  "array",
+		Text:     keywords.NewText(fs, "text/kw/node/array.ceph.keyring"),
+		Types:    []string{"ceph"},
 	}
 	kwNodeArrayPureClientID = keywords.Keyword{
 		Example:  "bd2c75d0-f0d5-11ee-a362-8b0f2d1b83d7",
@@ -2591,6 +2627,7 @@ var (
 		&kwNodePoolArray,
 		&kwNodePoolRadosRBDPool,
 		&kwNodePoolRadosRBDNamespace,
+		&kwNodePoolRadosArray,
 		&kwNodePoolLabelPrefix,
 		&kwNodePoolPureDeleteNow,
 		&kwNodePoolPurePod,
@@ -2683,6 +2720,9 @@ var (
 		&kwNodeArrayHOCModel,
 		&kwNodeArrayUsernameRequired,
 		&kwNodeArrayUsername,
+		&kwNodeArrayCephMonHost,
+		&kwNodeArrayCephClientID,
+		&kwNodeArrayCephKeyring,
 		&kwNodeArrayPureClientID,
 		&kwNodeArrayPureKeyID,
 		&kwNodeArrayInsecure,

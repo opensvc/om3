@@ -1,0 +1,200 @@
+package object_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/opensvc/om3/v3/core/array"
+	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/core/object"
+	"github.com/opensvc/om3/v3/core/pool"
+	"github.com/opensvc/om3/v3/drivers/arrayfreenas"
+	_ "github.com/opensvc/om3/v3/drivers/pooldirectory"
+	_ "github.com/opensvc/om3/v3/drivers/poolloop"
+	_ "github.com/opensvc/om3/v3/drivers/poolrados"
+	_ "github.com/opensvc/om3/v3/drivers/poolshm"
+	"github.com/opensvc/om3/v3/testhelper"
+	"github.com/opensvc/om3/v3/util/key"
+)
+
+// The arrays of the node are the array#<name> sections of the cluster
+// configuration, in their order, an array object of the system namespace
+// replacing the section of its name, then the other array objects by name.
+// A name alone names the object, or else the section, and the pools bind
+// their array the same way.
+func TestTheArrayObjectsAreArrays(t *testing.T) {
+	env := testhelper.Setup(t)
+	clusterConf := "[cluster]\nname = c1\nsecret = 0123456789abcdef0123456789abcdef\n\n" +
+		"[array#a1]\ntype = freenas\napi = https://a1.example/api/v2.0\nusername = om\n\n" +
+		"[array#a2]\ntype = freenas\napi = https://section.example/api/v2.0\nusername = om\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(clusterConf), 0o600))
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+	for _, name := range []string{"a2", "a3"} {
+		p := naming.Path{Namespace: naming.NsSys, Kind: naming.KindArray, Name: name}
+		o, err := object.NewArray(p, object.WithConfigData([]byte("[DEFAULT]\ntype = freenas\napi = https://"+name+".example/api/v2.0\nusername = om\npassword = from . key password\n")))
+		require.NoError(t, err)
+		require.NoError(t, o.Config().Commit())
+	}
+	n, err := object.NewNode(object.WithVolatile(true))
+	require.NoError(t, err)
+	assert.Equal(t, []object.ArrayItem{
+		{Name: "a1", Type: "freenas"},
+		{Name: "a2", Type: "freenas", Path: "system/array/a2"},
+		{Name: "a3", Type: "freenas", Path: "system/array/a3"},
+	}, n.ListArrays())
+
+	a2 := n.Array("a2")
+	require.NotNil(t, a2)
+	assert.Equal(t, "system/array/a2", a2.Path().String())
+	assert.Equal(t, key.New("DEFAULT", "api"), a2.Key("api"))
+	assert.Equal(t, "https://a2.example/api/v2.0", a2.Config().GetString(a2.Key("api")), "the object, not the section")
+	a1 := n.Array("a1")
+	require.NotNil(t, a1)
+	assert.True(t, a1.Path().IsZero())
+	assert.Equal(t, key.New("array#a1", "api"), a1.Key("api"))
+	assert.Nil(t, n.Array("nope"))
+
+	bound := arrayfreenas.New()
+	array.Bind(bound, "system/array/a3", n.MergedConfig())
+	assert.Equal(t, "https://a3.example/api/v2.0", bound.Config().GetString(bound.Key("api")))
+	bound = arrayfreenas.New()
+	array.Bind(bound, "a1", n.MergedConfig())
+	assert.Equal(t, "https://a1.example/api/v2.0", bound.Config().GetString(bound.Key("api")))
+}
+
+// The pools of the node are the pool#<name> sections of the cluster
+// configuration, in their order, a pool object of the system namespace
+// replacing the section of its name, then the other pool objects by name,
+// and the implicit shm and default pools when nothing names them. A volume
+// names a pool object by its name or by its path, which count as one pool.
+func TestThePoolObjectsArePools(t *testing.T) {
+	env := testhelper.Setup(t)
+	clusterConf := "[cluster]\nname = c1\nsecret = 0123456789abcdef0123456789abcdef\n\n" +
+		"[pool#p0]\ntype = directory\npath = /srv/p0\n\n" +
+		"[pool#p1]\ntype = directory\npath = /srv/section\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(clusterConf), 0o600))
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+	for name, conf := range map[string]string{
+		"p1":      "[DEFAULT]\ntype = directory\npath = /srv/p1\n",
+		"default": "[DEFAULT]\ntype = directory\npath = /srv/default\n",
+	} {
+		p := naming.Path{Namespace: naming.NsSys, Kind: naming.KindPool, Name: name}
+		o, err := object.NewPool(p, object.WithConfigData([]byte(conf)))
+		require.NoError(t, err)
+		require.NoError(t, o.Config().Commit())
+	}
+	n, err := object.NewNode(object.WithVolatile(true))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"p0", "p1", "default", "shm"}, n.ListPools())
+	pools := make(map[string]pool.Pooler)
+	names := make([]string, 0)
+	for _, p := range n.Pools() {
+		pools[p.Name()] = p
+		names = append(names, p.Name())
+	}
+	assert.Equal(t, []string{"p0", "p1", "default", "shm"}, names)
+	assert.True(t, pools["p0"].Path().IsZero())
+	assert.Equal(t, "system/pool/p1", pools["p1"].Path().String())
+	assert.Equal(t, "/srv/p1", pools["p1"].Config().GetString(pools["p1"].Key("path")), "the object, not the section")
+	assert.Equal(t, "directory", pools["default"].Type(), "an object of the name of an implicit pool replaces it")
+	assert.Equal(t, "shm", pools["shm"].Type())
+
+	assert.Equal(t, "p1", pool.RefName("system/pool/p1", "ns1"))
+	assert.Equal(t, "p1", pool.RefName("p1", "ns1"))
+	assert.Equal(t, "ns1/pool/p1", pool.RefName("ns1/pool/p1", "ns2"), "a pool of a namespace is named by its path")
+	assert.Equal(t, "ns1/pool/p1", pool.RefName("./pool/p1", "ns1"))
+}
+
+// A pool object of a namespace is one of a namespaced driver, a rados pool on
+// a ceph array, named by its path. A volume of the namespace takes it first,
+// then a pool of the system namespace whose share admits the namespace, or a
+// pool of the cluster configuration. Its filesystems are mounted nosuid and
+// nodev, whatever the pool says.
+func TestTheNamespacePools(t *testing.T) {
+	env := testhelper.Setup(t)
+	clusterConf := "[cluster]\nname = c1\nsecret = 0123456789abcdef0123456789abcdef\n\n" +
+		"[pool#p0]\ntype = directory\npath = /srv/p0\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(clusterConf), 0o600))
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+	for s, conf := range map[string]string{
+		"system/pool/shared":  "[DEFAULT]\ntype = loop\npath = /srv/shared\nshare = ns1\n",
+		"system/pool/private": "[DEFAULT]\ntype = directory\npath = /srv/private\n",
+		"ns1/pool/fast":       "[DEFAULT]\ntype = rados\nrbd_pool = rbd\narray = ./array/ceph1\nmnt_opt = suid\n",
+		"ns1/pool/dir":        "[DEFAULT]\ntype = directory\npath = /srv/ns1\n",
+	} {
+		p, err := naming.ParsePath(s)
+		require.NoError(t, err)
+		o, err := object.NewPool(p, object.WithConfigData([]byte(conf)))
+		require.NoError(t, err)
+		require.NoError(t, o.Config().Commit())
+	}
+	n, err := object.NewNode(object.WithVolatile(true))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"p0", "private", "shared", "ns1/pool/dir", "ns1/pool/fast", "shm", "default"}, n.ListPools())
+	pools := make(map[string]pool.Pooler)
+	for _, p := range n.Pools() {
+		pools[p.Name()] = p
+	}
+	assert.NotContains(t, pools, "ns1/pool/dir", "a directory pool is the system namespace's alone")
+	require.Contains(t, pools, "ns1/pool/fast")
+	fast := pools["ns1/pool/fast"]
+
+	usable := func(namespace string) []string {
+		l := make([]string, 0)
+		for _, p := range n.Pools() {
+			if pool.Usable(p, namespace) {
+				l = append(l, p.Name())
+			}
+		}
+		return l
+	}
+	assert.Equal(t, []string{"p0", "shared", "ns1/pool/fast", "shm", "default"}, usable("ns1"))
+	assert.Equal(t, []string{"p0", "shm", "default"}, usable("ns2"))
+	assert.Equal(t, []string{"p0", "private", "shared", "shm", "default"}, usable("system"))
+
+	type fsPooler interface {
+		pool.Pooler
+		FSType() string
+		MntOptions() string
+		MkblkOptions() string
+		MkfsOptions() string
+	}
+	fs := pool.FS{Pool: fast.(fsPooler), Name: "v1", FsIndex: 1, OnDisk: "disk#0"}
+	assert.Contains(t, fs.Keywords(), "fs#1.mnt_opt=suid,nosuid,nodev", "the options of the pool, then the ones of a namespace")
+	fs = pool.FS{Pool: pools["shared"].(fsPooler), Name: "v1", FsIndex: 1, OnDisk: "disk#0"}
+	for _, s := range fs.Keywords() {
+		assert.NotContains(t, s, "nosuid", "a pool of the system namespace says its options")
+	}
+}
+
+// The array objects of the system namespace a name keyword names, as the
+// sections migrated to objects keep it: the collector names an array with the
+// name it answers to on its api, or the serial of a symmetrix.
+func TestArrayObjectsNamed(t *testing.T) {
+	env := testhelper.Setup(t)
+	clusterConf := "[cluster]\nname = c1\nsecret = 0123456789abcdef0123456789abcdef\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(clusterConf), 0o600))
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+	for name, conf := range map[string]string{
+		"x1":   "[DEFAULT]\ntype = xtremio\nname = xio-prod\napi = https://x1.example/api/json/v3\nusername = om\n",
+		"x2":   "[DEFAULT]\ntype = xtremio\napi = https://x2.example/api/json/v3\nusername = om\n",
+		"vmax": "[DEFAULT]\ntype = symmetrix\nname = 000297600001\n",
+	} {
+		p := naming.Path{Namespace: naming.NsSys, Kind: naming.KindArray, Name: name}
+		o, err := object.NewArray(p, object.WithConfigData([]byte(conf)))
+		require.NoError(t, err)
+		require.NoError(t, o.Config().Commit())
+	}
+	assert.Equal(t, []string{"system/array/x1"}, object.ArrayObjectsNamed("xio-prod").StrSlice())
+	assert.Equal(t, []string{"system/array/vmax"}, object.ArrayObjectsNamed("000297600001").StrSlice())
+	assert.Empty(t, object.ArrayObjectsNamed("x2"), "the object name is not its name keyword")
+	assert.Empty(t, object.ArrayObjectsNamed(""))
+}

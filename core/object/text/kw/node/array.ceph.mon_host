@@ -1,0 +1,8 @@
+The monitors of the ceph cluster, as `<host>` or `<host>:<port>`, the port 3300
+or 6789 when none is said. om resolves each name and hands the addresses to
+the rbd and ceph commands. The monitors of an array of a namespace other
+than system are held to the endpoint rules `for ceph` of the namespace and
+of the node, as an endpoint the namespace chose.
+
+The client then reaches the osds at the addresses the monitors give, which
+om does not see.

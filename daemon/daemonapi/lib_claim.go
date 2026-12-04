@@ -37,7 +37,7 @@ func refuseClaimOverrun(ctx context.Context, p naming.Path, o any, cfg *xconfig.
 	if err := refuseComputeClaimOverrun(ctx, p, o); err != nil {
 		return err
 	}
-	poolName := cfg.GetString(key.T{Section: "DEFAULT", Option: "pool"})
+	poolName := pool.RefName(cfg.GetString(key.T{Section: "DEFAULT", Option: "pool"}), p.Namespace)
 	if poolName == "" {
 		// Served by no pool, so claimed from nothing and capped by nothing.
 		return nil

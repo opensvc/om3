@@ -25,6 +25,18 @@ type (
 		OptsGlobal
 		OptsLock
 		DryRun bool
+
+		// Networks makes network objects of the network sections of
+		// the cluster configuration.
+		Networks bool
+
+		// Arrays makes array objects of the array sections of the
+		// cluster configuration.
+		Arrays bool
+
+		// Pools makes pool objects of the pool sections of the
+		// cluster configuration.
+		Pools bool
 	}
 )
 
@@ -57,6 +69,24 @@ func (t *CmdObjectConfigMigrate) Run(kind string) error {
 				return err
 			}
 			if err := t.migrateStores(c, b); err != nil {
+				return err
+			}
+			if b, err = configFile(c, p); err != nil {
+				return err
+			}
+			if err := t.migrateSections(c, b, networkSectionKind, t.Networks); err != nil {
+				return err
+			}
+			if b, err = configFile(c, p); err != nil {
+				return err
+			}
+			if err := t.migrateSections(c, b, arraySectionKind, t.Arrays); err != nil {
+				return err
+			}
+			if b, err = configFile(c, p); err != nil {
+				return err
+			}
+			if err := t.migrateSections(c, b, poolSectionKind, t.Pools); err != nil {
 				return err
 			}
 			if b, err = configFile(c, p); err != nil {
@@ -198,7 +228,7 @@ func showMigration(prefix string, m object.Migration) (sets, unsets, deletes []s
 func ObjectConfigMigrateLong(kind string) string {
 	rules := object.MigrationRulesOf(naming.Kind(kind))
 	if naming.Kind(kind) == naming.KindCcfg {
-		rules = append(slices.Clone(rules), object.MigrationRule{Doc: storeMigrationDoc})
+		rules = append(slices.Clone(rules), object.MigrationRule{Doc: storeMigrationDoc}, object.MigrationRule{Doc: networkMigrationDoc}, object.MigrationRule{Doc: arrayMigrationDoc}, object.MigrationRule{Doc: poolMigrationDoc})
 	}
 	return configMigrateLong(rules)
 }

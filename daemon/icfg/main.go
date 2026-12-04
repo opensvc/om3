@@ -27,6 +27,7 @@ import (
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/placement"
+	"github.com/opensvc/om3/v3/core/pool"
 	"github.com/opensvc/om3/v3/core/priority"
 	"github.com/opensvc/om3/v3/core/resourceset"
 	"github.com/opensvc/om3/v3/core/schedule"
@@ -430,7 +431,7 @@ func (t *Manager) configFileCheck() error {
 	cfg.Labels = cf.SectionMap("labels")
 	if t.path.Kind == naming.KindVol {
 		cfg.VolConfig = &instance.VolConfig{
-			Pool: cf.GetString(keyPool),
+			Pool: pool.RefName(cf.GetString(keyPool), t.path.Namespace),
 		}
 		if szPtr := cf.GetSize(keySize); szPtr != nil {
 			cfg.Size = *szPtr

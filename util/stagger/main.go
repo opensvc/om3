@@ -21,8 +21,9 @@ type Attempt func(ctx context.Context) (net.Conn, error)
 // first attempt when none connects.
 func Dial(ctx context.Context, delay time.Duration, attempts []Attempt) (net.Conn, error) {
 	type result struct {
-		conn net.Conn
-		err  error
+		index int
+		conn  net.Conn
+		err   error
 	}
 	if len(attempts) == 0 {
 		return nil, &net.AddrError{Err: "no address to connect to"}
@@ -32,18 +33,21 @@ func Dial(ctx context.Context, delay time.Duration, attempts []Attempt) (net.Con
 	results := make(chan result, len(attempts))
 	next, pending := 0, 0
 	start := func() {
-		attempt := attempts[next]
+		index, attempt := next, attempts[next]
 		next++
 		pending++
 		go func() {
 			c, err := attempt(ctx)
-			results <- result{c, err}
+			results <- result{index, c, err}
 		}()
 	}
 	start()
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
-	var firstErr error
+	// The errors by attempt: the one returned is the error of the first
+	// attempt, whichever failure is read first, a later attempt started
+	// by the timer failing before it.
+	errs := make([]error, len(attempts))
 	for pending > 0 {
 		var timerC <-chan time.Time
 		if next < len(attempts) {
@@ -65,14 +69,17 @@ func Dial(ctx context.Context, delay time.Duration, attempts []Attempt) (net.Con
 				}(pending)
 				return r.conn, nil
 			}
-			if firstErr == nil {
-				firstErr = r.err
-			}
+			errs[r.index] = r.err
 			if next < len(attempts) && ctx.Err() == nil {
 				start()
 				timer.Reset(delay)
 			}
 		}
 	}
-	return nil, firstErr
+	for _, err := range errs {
+		if err != nil {
+			return nil, err
+		}
+	}
+	return nil, &net.AddrError{Err: "no attempt connected"}
 }

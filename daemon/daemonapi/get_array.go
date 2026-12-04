@@ -2,45 +2,36 @@ package daemonapi
 
 import (
 	"net/http"
-	"sort"
-	"strings"
 
 	"github.com/labstack/echo/v4"
 
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/daemon/api"
-	"github.com/opensvc/om3/v3/util/key"
 )
 
+// GetArray lists the arrays of the cluster: the array#<name> sections of
+// the cluster configuration, in their order, an array object of the system
+// namespace replacing the section of its name, then the other array objects
+// by name.
 func (a *DaemonAPI) GetArray(ctx echo.Context, params api.GetArrayParams) error {
-	var (
-		items = make(api.ArrayItems, 0)
-	)
 	if v, err := assertRoot(ctx); !v {
 		return err
 	}
-
-	ccfg, err := object.NewCluster()
+	n, err := object.NewNode(object.WithVolatile(true))
 	if err != nil {
-		return JSONProblemf(ctx, http.StatusInternalServerError, "Internal Server Error", "get cluster object: %s", err)
+		return JSONProblemf(ctx, http.StatusInternalServerError, "Internal Server Error", "get node object: %s", err)
 	}
-	sections := ccfg.Config().SectionStrings()
-	for _, section := range sections {
-		parts := strings.Split(section, "#")
-		if parts[0] != "array" {
-			continue
-		}
-		arrayType := ccfg.Config().Get(key.New(section, "type"))
+	items := make(api.ArrayItems, 0)
+	for _, arr := range n.ListArrays() {
 		item := api.ArrayItem{
-			Name: parts[1],
-			Type: arrayType,
+			Name: arr.Name,
+			Type: arr.Type,
+		}
+		if arr.Path != "" {
+			path := arr.Path
+			item.Path = &path
 		}
 		items = append(items, item)
 	}
-
-	sort.Slice(items, func(i, j int) bool {
-		return items[i].Name < items[j].Name
-	})
-
 	return ctx.JSON(http.StatusOK, api.ArrayList{Kind: "ArrayList", Items: items})
 }

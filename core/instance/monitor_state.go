@@ -99,6 +99,13 @@ const (
 	MonitorStatePreflightProgress
 	MonitorStatePreflightSuccess
 
+	// MonitorStateEvicted is the state of an instance the monitor action
+	// switch stopped, for a monitored resource it found down, so the
+	// object starts on another node: the placement leaves the node out, as
+	// one whose start failed, until the instance is cleared. The
+	// StateReason says which resource.
+	MonitorStateEvicted
+
 	// MonitorStateUnknown is what a value this agent does not know decodes to:
 	// a peer running a later version publishes values this one has no
 	// name for, and failing to decode them failed the whole heartbeat
@@ -113,6 +120,7 @@ var (
 	MonitorStatesFailure = []MonitorState{
 		MonitorStateCapFailure,
 		MonitorStateDeleteFailure,
+		MonitorStateEvicted,
 		MonitorStatePrepareFailure,
 		MonitorStateWaitDestinationFailure,
 		MonitorStateWaitAffinityFailure,
@@ -125,6 +133,15 @@ var (
 		MonitorStateStopFailure,
 		MonitorStateUnfreezeFailure,
 		MonitorStateUnprovisionFailure,
+	}
+
+	// MonitorStatesNotStarted are the states of an instance that did not
+	// start on its node, its start failed or the monitor action switch
+	// evicting it: an orchestration treats them alike, and the placement
+	// leaves the node out until the instance is cleared.
+	MonitorStatesNotStarted = []MonitorState{
+		MonitorStateStartFailure,
+		MonitorStateEvicted,
 	}
 )
 
@@ -210,6 +227,7 @@ func init() {
 		{MonitorStateRestarted, "restarted"},
 		{MonitorStatePreflightProgress, "preflighting"},
 		{MonitorStatePreflightSuccess, "preflighted"},
+		{MonitorStateEvicted, "evicted"},
 		{MonitorStateUnknown, "unknown"},
 	}
 

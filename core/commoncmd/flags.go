@@ -248,6 +248,24 @@ func FlagDriver(flags *pflag.FlagSet, p *string) {
 	flags.StringVar(p, "driver", "", "a driver identifier, <group>.<name> (ex: ip.host)")
 }
 
+// FlagMigrateNetworks adds the --networks of the migration of the cluster
+// configuration, making network objects of its network sections.
+func FlagMigrateNetworks(flags *pflag.FlagSet, p *bool) {
+	flags.BoolVar(p, "networks", false, "make system/network objects of the network sections")
+}
+
+// FlagMigratePools adds the --pools of the migration of the cluster
+// configuration, making pool objects of its pool sections.
+func FlagMigratePools(flags *pflag.FlagSet, p *bool) {
+	flags.BoolVar(p, "pools", false, "make system/pool objects of the pool sections")
+}
+
+// FlagMigrateArrays adds the --arrays of the migration of the cluster
+// configuration, making array objects of its array sections.
+func FlagMigrateArrays(flags *pflag.FlagSet, p *bool) {
+	flags.BoolVar(p, "arrays", false, "make system/array objects of the array sections")
+}
+
 func FlagDryRun(flags *pflag.FlagSet, p *bool) {
 	flags.BoolVar(p, "dry-run", false, "show the action execution plan")
 }
@@ -307,10 +325,11 @@ func FlagForce(flags *pflag.FlagSet, p *bool) {
 // FlagForceAway is the force of a purge, a delete or an unprovision to go on
 // without the instance a node away holds up or provisioned, which it can
 // not reach: that instance is kept stopped on the return of its node, to
-// purge or keep there. With --local, it also allows the dangerous operations
-// of the action.
+// purge or keep there. It also purges or deletes an array object volumes
+// leaving their unprovision to the sysadmin use. With --local, it also allows
+// the dangerous operations of the action.
 func FlagForceAway(flags *pflag.FlagSet, p *bool) {
-	flags.BoolVar(p, "force", false, "go on without the instance a node away holds up or provisioned, then kept stopped on its return; with --local, allow dangerous operations")
+	flags.BoolVar(p, "force", false, "go on without the instance a node away holds up or provisioned, then kept stopped on its return, and purge or delete an array volumes with unprovision=false use; with --local, allow dangerous operations")
 }
 
 // FlagConfigForce is the force of a configuration write a resource up on a

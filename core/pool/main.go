@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -28,6 +29,19 @@ type (
 		driver string
 		name   string
 		config Config
+
+		// path is the pool object, zero for a pool#<name> section of
+		// the cluster configuration.
+		path naming.Path
+
+		// section holds the keywords of the pool in config: DEFAULT
+		// for a pool object, pool#<name> when empty.
+		section string
+
+		// nodeConfig is the configuration of the node, where the
+		// arrays of the cluster configuration are, when config is the
+		// one of a pool object.
+		nodeConfig Config
 	}
 
 	// Usage is what a pool holds, in the two currencies a pool is counted
@@ -113,6 +127,23 @@ type (
 		SetConfig(Config)
 		Config() Config
 		Separator() string
+
+		// SetObject says the pool is the pool object p, its keywords
+		// in the DEFAULT section of cfg, node the configuration of the
+		// node.
+		SetObject(p naming.Path, cfg Config, node Config)
+
+		// Path is the pool object, zero for a pool of the cluster
+		// configuration.
+		Path() naming.Path
+
+		// Key is the key of an option of the pool in its
+		// configuration.
+		Key(option string) key.T
+
+		// NodeConfig is the configuration of the node, where the
+		// arrays of the cluster configuration are.
+		NodeConfig() Config
 	}
 	// CopyCoster is implemented by a pool whose storage holds a copy of a
 	// volume in something other than the size the volume hands out: an array
@@ -215,6 +246,48 @@ func cString(config Config, poolName string, option string) string {
 	return config.GetString(key)
 }
 
+// RefName returns the name of the pool the pool keyword of a volume of the
+// namespace names: a name alone, or the path of a pool object of the system
+// namespace, system/pool/<name>, which names the same pool, and the path of
+// a pool object of another namespace, ./pool/<name> one of the namespace of
+// the volume. The claims, the grants and the lookups count a pool by its
+// name, so both forms count as one, and a pool of a namespace by its path,
+// as its name.
+func RefName(ref, namespace string) string {
+	if !strings.Contains(ref, naming.Separator) {
+		return ref
+	}
+	p, err := naming.ParseRef(ref, naming.KindPool, namespace)
+	if err != nil {
+		return ref
+	}
+	if p.Namespace != naming.NsSys {
+		return p.String()
+	}
+	return p.Name
+}
+
+// Usable says a volume of the namespace may take its storage from the pool:
+// a pool of the cluster configuration or an implicit one serves every
+// namespace, a pool object its own namespace and the ones its share
+// admits. The system namespace, or none for a node command, uses the pools
+// of the system namespace alone.
+func Usable(p Pooler, namespace string) bool {
+	path := p.Path()
+	switch {
+	case path.IsZero():
+		return true
+	case path.Namespace == namespace:
+		return true
+	case namespace == "" || namespace == naming.NsSys:
+		return path.Namespace == naming.NsSys
+	case path.Namespace != naming.NsSys:
+		return false
+	}
+	share := p.Config().GetStrings(p.Key("share"))
+	return slices.Contains(share, "*") || slices.Contains(share, namespace)
+}
+
 func New(name string, config Config) Pooler {
 	if !config.HasSectionString(sectionName(name)) {
 		return nil
@@ -232,7 +305,7 @@ func New(name string, config Config) Pooler {
 }
 
 func (t *T) Mappings() map[string]string {
-	s := cString(t.config, t.name, "mappings")
+	s := t.GetString("mappings")
 	m := make(map[string]string)
 	for _, e := range strings.Fields(s) {
 		l := strings.SplitN(e, ":", 2)
@@ -288,6 +361,48 @@ func (t *T) SetConfig(c Config) {
 	t.config = c
 }
 
+// SetObject says the pool is the pool object p, its keywords in the DEFAULT
+// section of cfg, node the configuration of the node. Its name is the one of
+// the object, as the one of the section it replaces, and the path of a pool
+// object of a namespace other than system.
+func (t *T) SetObject(p naming.Path, cfg Config, node Config) {
+	t.name = p.Name
+	if p.Namespace != naming.NsSys {
+		// The name of a pool of a namespace is its path, which no
+		// pool of the system namespace takes.
+		t.name = p.String()
+	}
+	t.path = p
+	t.section = "DEFAULT"
+	t.config = cfg
+	t.nodeConfig = node
+}
+
+// Path is the pool object, zero for a pool of the cluster configuration.
+func (t *T) Path() naming.Path {
+	return t.path
+}
+
+// Key is the key of an option of the pool in its configuration: in the
+// DEFAULT section of a pool object, in the pool#<name> section of the
+// cluster configuration.
+func (t *T) Key(option string) key.T {
+	if t.section != "" {
+		return key.New(t.section, option)
+	}
+	return pk(t.name, option)
+}
+
+// NodeConfig is the configuration of the node, where the arrays of the
+// cluster configuration are: the one of the pool, for a pool of the
+// cluster configuration.
+func (t *T) NodeConfig() Config {
+	if t.nodeConfig != nil {
+		return t.nodeConfig
+	}
+	return t.config
+}
+
 func GetStatus(ctx context.Context, t Pooler, withUsage bool) Status {
 	data := NewStatus()
 	data.Type = t.Type()
@@ -332,7 +447,7 @@ func LogicalSize(p Pooler, physical int64) int64 {
 }
 
 func pKey(p Pooler, s string) key.T {
-	return pk(p.Name(), s)
+	return p.Key(s)
 }
 
 func pk(poolName, s string) key.T {
@@ -340,32 +455,32 @@ func pk(poolName, s string) key.T {
 }
 
 func (t *T) GetStrings(s string) []string {
-	k := pk(t.name, s)
+	k := t.Key(s)
 	return t.Config().GetStrings(k)
 }
 
 func (t *T) GetInt(s string) int {
-	k := pk(t.name, s)
+	k := t.Key(s)
 	return t.Config().GetInt(k)
 }
 
 func (t *T) GetString(s string) string {
-	k := pk(t.name, s)
+	k := t.Key(s)
 	return t.Config().GetString(k)
 }
 
 func (t *T) GetStringAs(s, nodename string) string {
-	k := pk(t.name, s)
+	k := t.Key(s)
 	return t.Config().GetStringAs(k, nodename)
 }
 
 func (t *T) GetBool(s string) bool {
-	k := pk(t.name, s)
+	k := t.Key(s)
 	return t.Config().GetBool(k)
 }
 
 func (t *T) GetSize(s string) *int64 {
-	k := pk(t.name, s)
+	k := t.Key(s)
 	return t.Config().GetSize(k)
 }
 
@@ -390,6 +505,7 @@ type fsPooler interface {
 	MkblkOptions() string
 	MkfsOptions() string
 	FSType() string
+	Path() naming.Path
 }
 
 type FS struct {
@@ -433,10 +549,19 @@ func (t *FS) Keywords() []string {
 	} else if len(t.DefaultMkfsOptions) > 0 {
 		data = append(data, fmt.Sprintf("fs#%d.mkfs_opt=%s", t.FsIndex, args.New(t.DefaultMkfsOptions...).String()))
 	}
-	if opts := t.Pool.MntOptions(); opts != "" {
-		data = append(data, fmt.Sprintf("fs#%d.mnt_opt=%s", t.FsIndex, opts))
-	} else if len(t.DefaultMntOptions) > 0 {
-		data = append(data, fmt.Sprintf("fs#%d.mnt_opt=%s", t.FsIndex, args.New(t.DefaultMntOptions...).String()))
+	mntOpt := t.Pool.MntOptions()
+	if mntOpt == "" && len(t.DefaultMntOptions) > 0 {
+		mntOpt = args.New(t.DefaultMntOptions...).String()
+	}
+	if p := t.Pool.Path(); !p.IsZero() && p.Namespace != naming.NsSys {
+		// The storage of a pool of a namespace is the namespace's,
+		// whose content the node mounts as root: no setuid file nor
+		// device node on it is honored. Last, to win over the options
+		// of the pool.
+		mntOpt = strings.TrimPrefix(mntOpt+",nosuid,nodev", ",")
+	}
+	if mntOpt != "" {
+		data = append(data, fmt.Sprintf("fs#%d.mnt_opt=%s", t.FsIndex, mntOpt))
 	}
 	return data
 }

@@ -102,13 +102,23 @@ func ParseKeyMetaRel(line, namespace string) (KeyMeta, error) {
 // configuration of self: "from ." names self, and a relative path is of the
 // namespace of self.
 func ParseKeyMetaRelSelf(line string, self naming.Path) (KeyMeta, error) {
+	return ParseKeyMetaRel(SelfRef(line, self), self.Namespace)
+}
+
+// SelfRef returns the key reference line in the configuration of self, its
+// "from ." naming self written as the path of self. A zero self leaves the
+// line as it is.
+func SelfRef(line string, self naming.Path) string {
+	if self.IsZero() {
+		return line
+	}
 	words := strings.Fields(line)
 	for i := 0; i+1 < len(words); i++ {
 		if words[i] == "from" && words[i+1] == "." {
 			words[i+1] = self.String()
 		}
 	}
-	return ParseKeyMetaRel(strings.Join(words, " "), self.Namespace)
+	return strings.Join(words, " ")
 }
 
 func (t *KeyMeta) RootDecode() ([]byte, error) {

@@ -88,6 +88,10 @@ type Config struct {
 	CLI string `json:"cli,omitempty"`
 	// PWF is the password file for CLI connections or datastore reference
 	PWF string `json:"pwf,omitempty"`
+
+	// path is the array object, zero for an array#<name> section: its
+	// keywords name its own keys from . key <key>.
+	path naming.Path
 }
 
 // T is the driver structure embedding the common disk resource base.
@@ -491,14 +495,15 @@ func (t *T) loadThisArrayConfig(arrayName string) error {
 		return err
 	}
 
-	cfg := node.MergedConfig()
-	if cfg == nil {
-		return fmt.Errorf("no node config available")
+	// The array object a name alone names, system/array/<name>, or else
+	// the array#<name> section of the cluster configuration.
+	drv := node.Array(arrayName)
+	if drv == nil {
+		return fmt.Errorf("array %s: no system/array/%s object, nor array#%s section of an hp3par array", arrayName, arrayName, arrayName)
 	}
-
-	// Get the array section from cluster config
-	sectionName := fmt.Sprintf("array#%s", arrayName)
-
+	cfg := drv.Config()
+	sectionName := drv.Key("").Section
+	config.path = drv.Path()
 	// Get method
 	if v := cfg.GetString(key.T{Section: sectionName, Option: "method"}); v != "" {
 		config.Method = v
@@ -599,7 +604,7 @@ func (t *T) keyFile(arrayName string) (string, error) {
 	if t.keyFileCache != "" {
 		return t.keyFileCache, nil
 	}
-	km, err := datarecv.ParseKeyMetaRelObj(config.Key, t.GetObject())
+	km, err := datarecv.ParseKeyMetaRelObj(datarecv.SelfRef(config.Key, config.path), t.GetObject())
 	if err != nil {
 		t.keyFileCache = ""
 		return "", err
@@ -629,7 +634,7 @@ func (t *T) pwf(arrayName string) (string, error) {
 	if t.pwfCache != "" {
 		return t.pwfCache, nil
 	}
-	km, err := datarecv.ParseKeyMetaRelObj(config.PWF, t.GetObject())
+	km, err := datarecv.ParseKeyMetaRelObj(datarecv.SelfRef(config.PWF, config.path), t.GetObject())
 	if err != nil {
 		t.pwfCache = ""
 		return "", err

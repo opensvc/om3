@@ -15,7 +15,12 @@ import (
 // object leaving its unprovision to the sysadmin keeps from a purge or a
 // delete: the datastores its resources read keys of, and the vol objects its
 // volume resources are.
-var kindsUsedByObjects = naming.NewKinds(naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindVol, naming.KindRegistry, naming.KindStore)
+var kindsUsedByObjects = naming.NewKinds(naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindVol, naming.KindRegistry, naming.KindStore, naming.KindNetwork, naming.KindPool, naming.KindArray)
+
+// kindsUsedByObjectsForceable are the kinds of kindsUsedByObjects a forced
+// purge or delete removes all the same: an array object holds no data, its
+// volumes keeping theirs on the array, and is made again with its keys.
+var kindsUsedByObjectsForceable = naming.NewKinds(naming.KindArray)
 
 // usedByProtectedRefusal says why a purge or a delete of the object is
 // refused upfront, empty when it is not: an object using it leaves its
@@ -32,8 +37,15 @@ var kindsUsedByObjects = naming.NewKinds(naming.KindCfg, naming.KindSec, naming.
 //
 // An instance the sysadmin freed, and declared so with --state-only, uses
 // nothing any more: its purge goes on, so do the ones of what it used.
-func (t *Manager) usedByProtectedRefusal() string {
+//
+// The purge or delete of an array is forced with --force, options carrying
+// it: the volumes using it fail to map their disks until it is made again.
+func (t *Manager) usedByProtectedRefusal(options any) string {
 	if !kindsUsedByObjects.Has(t.path.Kind) {
+		return ""
+	}
+	forceable := kindsUsedByObjectsForceable.Has(t.path.Kind)
+	if forceable && forceAway(options) {
 		return ""
 	}
 	nodesByUser := make(map[naming.Path][]string)
@@ -63,7 +75,11 @@ func (t *Manager) usedByProtectedRefusal() string {
 		sort.Strings(nodes)
 		l = append(l, fmt.Sprintf("%s on %s", p, strings.Join(nodes, ", ")))
 	}
-	return fmt.Sprintf("used by %s, provisioned there with its unprovision disabled (unprovision=false): free it first, unprovisioning it by hand and declaring it with 'instance unprovision --state-only', or remove the reference", strings.Join(l, "; "))
+	reason := fmt.Sprintf("used by %s, provisioned there with its unprovision disabled (unprovision=false): free it first, unprovisioning it by hand and declaring it with 'instance unprovision --state-only', or remove the reference", strings.Join(l, "; "))
+	if forceable {
+		reason += ", or force it with --force, the volumes then failing to map their disks until the array is made again"
+	}
+	return reason
 }
 
 // childInstanceProtected says why the child instance of a relation on a node

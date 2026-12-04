@@ -16,7 +16,7 @@ func (t *Manager) orchestrateFailoverPlacedStart() {
 		t.orchestrateFailoverPlacedStartFromStarted()
 	case instance.MonitorStateStopSuccess:
 		t.orchestrateFailoverPlacedStartFromStopped()
-	case instance.MonitorStateStartFailure:
+	case instance.MonitorStateStartFailure, instance.MonitorStateEvicted:
 		t.orchestratePlacedFromStartFailed()
 	case instance.MonitorStatePrepareFailure:
 		t.done()
@@ -51,7 +51,7 @@ func (t *Manager) orchestrateFlexPlacedStart() {
 		t.orchestrateFlexPlacedStartFromStarted()
 	case instance.MonitorStateStopSuccess:
 		t.transitionTo(instance.MonitorStateIdle)
-	case instance.MonitorStateStartFailure:
+	case instance.MonitorStateStartFailure, instance.MonitorStateEvicted:
 		t.orchestratePlacedFromStartFailed()
 	case instance.MonitorStateUnfreezeProgress:
 	case instance.MonitorStateFreezeProgress:
@@ -83,7 +83,7 @@ func (t *Manager) orchestrateFailoverPlacedStop() {
 		t.donePlacedStop()
 	case instance.MonitorStateReady:
 		t.transitionTo(instance.MonitorStateIdle)
-	case instance.MonitorStateStartFailure:
+	case instance.MonitorStateStartFailure, instance.MonitorStateEvicted:
 		t.orchestratePlacedFromStartFailed()
 	case instance.MonitorStateUnfreezeProgress:
 	case instance.MonitorStateFreezeProgress:
@@ -120,7 +120,7 @@ func (t *Manager) orchestrateFlexPlacedStop() {
 		t.donePlacedStop()
 	case instance.MonitorStateReady:
 		t.transitionTo(instance.MonitorStateIdle)
-	case instance.MonitorStateStartFailure:
+	case instance.MonitorStateStartFailure, instance.MonitorStateEvicted:
 		t.orchestratePlacedFromStartFailed()
 	case instance.MonitorStateUnfreezeProgress:
 	case instance.MonitorStateFreezeProgress:
@@ -416,7 +416,7 @@ func (t *Manager) orchestratePlacedFromStartFailed() {
 	case t.objStatus.Avail == status.Up:
 		t.startedClearIfReached()
 	default:
-		t.loggerWithState().Infof("local instance is start failed -> set done")
+		t.loggerWithState().Infof("local instance is %s -> set done", t.state.State)
 		t.done()
 		t.clearPending()
 	}

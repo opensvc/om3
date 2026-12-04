@@ -14,6 +14,7 @@ import (
 
 	"github.com/opensvc/om3/v3/core/commoncmd"
 	"github.com/opensvc/om3/v3/core/console"
+	"github.com/opensvc/om3/v3/core/naming"
 	commands "github.com/opensvc/om3/v3/core/omcmd"
 	daemonconsole "github.com/opensvc/om3/v3/daemon/console"
 	"github.com/opensvc/om3/v3/util/hostname"
@@ -435,6 +436,7 @@ func newCmdObjectKeyRename(kind string) *cobra.Command {
 func newCmdNetworkList() *cobra.Command {
 	var options commands.CmdNetworkList
 	cmd := &cobra.Command{
+		GroupID: commoncmd.GroupIDQuery,
 		Use:     "list",
 		Short:   "list the cluster networks",
 		Aliases: []string{"ls"},
@@ -4560,6 +4562,11 @@ func newCmdObjectConfigMigrate(kind string) *cobra.Command {
 	commoncmd.FlagObjectSelector(flags, &options.ObjectSelector)
 	commoncmd.FlagsLock(flags, &options.OptsLock)
 	commoncmd.FlagDryRun(flags, &options.DryRun)
+	if naming.Kind(kind) == naming.KindCcfg {
+		commoncmd.FlagMigrateNetworks(flags, &options.Networks)
+		commoncmd.FlagMigrateArrays(flags, &options.Arrays)
+		commoncmd.FlagMigratePools(flags, &options.Pools)
+	}
 	return cmd
 }
 
@@ -4600,8 +4607,9 @@ func newCmdObjectValidateConfig(kind string) *cobra.Command {
 func newCmdPoolList() *cobra.Command {
 	var options commoncmd.CmdPoolList
 	cmd := &cobra.Command{
-		Use:   "list",
-		Short: "list the storage pools",
+		GroupID: commoncmd.GroupIDQuery,
+		Use:     "list",
+		Short:   "list the storage pools",
 		Long: `List the storage pools.
 
 The sizes shown are what a pool can still hand out to volumes, which is the

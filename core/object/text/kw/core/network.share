@@ -1,0 +1,9 @@
+The namespaces whose objects may name the network, or `*` for all of them.
+By default, a network is named by the objects of the system namespace alone.
+
+A share gives the right to join the network, by the `network` keyword of an
+ip, a drbd disk or a container resource: root alone writes the network, its addresses,
+its routes and its filters, which every node applies as root. `om cluster
+config migrate --networks` makes `system/network/<name>` of each
+`network#<name>` section of the cluster configuration with `share = *`, the
+networks of the cluster configuration being named by every namespace.

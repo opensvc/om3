@@ -8,6 +8,7 @@ func (t *Manager) orchestrateUnfrozen() {
 	switch t.state.State {
 	case instance.MonitorStateIdle,
 		instance.MonitorStateStartFailure,
+		instance.MonitorStateEvicted,
 		instance.MonitorStateStartSuccess,
 		instance.MonitorStateStopFailure,
 		instance.MonitorStateStopSuccess,

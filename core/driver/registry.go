@@ -18,6 +18,14 @@ type (
 		// the drivers shows it.
 		Doc string
 
+		// Namespaced says an array or a pool of the driver may be an
+		// object of a namespace other than system: om judges every
+		// connection the driver makes, to endpoints the namespace chose,
+		// and the driver uses nothing of the node a namespace may not.
+		// It is a property of the code, the same on every node, and not
+		// a capability the node probes.
+		Namespaced bool
+
 		// AliasOf is the driver this one is another name of, kept for
 		// the configurations written with it.
 		AliasOf ID
@@ -99,6 +107,21 @@ func SetDoc(id ID, doc string) {
 		drv.Doc = doc
 		All[id] = drv
 	}
+}
+
+// SetNamespaced says the arrays or the pools of the registered driver id may
+// be objects of a namespace other than system: see Driver.Namespaced.
+func SetNamespaced(id ID) {
+	if drv, ok := All[id]; ok {
+		drv.Namespaced = true
+		All[id] = drv
+	}
+}
+
+// IsNamespaced says the arrays or the pools of the driver id may be objects
+// of a namespace other than system: see Driver.Namespaced.
+func IsNamespaced(id ID) bool {
+	return All[id].Namespaced
 }
 
 // RegisterAlias registers id as another name of the driver of, which is

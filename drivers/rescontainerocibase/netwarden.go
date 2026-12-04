@@ -174,13 +174,7 @@ func (t *BT) NetLiveIssue(ctx context.Context) error {
 // netIssue returns what keeps the network filter of the container from
 // being enforced, nil when nothing does.
 func (t *BT) netIssue(ctx context.Context) error {
-	if err := t.netRestartIssue(); err != nil {
-		return err
-	}
-	if err := t.netPlacementIssue(); err != nil {
-		return err
-	}
-	if err := t.Net.Check(t.netTarget()); err != nil {
+	if err := t.netConfigIssue(); err != nil {
 		return err
 	}
 	if i, ok := t.executer.(netFilterIssuer); ok {
@@ -189,6 +183,29 @@ func (t *BT) netIssue(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// netConfigIssue returns what of the configuration of the container and of
+// the node keeps its network filter from being enforced, nil when nothing
+// does: the checks of netIssue that ask nothing of the engine.
+func (t *BT) netConfigIssue() error {
+	if err := t.netRestartIssue(); err != nil {
+		return err
+	}
+	if err := t.netPlacementIssue(); err != nil {
+		return err
+	}
+	return t.Net.Check(t.netTarget())
+}
+
+// netDownStatus adds to the status log of the container not running the
+// reason its start is refused for its network filter, as on a node whose
+// cgroups attach no filter: the start error alone said it. What the engine
+// would say is left to the start, which asks it.
+func (t *BT) netDownStatus() {
+	if err := t.netConfigIssue(); err != nil {
+		t.StatusLog().Warn("%s: a start is refused", err)
+	}
 }
 
 // netApply sets the network filter of the container on the slice of its

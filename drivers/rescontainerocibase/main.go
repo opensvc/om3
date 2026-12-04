@@ -981,6 +981,14 @@ func (t *BT) StatusInfo(ctx context.Context) map[string]any {
 }
 
 func (t *BT) Status(ctx context.Context) status.T {
+	s := t.status(ctx)
+	if s == status.Down {
+		t.netDownStatus()
+	}
+	return s
+}
+
+func (t *BT) status(ctx context.Context) status.T {
 	if !t.Detach {
 		t.Log().Tracef("status n/a on not detach")
 		return status.NotApplicable

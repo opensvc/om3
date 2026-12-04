@@ -562,14 +562,23 @@ func (t *VG) PVs(ctx context.Context) (device.L, error) {
 	return l, nil
 }
 
+// ActiveLVDevices returns the device-mapper devices of the active logical
+// volumes of the volume group, its own only: the name of a device-mapper
+// device of a logical volume escapes a "-" of the group and of the volume
+// names as "--", so the devices of the group "app-db", "app--db-lv", start
+// as the ones of the group "app" do, and are told apart by the group their
+// name says, dmVGName.
 func (t *VG) ActiveLVDevices() (device.L, error) {
 	l := make(device.L, 0)
-	pattern := fmt.Sprintf("/dev/mapper/%s-*", t.VGName)
+	pattern := "/dev/mapper/" + strings.ReplaceAll(t.VGName, "-", "--") + "-*"
 	matches, err := filepath.Glob(pattern)
 	if err != nil {
 		return l, err
 	}
 	for _, p := range matches {
+		if vg, ok := dmVGName(filepath.Base(p)); !ok || vg != t.VGName {
+			continue
+		}
 		switch {
 		case strings.Contains(p, "_rimage_"), strings.Contains(p, "_rmeta_"):
 			continue
@@ -579,6 +588,24 @@ func (t *VG) ActiveLVDevices() (device.L, error) {
 		l = append(l, device.New(p, device.WithLogger(t.Log())))
 	}
 	return l, nil
+}
+
+// dmVGName returns the volume group the name of the device-mapper device of
+// a logical volume says, unescaped: what precedes the first "-" not doubled,
+// a doubled one being a "-" of the name. A name with no such "-" is no
+// logical volume one.
+func dmVGName(name string) (string, bool) {
+	for i := 0; i < len(name); i++ {
+		if name[i] != '-' {
+			continue
+		}
+		if i+1 < len(name) && name[i+1] == '-' {
+			i++
+			continue
+		}
+		return strings.ReplaceAll(name[:i], "--", "-"), true
+	}
+	return "", false
 }
 
 // LVInfos retrieves information about logical volumes (LVs) in the volume group (VG)

@@ -19,6 +19,8 @@ type configNoder struct {
 	cfg *xconfig.T
 }
 
+func (t configNoder) sectionsOnly() {}
+
 func (t configNoder) MergedConfig() *xconfig.T {
 	return t.cfg
 }
@@ -48,7 +50,7 @@ func checkClusterConfig(cfg *xconfig.T) xconfig.Alerts {
 		if _, ok := nw.(Pooler); ok {
 			option = "ranges"
 		}
-		k := key.New("network#"+nw.Name(), option)
+		k := nw.Key(option)
 		alerts = append(alerts, cfg.NewAlertCandidates(k, driver.NewID(driver.GroupNetwork, nw.Type()), err.Error()))
 	}
 	return alerts

@@ -129,7 +129,7 @@ func (t Array) password() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	km, err := datarecv.ParseKeyMetaRelWithFallback(s, naming.NsSys, "password")
+	km, err := datarecv.ParseKeyMetaRelWithFallback(datarecv.SelfRef(s, t.Path()), naming.NsSys, "password")
 	if err != nil {
 		return "", err
 	}

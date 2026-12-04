@@ -2,9 +2,13 @@ package object
 
 import (
 	"context"
+	"slices"
 	"strings"
 
+	"github.com/opensvc/om3/v3/core/driver"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/pool"
+	"github.com/opensvc/om3/v3/util/key"
 )
 
 func (t *Node) ShowPoolsByName(ctx context.Context, name string) pool.StatusList {
@@ -26,39 +30,85 @@ func (t *Node) ShowPools(ctx context.Context) pool.StatusList {
 	return l
 }
 
+// Pools returns the pools of the node: the pool#<name> sections of the
+// cluster configuration, in their order, a pool object of the system
+// namespace replacing the section of its name, then the other pool objects
+// of the system namespace by name, the pool objects of the other namespaces
+// by path, which is their name, and the implicit shm and default pools when
+// nothing names them. A pool object of a namespace other than system whose
+// driver is not namespaced is none: see driver.Namespaced.
 func (t *Node) Pools() []pool.Pooler {
 	l := make([]pool.Pooler, 0)
 	config := t.MergedConfig()
-	hasSHM := false
-	hasDefault := false
-
 	for _, name := range t.ListPools() {
-		p := pool.New(name, config)
+		var p pool.Pooler
+		if strings.Contains(name, naming.Separator) {
+			if path, err := naming.ParsePath(name); err == nil {
+				p = newPoolFromObject(path, config)
+			}
+		} else {
+			switch path := (naming.Path{Namespace: naming.NsSys, Kind: naming.KindPool, Name: name}); {
+			case path.Exists():
+				p = newPoolFromObject(path, config)
+			case config.HasSectionString("pool#" + name):
+				p = pool.New(name, config)
+			case name == "shm":
+				p = implicitPool("shm", "shm", config)
+			case name == "default":
+				// A loop file is what the size of a volume is a
+				// limit of, with nothing to set up. In a directory,
+				// a volume could fill the disk of the node whatever
+				// size the namespace claimed.
+				p = implicitPool("default", "loop", config)
+			}
+		}
 		if p == nil {
 			continue
 		}
-		if p.Type() == "shm" {
-			hasSHM = true
-		}
-		if p.Name() == "default" {
-			hasDefault = true
-		}
 		l = append(l, p)
 	}
-	if !hasSHM {
-		if p := implicitPool("shm", "shm", config); p != nil {
-			l = append(l, p)
-		}
-	}
-	if !hasDefault {
-		// A loop file is what the size of a volume is a limit of, with nothing
-		// to set up. In a directory, a volume could fill the disk of the node
-		// whatever size the namespace claimed.
-		if p := implicitPool("default", "loop", config); p != nil {
-			l = append(l, p)
-		}
-	}
 	return l
+}
+
+// poolObjectPaths returns the pool objects installed on the node, of every
+// namespace, sorted by path. It is replaced by the tests.
+var poolObjectPaths = func() naming.Paths {
+	paths, err := naming.InstalledPaths()
+	if err != nil {
+		return nil
+	}
+	l := make(naming.Paths, 0)
+	for _, p := range paths {
+		if p.Kind == naming.KindPool {
+			l = append(l, p)
+		}
+	}
+	slices.SortFunc(l, func(a, b naming.Path) int { return strings.Compare(a.String(), b.String()) })
+	return l
+}
+
+// newPoolFromObject returns the pool the pool object describes, nil when
+// its type names no driver, or a driver whose pools are not namespaced for
+// a pool object of a namespace other than system, the arrays of the cluster
+// configuration read in node.
+func newPoolFromObject(path naming.Path, node pool.Config) pool.Pooler {
+	o, err := NewPool(path, WithVolatile(true))
+	if err != nil {
+		return nil
+	}
+	cfg := o.Config()
+	poolType := cfg.GetString(key.New("DEFAULT", "type"))
+	if path.Namespace != naming.NsSys && !driver.IsNamespaced(driver.NewID(driver.GroupPool, poolType)) {
+		return nil
+	}
+	fn := pool.Driver(poolType)
+	if fn == nil {
+		return nil
+	}
+	p := fn()
+	p.SetDriver(poolType)
+	p.SetObject(path, cfg, node)
+	return p
 }
 
 // implicitPool returns a pool the node has with no configuration section,
@@ -76,26 +126,39 @@ func implicitPool(name, poolType string, config pool.Config) pool.Pooler {
 	return p
 }
 
+// ListPools returns the names of the pools of the node, in the order Pools
+// returns them, a pool object of a namespace other than system named by its
+// path.
 func (t *Node) ListPools() []string {
+	objects := make(map[string]bool)
+	for _, p := range poolObjectPaths() {
+		if p.Namespace == naming.NsSys {
+			objects[p.Name] = true
+		}
+	}
 	l := make([]string, 0)
-	var hasSHM, hasDefault bool
 	for _, s := range t.MergedConfig().SectionStrings() {
-		if !strings.HasPrefix(s, "pool#") {
+		name, ok := strings.CutPrefix(s, "pool#")
+		if !ok {
 			continue
 		}
-		name := s[5:]
-		if name == "shm" {
-			hasSHM = true
-		} else if name == "default" {
-			hasDefault = true
+		l = append(l, name)
+		delete(objects, name)
+	}
+	others := make([]string, 0)
+	for _, p := range poolObjectPaths() {
+		switch {
+		case p.Namespace != naming.NsSys:
+			others = append(others, p.String())
+		case objects[p.Name]:
+			l = append(l, p.Name)
 		}
-		l = append(l, s[5:])
 	}
-	if !hasSHM {
-		l = append(l, "shm")
-	}
-	if !hasDefault {
-		l = append(l, "default")
+	l = append(l, others...)
+	for _, name := range []string{"shm", "default"} {
+		if !slices.Contains(l, name) {
+			l = append(l, name)
+		}
 	}
 	return l
 }

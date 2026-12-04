@@ -1,0 +1,3 @@
+The keyring of the client, a key of the array object, `from . key keyring`,
+or of a sec whose share admits the namespace of the array. The nodes install
+it in a file read by root alone, handed to the rbd and ceph commands.

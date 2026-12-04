@@ -43,6 +43,7 @@ var goingUpStates = []instance.MonitorState{
 // up.
 var failedUpStates = []instance.MonitorState{
 	instance.MonitorStateStartFailure,
+	instance.MonitorStateEvicted,
 	instance.MonitorStateProvisionFailure,
 	instance.MonitorStateWaitAffinityFailure,
 }

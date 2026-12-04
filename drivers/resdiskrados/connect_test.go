@@ -1,11 +1,14 @@
 package resdiskrados
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/drivers/arrayceph"
 	"github.com/opensvc/om3/v3/util/command"
 )
 
@@ -51,4 +54,30 @@ func TestTheErrorOfACommandNotConnectedSaysSo(t *testing.T) {
 	require.Error(t, other)
 	assert.NotContains(t, rbdError(other).Error(), "couldn't connect")
 	assert.NoError(t, rbdError(nil))
+}
+
+// A disk on a ceph array reaches the cluster of the array, from the
+// namespace of its object, and neither the keyring nor the configuration a
+// keyword names.
+func TestADiskOnAnArrayReachesItsCluster(t *testing.T) {
+	prev := connectArray
+	t.Cleanup(func() { connectArray = prev })
+	var asked []string
+	connectArray = func(ref string, reader naming.Path) (*arrayceph.Conn, error) {
+		asked = append(asked, reader.String()+" "+ref)
+		return &arrayceph.Conn{Monitors: []string{"10.0.0.1"}, ClientID: "tenant1", Keyring: "/run/k"}, nil
+	}
+	p, err := naming.ParsePath("ns1/vol/v1")
+	require.NoError(t, err)
+	r := &T{Array: "ns1/array/ceph1", Path: p}
+	args, err := r.rbdLocalArgs()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"--conf", "/dev/null", "--mon_host", "10.0.0.1", "--id", "tenant1", "--keyring", "/run/k"}, args)
+	assert.Equal(t, []string{"ns1/vol/v1 ns1/array/ceph1"}, asked)
+	assert.Equal(t, "ns1 ns1/array/ceph1", r.clusterKey())
+
+	r = &T{Array: "ns1/array/ceph1", Path: p, Config: "from ./cfg/ceph key ceph.conf"}
+	_, err = r.rbdLocalArgs()
+	assert.ErrorContains(t, err, "unset keyring and config")
+	assert.ErrorContains(t, r.PreMove(context.Background(), "n2"), "mapped on n2 by its start there")
 }

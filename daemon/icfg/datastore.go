@@ -13,7 +13,7 @@ import (
 // of the keys are not published.
 func dataStoreConfig(kind naming.Kind, cf *xconfig.T) *instance.DataStoreConfig {
 	switch kind {
-	case naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindRegistry, naming.KindStore:
+	case naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindRegistry, naming.KindStore, naming.KindArray:
 	default:
 		return nil
 	}

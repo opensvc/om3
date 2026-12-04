@@ -17,6 +17,8 @@ import (
 
 type provisionCreatesKey struct{}
 
+type peerRecordedKey struct{}
+
 // WithProvisionCreates says, to the preflight of a resource, whether its
 // configuration sets a keyword used only to provision it, as a template or a
 // virt-install command: its provision creates what it names, and what exists
@@ -30,6 +32,28 @@ func WithProvisionCreates(ctx context.Context, v bool) context.Context {
 // names, as WithProvisionCreates set it.
 func ProvisionCreates(ctx context.Context) bool {
 	v, _ := ctx.Value(provisionCreatesKey{}).(bool)
+	return v
+}
+
+// WithPeerRecorded says, to the preflight of a shared resource, that the
+// instance of a peer records it: the leader made it, for every node, and
+// what the shared storage holds of its name is the resource itself. The
+// preflight then leaves out what is about that shared thing, a volume group
+// or a logical volume existing, a signature on its device, and keeps what
+// is about the node, a mount point busy, a device mounted or held.
+//
+// It is a peer of the same object recording a resource of the same id: a
+// foreign volume group of the same name on the storage of this node is not
+// told apart by its identity, its uuid or the wwid of its physical volumes,
+// which a later check may compare.
+func WithPeerRecorded(ctx context.Context, v bool) context.Context {
+	return context.WithValue(ctx, peerRecordedKey{}, v)
+}
+
+// PeerRecorded says the instance of a peer records the shared resource, as
+// WithPeerRecorded set it.
+func PeerRecorded(ctx context.Context) bool {
+	v, _ := ctx.Value(peerRecordedKey{}).(bool)
 	return v
 }
 
@@ -102,6 +126,7 @@ func getProvisionStatus(ctx context.Context, t Driver) ProvisionStatus {
 		data.State = state
 	}
 	data.Mtime = provisionedFileModTime(t)
+	data.Recorded = ProvisionRecorded(t)
 	return data
 }
 

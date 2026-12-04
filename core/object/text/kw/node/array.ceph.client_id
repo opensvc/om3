@@ -1,0 +1,2 @@
+The ceph client the nodes reach the cluster as, without the `client.` prefix,
+as the `--id` of the rbd and ceph commands.

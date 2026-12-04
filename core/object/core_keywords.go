@@ -438,7 +438,7 @@ var keywordStore = keywords.Store{
 		Converter: xconfig.NodesConverter,
 		Default:   "*",
 		Inherit:   keywords.InheritHead,
-		Kind:      naming.NewKinds(naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindNscfg, naming.KindRegistry, naming.KindStore),
+		Kind:      naming.NewKinds(naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindNscfg, naming.KindRegistry, naming.KindStore, naming.KindNetwork, naming.KindArray, naming.KindPool),
 		Option:    "nodes",
 		Group:     objectGroupNodes.ID,
 		Scopable:  true,
@@ -666,6 +666,19 @@ var keywordStore = keywords.Store{
 		Text:      keywords.NewText(fs, "text/kw/core/share"),
 	},
 
+	// Users
+	{
+		Converter: converters.List,
+		Default:   "{namespace}",
+		Example:   "ns1 ns2",
+		Kind:      naming.NewKinds(naming.KindUsr),
+		Option:    "share",
+		Group:     objectGroupSharing.ID,
+		Scopable:  false,
+		Section:   "DEFAULT",
+		Text:      keywords.NewText(fs, "text/kw/core/usr.share"),
+	},
+
 	// Namespaces
 	{
 		Example:  "allow address 10.20.0.0/24 for sftp deny any",
@@ -688,6 +701,43 @@ var keywordStore = keywords.Store{
 		Scopable:  false,
 		Section:   "DEFAULT",
 		Text:      keywords.NewText(fs, "text/kw/core/store.share"),
+	},
+
+	// Networks
+	{
+		Converter: converters.List,
+		Default:   "{namespace}",
+		Example:   "ns1 ns2",
+		Kind:      naming.NewKinds(naming.KindNetwork),
+		Option:    "share",
+		Group:     objectGroupSharing.ID,
+		Scopable:  false,
+		Section:   "DEFAULT",
+		Text:      keywords.NewText(fs, "text/kw/core/network.share"),
+	},
+
+	// Arrays and pools
+	{
+		Converter: converters.List,
+		Default:   "{namespace}",
+		Example:   "ns1 ns2",
+		Kind:      naming.NewKinds(naming.KindArray),
+		Option:    "share",
+		Group:     objectGroupSharing.ID,
+		Scopable:  false,
+		Section:   "DEFAULT",
+		Text:      keywords.NewText(fs, "text/kw/core/array.share"),
+	},
+	{
+		Converter: converters.List,
+		Default:   "{namespace}",
+		Example:   "ns1 ns2",
+		Kind:      naming.NewKinds(naming.KindPool),
+		Option:    "share",
+		Group:     objectGroupSharing.ID,
+		Scopable:  false,
+		Section:   "DEFAULT",
+		Text:      keywords.NewText(fs, "text/kw/core/pool.share"),
 	},
 
 	// Registries
@@ -1356,6 +1406,7 @@ func KeywordStoreWithDrivers(kind naming.Kind) keywords.Store {
 	} else {
 		store = keywordStore.WithKind(kind)
 	}
+	store = append(store, sectionKindKeywordStore(kind)...)
 	for _, drvID := range driver.List() {
 		factory := resource.NewResourceFunc(drvID)
 		if factory == nil {

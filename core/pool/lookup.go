@@ -3,9 +3,11 @@ package pool
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/volaccess"
 	"github.com/opensvc/om3/v3/core/xconfig"
 	"github.com/opensvc/om3/v3/util/hostname"
@@ -98,6 +100,10 @@ func (t Lookup) Do(ctx context.Context) (Pooler, error) {
 	l := NewStatusList()
 	m := make(map[string]Pooler)
 	for _, p := range t.manager.Pools() {
+		if !Usable(p, t.Namespace) {
+			// A pool the namespace may not use is not said either.
+			continue
+		}
 		if t.Name != "" && t.Name != p.Name() {
 			cause = append(cause, fmt.Sprintf("[%s] not matching name %s", p.Name(), t.Name))
 			continue
@@ -164,6 +170,7 @@ func (t Lookup) Do(ctx context.Context) (Pooler, error) {
 	if len(l) == 0 {
 		return nil, fmt.Errorf("no pool matching criteria: %s", strings.Join(cause, " "))
 	}
+	l = t.preferOwn(l, m)
 	weight := func(p1, p2 *StatusItem) bool {
 		if !t.Shared {
 			p1shared := p1.HasCapability(CapShared)
@@ -350,4 +357,20 @@ func (t Lookup) localRoomCause(ctx context.Context, p Pooler, need int64) string
 			p.Name(), sizeconv.BSize(float64(usage.Free)), sizeconv.BSize(float64(need)))
 	}
 	return ""
+}
+
+// preferOwn keeps, of the pools matching the lookup, the ones of the
+// namespace of the volume when one matches: a namespace takes its own
+// storage first, then the one the system namespace shares with it.
+func (t Lookup) preferOwn(l StatusList, m map[string]Pooler) StatusList {
+	if t.Namespace == "" || t.Namespace == naming.NsSys {
+		return l
+	}
+	own := slices.DeleteFunc(slices.Clone(l), func(item StatusItem) bool {
+		return m[item.Name].Path().Namespace != t.Namespace
+	})
+	if len(own) == 0 {
+		return l
+	}
+	return own
 }

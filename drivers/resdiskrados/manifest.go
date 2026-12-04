@@ -62,6 +62,13 @@ var (
 			Text:     keywords.NewText(fs, "text/kw/keyring"),
 		},
 		{
+			Attr:    "Array",
+			Option:  "array",
+			Group:   resdisk.GroupAccess.ID,
+			Example: "ns1/array/ceph1",
+			Text:    keywords.NewText(fs, "text/kw/array"),
+		},
+		{
 			Attr:     "Config",
 			Option:   "config",
 			Group:    resdisk.GroupAccess.ID,
@@ -95,6 +102,7 @@ func (t *T) Manifest() *manifest.T {
 	m.Kinds.Or(naming.KindSvc, naming.KindVol)
 	m.Add(
 		manifest.ContextObjectFQDN,
+		manifest.ContextObjectPath,
 	)
 	m.AddKeywords(resdisk.BaseKeywords...)
 	m.AddKeywords(kws...)

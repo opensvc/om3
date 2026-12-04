@@ -138,7 +138,7 @@ func (t *Array) materialize(s string) (string, error) {
 	if s == "" || strings.HasPrefix(s, "/") {
 		return s, nil
 	}
-	km, err := datarecv.ParseKeyMetaRel(s, naming.NsSys)
+	km, err := datarecv.ParseKeyMetaRel(datarecv.SelfRef(s, t.Path()), naming.NsSys)
 	if err != nil {
 		return "", err
 	}

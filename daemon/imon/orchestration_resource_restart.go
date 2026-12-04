@@ -149,8 +149,25 @@ func (t *Manager) doMonitorAction(rid string, action instance.MonitorAction) {
 	case instance.MonitorActionSwitch:
 		t.createPendingWithDuration(stopDuration)
 		t.disableMonitor("monitor action switch stopping")
-		t.queueAction(t.crmStop, instance.MonitorStateStopProgress, instance.MonitorStateStartFailure, instance.MonitorStateStopFailure)
+		// The instance stopped is evicted, and not start failed: no
+		// start failed, the node is left out of the placement for a
+		// resource the monitor found down.
+		t.evictReason = t.switchReason(rid)
+		t.queueAction(t.crmStop, instance.MonitorStateStopProgress, instance.MonitorStateEvicted, instance.MonitorStateStopFailure)
 	}
+}
+
+// switchReason says why the monitor action switch stops the instance: the
+// resource rid the monitor found down, and its status.
+func (t *Manager) switchReason(rid string) string {
+	const s = "stopped by the monitor action switch"
+	if rid == "" {
+		return s
+	}
+	if rs, ok := t.instStatus[t.localhost].Resources[rid]; ok {
+		return fmt.Sprintf("%s: %s %s", s, rid, rs.Status)
+	}
+	return fmt.Sprintf("%s: %s", s, rid)
 }
 
 // doPreMonitorAction executes a user-defined command before imon runs the
@@ -274,7 +291,7 @@ func (t *Manager) orchestrateResourceRestart() {
 
 	// ignore if the instance is not idle, start failed or stop failed.
 	switch instMonitor.State {
-	case instance.MonitorStateIdle, instance.MonitorStateStartFailure, instance.MonitorStateStopFailure:
+	case instance.MonitorStateIdle, instance.MonitorStateStartFailure, instance.MonitorStateEvicted, instance.MonitorStateStopFailure:
 		// pass
 	default:
 		t.log.Tracef("skip restart: state=%s", instMonitor.State)
@@ -460,6 +477,7 @@ func (t *Manager) resourceRestart(resourceRids []string, standby bool) {
 	case instance.MonitorStateIdle,
 		instance.MonitorStateReady,
 		instance.MonitorStateStartFailure,
+		instance.MonitorStateEvicted,
 		instance.MonitorStateStopFailure:
 	default:
 		reason = fmt.Sprintf("state is %s", t.state.State)

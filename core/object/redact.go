@@ -84,7 +84,7 @@ func IsSecretKey(kind naming.Kind, k key.T, sectionType string) bool {
 func isSecretKey(store keywords.Store, kind naming.Kind, k key.T, sectionType string) bool {
 	// A datastore holds its keys as the values of the data section, so
 	// there is no keyword to declare and all of them are secret.
-	if (kind == naming.KindSec || kind == naming.KindUsr || kind == naming.KindRegistry || kind == naming.KindStore) && k.Section == "data" {
+	if (kind == naming.KindSec || kind == naming.KindUsr || kind == naming.KindRegistry || kind == naming.KindStore || kind == naming.KindArray) && k.Section == "data" {
 		return true
 	}
 	kw := store.Lookup(key.New(k.Section, k.BaseOption()), kind, sectionType)

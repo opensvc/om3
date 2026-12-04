@@ -14,6 +14,7 @@ func (t *Manager) orchestrateDeleted() {
 		instance.MonitorStateFreezeFailure,
 		instance.MonitorStateProvisionFailure,
 		instance.MonitorStateStartFailure,
+		instance.MonitorStateEvicted,
 		instance.MonitorStateStopFailure,
 		instance.MonitorStateUnfreezeFailure,
 		instance.MonitorStateUnprovisionFailure:

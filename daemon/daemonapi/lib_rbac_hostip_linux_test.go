@@ -20,6 +20,7 @@ type fakeNetwork struct {
 
 func (t fakeNetwork) Type() string        { return t.typ }
 func (t fakeNetwork) IsClusterWide() bool { return t.typ == "lan" }
+func (t fakeNetwork) Path() naming.Path   { return naming.Path{} }
 
 // fakeNetworks has san a lan network and default a bridge one.
 func fakeNetworks(t *testing.T) {

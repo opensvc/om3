@@ -1,0 +1,12 @@
+The namespaces whose objects may install the keys of the user in their
+volumes, or `*` for all of them. By default, the keys of a user are
+installed by the objects of its own namespace alone, the system namespace.
+
+A share hands the password and the certificate private key of the user to
+the objects of the namespaces named, which then authenticate to the api as
+that user, with its grants: a service account. Root alone reads the keys of
+a user, so root alone sets its share.
+
+A volume of a namespace installs them with
+`install = /certs/ from system/usr/<name> key *`, or the deprecated
+`secrets = usr/<name>/*:/certs/`.

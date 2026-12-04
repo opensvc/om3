@@ -1,6 +1,7 @@
 package naming
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
@@ -46,6 +47,23 @@ const (
 	// one the sync.store resources of the objects naming it write their
 	// runs into, its keys encrypted as the ones of a sec
 	KindStore Kind = "store"
+
+	// KindNetwork is the kind of objects describing a network the cluster
+	// offers, the keywords of a network#<name> section of the cluster
+	// configuration in its DEFAULT section, and the namespaces its share
+	// lets name it. It holds no key.
+	KindNetwork Kind = "network"
+
+	// KindArray is the kind of objects describing a storage array the
+	// cluster offers, the keywords of an array#<name> section of the
+	// cluster configuration in its DEFAULT section, the keys reaching it
+	// encrypted as the ones of a sec.
+	KindArray Kind = "array"
+
+	// KindPool is the kind of objects describing a storage pool the
+	// cluster offers, the keywords of a pool#<name> section of the cluster
+	// configuration in its DEFAULT section. It holds no key.
+	KindPool Kind = "pool"
 )
 
 var (
@@ -59,6 +77,9 @@ var (
 		string(KindNscfg):    nil,
 		string(KindRegistry): nil,
 		string(KindStore):    nil,
+		string(KindNetwork):  nil,
+		string(KindArray):    nil,
+		string(KindPool):     nil,
 	}
 
 	KindDataStore = []Kind{
@@ -67,11 +88,14 @@ var (
 		KindUsr,
 	}
 
+	// KindKeyStore are the kinds of the objects holding keys encrypted
+	// as the ones of a sec.
 	KindKeyStore = []Kind{
 		KindSec,
 		KindUsr,
 		KindRegistry,
 		KindStore,
+		KindArray,
 	}
 
 	KindAll = []Kind{
@@ -84,6 +108,9 @@ var (
 		KindNscfg,
 		KindRegistry,
 		KindStore,
+		KindNetwork,
+		KindArray,
+		KindPool,
 	}
 
 	KindStrings = []string{
@@ -96,6 +123,9 @@ var (
 		string(KindNscfg),
 		string(KindRegistry),
 		string(KindStore),
+		string(KindNetwork),
+		string(KindArray),
+		string(KindPool),
 	}
 )
 
@@ -186,4 +216,11 @@ func (t Kinds) String() string {
 	}
 	sort.Strings(l)
 	return strings.Join(l, "|")
+}
+
+// HoldsKeys says the objects of the kind hold keys, which the key commands
+// manage: a datastore, or a registry, a store or an array, whose keys are
+// encrypted as the ones of a sec.
+func (t Kind) HoldsKeys() bool {
+	return slices.Contains(KindDataStore, t) || slices.Contains(KindKeyStore, t)
 }

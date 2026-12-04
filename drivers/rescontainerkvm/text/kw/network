@@ -10,3 +10,7 @@ first boot, so a lan needs the `image` keyword.
 A guest on an om network can not be moved live.
 
 Needs a `virt-install` with the `--xml` option, 3.0 or later, which gives the guest the taps om filters.
+
+The name is the one of a `network#<name>` section of the cluster
+configuration, or of a network object, `system/network/<name>`, which an
+object of another namespace names when its `share` admits the namespace.

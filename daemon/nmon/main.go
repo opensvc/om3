@@ -449,6 +449,13 @@ func (t *Manager) startSubscriptions() {
 
 	sub.AddFilter(&msgbus.DaemonListenerUpdated{})
 
+	// The network objects, offered from the system namespace, are set up
+	// again when their configuration changes or is deleted, as the network
+	// sections of the cluster configuration are.
+	labelSystem := pubsub.Label{"namespace", naming.NsSys}
+	sub.AddFilter(&msgbus.InstanceConfigUpdated{}, labelSystem, t.labelLocalhost)
+	sub.AddFilter(&msgbus.InstanceConfigDeleted{}, labelSystem, t.labelLocalhost)
+
 	sub.AddFilter(&msgbus.ForgetPeer{})
 	sub.AddFilter(&msgbus.HeartbeatMessageTypeUpdated{})
 	sub.AddFilter(&msgbus.HeartbeatRotateRequest{}, t.labelLocalhost)
@@ -624,6 +631,8 @@ func (t *Manager) worker() {
 				t.onConfigFileUpdated(c)
 			case *msgbus.DaemonListenerUpdated:
 				t.onDaemonListenerUpdated(c)
+			case *msgbus.InstanceConfigDeleted:
+				t.onNetworkObjectChanged(c.Path)
 			case *msgbus.ForgetPeer:
 				t.onForgetPeer(c)
 			case *msgbus.JoinRequest:
@@ -633,9 +642,12 @@ func (t *Manager) worker() {
 			case *msgbus.HeartbeatMessageTypeUpdated:
 				t.onHeartbeatMessageTypeUpdated(c)
 			case *msgbus.InstanceConfigUpdated:
-				if c.Path == naming.SecCert || c.Path == naming.SecCa {
+				switch {
+				case c.Path.Kind == naming.KindNetwork:
+					t.onNetworkObjectChanged(c.Path)
+				case c.Path == naming.SecCert || c.Path == naming.SecCa:
 					t.onCertChanged(c.Node)
-				} else {
+				case c.Path == naming.SecHb:
 					t.onInstanceConfigUpdated(c)
 				}
 			case *msgbus.InstanceStatusDeleted:

@@ -1,0 +1,5 @@
+The ceph array whose cluster holds the image, by path, as a rados pool resting
+on it writes it: the rbd commands reach the monitors of the array as its
+client, with its keyring, and not the ceph configuration of the node, nor
+the keyring and the config keywords, which are then left unset. The array
+is one of the namespace of the object, or one whose share admits it.

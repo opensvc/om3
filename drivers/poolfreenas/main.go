@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/opensvc/om3/v3/core/array"
 	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/pool"
 	"github.com/opensvc/om3/v3/core/xconfig"
@@ -112,8 +113,7 @@ func (t T) Usage(ctx context.Context) (pool.Usage, error) {
 
 func (t T) array() *arrayfreenas.Array {
 	a := arrayfreenas.New()
-	a.SetName(t.arrayName())
-	a.SetConfig(t.Config().(*xconfig.T))
+	array.Bind(a, t.arrayName(), t.NodeConfig().(*xconfig.T))
 	return a
 }
 

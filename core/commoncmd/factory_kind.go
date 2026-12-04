@@ -153,15 +153,23 @@ func NewCmdNetwork() *cobra.Command {
 		Use:     "network",
 		Short:   "manage backend networks",
 		Aliases: []string{"net"},
-		Long:    "A backend network provides ip addresses to svc objects via ip.cni resources. These addresses are automatically allocated, accessible from all cluster nodes, and resolved by the cluster dns.",
+		Long: `A backend network provides ip addresses to svc objects via ip.cni resources. These addresses are automatically allocated, accessible from all cluster nodes, and resolved by the cluster dns.
+
+A network is a network#<name> section of the cluster configuration, or a
+network object of the system namespace, system/network/<name>, its keywords
+in the DEFAULT section, which root alone writes. A network object is named
+by the resources of the namespaces its share keyword names, and replaces a
+section of the same name. om cluster config migrate --networks makes
+network objects of the sections.`,
 	}
 }
 
 // NewCmdNetworkIP creates the "ip" subcommand for network
 func NewCmdNetworkIP() *cobra.Command {
 	return &cobra.Command{
-		Use:   "ip",
-		Short: "manage ip on backend networks",
+		GroupID: GroupIDSubsystems,
+		Use:     "ip",
+		Short:   "manage ip on backend networks",
 	}
 }
 
@@ -171,13 +179,27 @@ func NewCmdPool() *cobra.Command {
 		GroupID: GroupIDSubsystems,
 		Use:     "pool",
 		Short:   "manage storage pools",
-		Long:    " A pool is a vol provider. Pools abstract the hardware and software specificities of the cluster infrastructure.",
+		Long: `A pool is a vol provider. Pools abstract the hardware and software specificities of the cluster infrastructure.
+
+A pool is a pool#<name> section of the cluster configuration, or a pool
+object of the system namespace, system/pool/<name>, its keywords in the
+DEFAULT section, which root alone writes. A pool object replaces a section
+of the same name, and a volume names it by its name or by its path. om
+cluster config migrate --pools makes pool objects of the sections, with
+share = *.
+
+A rados pool resting on a ceph array may also be an object of another
+namespace, <namespace>/pool/<name>, which its administrator writes. A
+volume of a namespace takes a pool of its namespace first, then a pool
+of the system namespace whose share admits it, or a pool section. The
+filesystems of a pool of a namespace are mounted nosuid and nodev.`,
 	}
 }
 
 // NewCmdPoolVolume creates the "volume" subcommand for pool
 func NewCmdPoolVolume() *cobra.Command {
 	return &cobra.Command{
+		GroupID: GroupIDSubsystems,
 		Use:     "volume",
 		Short:   "manage storage pool volumes",
 		Aliases: []string{"vol"},

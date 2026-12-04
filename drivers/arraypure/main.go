@@ -20,6 +20,7 @@ import (
 	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/util/sizeconv"
+	"github.com/opensvc/om3/v3/util/uri"
 	"github.com/opensvc/om3/v3/util/xmap"
 )
 
@@ -373,7 +374,7 @@ func (t *Array) privateKey() ([]byte, error) {
 	if ref == "" {
 		return nil, fmt.Errorf("%s: the private_key keyword must name the key the login token is signed with, as in \"from %s/sec/array1 key private_key\"", t.Name(), naming.NsSys)
 	}
-	km, err := datarecv.ParseKeyMetaRelWithFallback(ref, naming.NsSys, "private_key")
+	km, err := datarecv.ParseKeyMetaRelWithFallback(datarecv.SelfRef(ref, t.Path()), naming.NsSys, "private_key")
 	if err != nil {
 		return nil, err
 	}
@@ -437,9 +438,7 @@ func (t *Array) newToken(ctx context.Context) error {
 	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Add("Accept", "application/json")
 
-	client := http.DefaultClient
-
-	resp, err := client.Do(req)
+	resp, err := t.httpClient().Do(req)
 	if err != nil {
 		return err
 	}
@@ -477,9 +476,16 @@ func (t *Array) client() (*pure1.Client, error) {
 	return pureCli, nil
 }
 
+// httpClient returns the client the api of the array is talked to through.
+// The array is one of the cluster configuration, root's: the client is held
+// to no SSRF address rule, and follows a redirect of a download only, at
+// most 5 times and never from https to http, as the one of a freenas array.
+func (t *Array) httpClient() *http.Client {
+	return uri.TrustedHttpClient()
+}
+
 func (c *Array) Do(req *http.Request, v interface{}, reestablishSession bool) (*http.Response, error) {
-	client := &http.Client{}
-	resp, err := client.Do(req)
+	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("do request failed: %w", err)
 	}

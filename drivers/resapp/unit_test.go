@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/core/resource"
 	"github.com/opensvc/om3/v3/testhelper"
 	"github.com/opensvc/om3/v3/util/executable"
 	"github.com/opensvc/om3/v3/util/pg"
@@ -212,4 +213,22 @@ func TestUnitHoldsFollowsTheUnitRunning(t *testing.T) {
 
 	hasSystemd = func() bool { return false }
 	assert.False(t, r.UnitHolds(ctx), "no systemd")
+}
+
+// The status of an application not running says why its start is refused
+// for its network filter, the start error alone saying it before: a node
+// whose cgroups attach no filter, a process group that is no slice. With no
+// rule, it says nothing of it.
+func TestTheDownStatusSaysWhyTheStartIsRefused(t *testing.T) {
+	r := newUnitT(t)
+	r.NetDownStatus()
+	assert.Zero(t, r.StatusLog().(*resource.StatusLog).Len(), "no rule")
+
+	r.Net.Rules = "allow node n2"
+	r.SetPG(&pg.Config{})
+	r.NetDownStatus()
+	entries := r.StatusLog().(*resource.StatusLog).Entries()
+	require.Len(t, entries, 1)
+	assert.Equal(t, resource.WarnLevel, entries[0].Level)
+	assert.Equal(t, "netwarden: net_rules can not be applied: the process group is no systemd slice: a start is refused", entries[0].Message)
 }

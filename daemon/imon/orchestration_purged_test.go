@@ -135,7 +135,7 @@ func TestAPurgeLeaderGoesOnPastANonLeaderFailedUnprovisioned(t *testing.T) {
 	require.False(t, m.state.OrchestrationIsDone)
 
 	queued := make([]instance.MonitorState, 0)
-	testQueueAction = func(newState instance.MonitorState) {
+	testQueueAction = func(newState, _, _ instance.MonitorState) {
 		queued = append(queued, newState)
 	}
 	t.Cleanup(func() { testQueueAction = nil })

@@ -14,6 +14,7 @@ import (
 
 	"github.com/opensvc/om3/v3/core/ipam"
 	"github.com/opensvc/om3/v3/core/keyop"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/netstatus"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/rawconfig"
@@ -89,10 +90,22 @@ func Setup(n *object.Node, names ...string) error {
 			errs = append(errs, err)
 		}
 		saveStatus(nw, err)
-		if nw.NeedCommit() {
-			needCommit = append(needCommit, nw.Name())
-			kops = append(kops, nw.Kops()...)
+		if !nw.NeedCommit() {
+			continue
 		}
+		if p := nw.Path(); !p.IsZero() {
+			// The subnets a node allocates are written in the
+			// network object, as they were in its section.
+			if err := commitObjectNetwork(p, nw.Kops()); err != nil {
+				nw.Log().Errorf("network setup: commit config changes on %s: %s", p, err)
+				errs = append(errs, err)
+			} else {
+				n.Log().Infof("network setup: commit config changes on %s", p)
+			}
+			continue
+		}
+		needCommit = append(needCommit, nw.Name())
+		kops = append(kops, nw.Kops()...)
 	}
 	if len(needCommit) > 0 {
 		n.Log().Infof("network setup: commit config changes on %s", strings.Join(needCommit, ","))
@@ -316,4 +329,14 @@ func writeCNIConfig(fpath string, data interface{}) error {
 		_ = tmp.Close()
 		return os.Rename(tmp.Name(), fpath)
 	}
+}
+
+// commitObjectNetwork writes the keyword operations of a network in the
+// configuration of the network object at p.
+func commitObjectNetwork(p naming.Path, kops keyop.L) error {
+	o, err := object.NewNetwork(p)
+	if err != nil {
+		return err
+	}
+	return o.Config().Set(kops...)
 }

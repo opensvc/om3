@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"slices"
 
 	"github.com/opensvc/om3/v3/core/client"
 	"github.com/opensvc/om3/v3/core/commoncmd"
@@ -43,7 +42,7 @@ func (t *CmdObjectKeyDecode) Run(kind string) error {
 		return err
 	}
 	for _, path := range paths {
-		if !slices.Contains(naming.KindDataStore, path.Kind) {
+		if !path.Kind.HoldsKeys() {
 			continue
 		}
 		if err := t.RunForPath(ctx, c, path); err != nil {

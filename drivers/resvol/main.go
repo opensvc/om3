@@ -498,7 +498,7 @@ func (t *T) poolLookup(withUsage bool) (*pool.Lookup, error) {
 	}
 	l := pool.NewLookup(node)
 	l.Namespace = t.Path.Namespace
-	l.Name = t.Pool
+	l.Name = pool.RefName(t.Pool, t.Path.Namespace)
 	l.Type = t.PoolType
 	if t.Size == nil {
 		// unprovisionned volume should be able to access vol.Head()

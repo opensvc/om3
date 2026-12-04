@@ -20,7 +20,7 @@ func (t *CmdArrayList) Run() error {
 	}
 	arrays := n.ListArrays()
 
-	cols := "NAME:name,TYPE:type"
+	cols := "NAME:name,TYPE:type,PATH:path"
 
 	render := func(items []object.ArrayItem) error {
 		return output.Renderer{

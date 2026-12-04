@@ -110,6 +110,11 @@ type (
 		// the orchestration of, see adoptTombstone.
 		adoptedTombstone string
 
+		// evictReason is the StateReason of the instance the monitor
+		// action switch stops, set once the stop lands it in the evicted
+		// state.
+		evictReason string
+
 		// carried are the orchestrations the instance carried since the
 		// monitor started: a tombstone of one is never adopted, as of a
 		// purge failed and aborted, the abort another orchestration, see

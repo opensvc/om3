@@ -60,6 +60,9 @@ func configRbacRefusals(ctx echo.Context, p naming.Path, body []byte) []error {
 	cfg := configurer.Config()
 	grants := grantsFromContext(ctx)
 
+	if err := networkNamespaceRbac(p, cfg); err != nil {
+		return []error{err}
+	}
 	if grants.HasGrant(rbac.GrantRoot) {
 		return nil
 	}
@@ -75,20 +78,83 @@ func configRbacRefusals(ctx echo.Context, p naming.Path, body []byte) []error {
 	l = append(l, netRuleRbac(grants, p, from, cfg)...)
 	l = append(l, capDropRbac(grants, from, cfg)...)
 	l = append(l, registryRbac(p, from, cfg)...)
+	l = append(l, networkShareRbac(p, from, cfg)...)
 	l = append(l, systemRegistryRbac(p))
 	return slices.DeleteFunc(l, func(err error) bool { return err == nil })
 }
 
-// systemRegistryRbac refuses a write of a registry or a store of the system
-// namespace to whoever is not root, an administrator of that namespace
-// included: the registries and the stores offered to every namespace from
-// there are root's, their keys read as root, and their endpoints not held to
-// the node.endpoint_rules, as the ones of a namespace are.
+// systemRegistryRbac refuses a write of a registry, a store, an array or a
+// pool of the system namespace to whoever is not root, an administrator of
+// that namespace included: the ones offered to every namespace from there
+// are root's, their keys read as root, and their endpoints not held to the
+// node.endpoint_rules, as the ones of a namespace are. A network is root's
+// wherever: every node applies it as root.
 func systemRegistryRbac(p naming.Path) error {
-	if (p.Kind != naming.KindRegistry && p.Kind != naming.KindStore) || p.Namespace != naming.NsSys {
+	switch p.Kind {
+	case naming.KindNetwork:
+		return fmt.Errorf("%w: %s: a %s requires the root grant", ErrDenied, p, p.Kind)
+	case naming.KindRegistry, naming.KindStore, naming.KindArray, naming.KindPool:
+	default:
+		return nil
+	}
+	if p.Namespace != naming.NsSys {
 		return nil
 	}
 	return fmt.Errorf("%w: %s: a %s of the system namespace requires the root grant", ErrDenied, p, p.Kind)
+}
+
+// networkNamespaceRbac refuses a network object outside the system
+// namespace, root's included: every node applies a network as root, so it
+// is root's, offered from the system namespace, and an object of another
+// namespace would be none.
+//
+// An array or a pool outside the system namespace is one of a driver whose
+// arrays or pools are namespaced, see driver.Namespaced: the nodes set up the
+// disks of the other ones as root, with tools om holds to nothing. A rados
+// pool of a namespace rests on a ceph array, the node reaching no cluster
+// of its own for it.
+func networkNamespaceRbac(p naming.Path, cfg *xconfig.T) error {
+	group := driver.GroupUnknown
+	switch p.Kind {
+	case naming.KindNetwork:
+	case naming.KindArray:
+		group = driver.GroupArray
+	case naming.KindPool:
+		group = driver.GroupPool
+	default:
+		return nil
+	}
+	if p.Namespace == naming.NsSys {
+		return nil
+	}
+	if group == driver.GroupUnknown {
+		return fmt.Errorf("%w: %s: a %s is an object of the system namespace, as system/%s/%s", ErrDenied, p, p.Kind, p.Kind, p.Name)
+	}
+	typeKey := key.New("DEFAULT", "type")
+	typ := cfg.GetString(typeKey)
+	if !driver.IsNamespaced(driver.NewID(group, typ)) {
+		return refusalOf(typeKey, fmt.Errorf("%w: %s: a %s %s is an object of the system namespace, as system/%s/%s: %s", ErrDenied, p, typ, p.Kind, p.Kind, p.Name, namespacedTypes(group)))
+	}
+	if p.Kind == naming.KindPool && typ == "rados" && cfg.GetString(key.New("DEFAULT", "array")) == "" {
+		return refusalOf(key.New("DEFAULT", "array"), fmt.Errorf("%w: %s: a rados pool of a namespace rests on a ceph array, as array = ./array/<name>", ErrDenied, p))
+	}
+	return nil
+}
+
+// namespacedTypes says the types of the group an object of a namespace may
+// be of.
+func namespacedTypes(group driver.Group) string {
+	l := make([]string, 0)
+	for id := range driver.All {
+		if id.Group == group && driver.IsNamespaced(id) {
+			l = append(l, id.Name)
+		}
+	}
+	slices.Sort(l)
+	if len(l) == 0 {
+		return "no type is one of a namespace"
+	}
+	return "a namespace has the types " + strings.Join(l, ", ")
 }
 
 // registryRbac refuses a write naming, in the registry keyword of a
@@ -96,7 +162,9 @@ func systemRegistryRbac(p naming.Path) error {
 // admit the namespace of the object, or, in the store keyword of a sync, a
 // store object of another namespace that does not: the share is the consent
 // of the administrator of the registry or the store to the objects of that
-// namespace using it, see registryShared. The keyword is judged as it
+// namespace using it, see registryShared. A bare store name is the
+// system/store/<name> object, judged on its share, or a store of the
+// cluster configuration while no such object exists. The keyword is judged as it
 // evaluates on every node of the object, and only what the write changes is
 // refused. Root is not asked: it may write any.
 //
@@ -127,13 +195,22 @@ func registryRbac(p naming.Path, from, to *xconfig.T) []error {
 			if after == "" || (existed && evaluatedOrWrittenAs(from, k, nodename) == after) {
 				continue
 			}
-			if !strings.Contains(after, "/") || strings.HasPrefix(strings.TrimSpace(after), "from ") {
-				// A bare name or a store of a sec: judged elsewhere.
+			if strings.HasPrefix(strings.TrimSpace(after), "from ") {
+				// A store of a sec: judged elsewhere.
 				continue
 			}
-			rp, err := naming.ParsePathRel(after, p.Namespace)
-			if err != nil || rp.Kind != kind || rp.Namespace == p.Namespace {
+			if !strings.Contains(after, "/") && kind != naming.KindStore {
+				// The validation refuses a bare registry name.
+				continue
+			}
+			rp, err := naming.ParseRef(strings.TrimSpace(after), kind, p.Namespace)
+			if err != nil || rp.Namespace == p.Namespace {
 				// The validation refuses what names no such object.
+				continue
+			}
+			if !strings.Contains(after, "/") && !refExists(rp) {
+				// A bare name of no store object is a store of the
+				// cluster configuration, which every namespace uses.
 				continue
 			}
 			if registryShared(rp, p.Namespace) {
@@ -144,6 +221,12 @@ func registryRbac(p naming.Path, from, to *xconfig.T) []error {
 		}
 	}
 	return errs
+}
+
+// refExists says the object a reference names exists, as the node holds
+// its configuration. It is replaced by the tests.
+var refExists = func(p naming.Path) bool {
+	return p.Exists()
 }
 
 // registryShared says a registry, or a store object, shares with a
@@ -224,6 +307,54 @@ func stopToChange(ctx echo.Context, p naming.Path, body []byte, force bool) erro
 var lookupNetwork = func(name string) (network.Networker, error) {
 	nw, _, err := network.Lookup(name)
 	return nw, err
+}
+
+// networkShareRbac refuses a write naming, in the network keyword of an ip,
+// a disk or a container resource, a network object whose share does not
+// admit the namespace of the object: the share is the consent of root, who
+// writes the networks, to the objects of that namespace joining it. A network
+// of the cluster configuration, or an implicit one, is every namespace's.
+// The keyword is judged as it evaluates on every node of the object, and
+// only the networks the write adds are refused. Root is not asked.
+//
+// The resources read the share again when they draw from the network, so a
+// share taken back after the write stops them.
+func networkShareRbac(p naming.Path, from, to *xconfig.T) []error {
+	var errs []error
+	scopes := rbacScopes(from, to)
+	if len(scopes) == 0 {
+		scopes = []string{hostname.Hostname()}
+	}
+	for _, section := range to.SectionStrings() {
+		group, _, _ := strings.Cut(section, "#")
+		switch group {
+		case "ip", "disk", "container":
+		default:
+			continue
+		}
+		k := key.New(section, "network")
+		existed := from != nil && slices.Contains(from.SectionStrings(), section)
+	scopes:
+		for _, nodename := range scopes {
+			var before []string
+			if existed {
+				before = strings.Fields(evaluatedOrWrittenAs(from, k, nodename))
+			}
+			for _, name := range strings.Fields(evaluatedOrWrittenAs(to, k, nodename)) {
+				if slices.Contains(before, name) {
+					continue
+				}
+				nw, err := lookupNetwork(name)
+				if err != nil || nw == nil || network.Usable(nw, p.Namespace) {
+					// The drivers refuse a name of no network.
+					continue
+				}
+				errs = append(errs, refusalOf(k, fmt.Errorf("%w: %s: the network %s, %s, does not share with the %s namespace", ErrDenied, k, name, nw.Path(), p.Namespace)))
+				break scopes
+			}
+		}
+	}
+	return errs
 }
 
 // hostIPRbac refuses a write giving an ip.host resource an address of a
@@ -392,6 +523,16 @@ func usrRbac(grants rbac.Grants, p naming.Path, from, to *xconfig.T) error {
 	}
 	if strings.Join(to.GetStrings(uxuserKey), " ") != heldUX {
 		return refusalOf(uxuserKey, fmt.Errorf("%w: %s: setting the uxuser of a user requires the root grant", ErrDenied, p))
+	}
+	// The share of a user hands its keys, which root alone reads, to the
+	// objects of the namespaces named: they authenticate as that user.
+	shareKey := key.New("DEFAULT", "share")
+	var heldShare string
+	if from != nil {
+		heldShare, _ = from.GetStrict(shareKey)
+	}
+	if share, _ := to.GetStrict(shareKey); strings.Join(strings.Fields(share), " ") != strings.Join(strings.Fields(heldShare), " ") && !grants.HasGrant(rbac.GrantRoot) {
+		return refusalOf(shareKey, fmt.Errorf("%w: %s: setting the share of a user requires the root grant", ErrDenied, p))
 	}
 	return nil
 }
@@ -1170,9 +1311,14 @@ func assertSecReader(ctx echo.Context, namespace string) (bool, error) {
 	)
 }
 
+// secretKeyKinds are the kinds whose keys are read as the ones of a sec: by
+// the administrators and the secret readers of the namespace, each read
+// audited.
+var secretKeyKinds = naming.NewKinds(naming.KindSec, naming.KindRegistry, naming.KindStore, naming.KindArray)
+
 // auditSecRead logs, at the debug level, the read of the key values names of
-// the sec p by the authenticated user, never the values: who read a secret
-// can be traced.
+// the sec, registry, store or array p by the authenticated user, never the
+// values: who read a secret can be traced.
 func auditSecRead(ctx echo.Context, log *plog.Logger, p naming.Path, names []string, from string) {
 	username := ""
 	if user, ok := ctx.Get("user").(*daemonauth.Info); ok && user != nil {
@@ -1365,10 +1511,10 @@ func hasRoleAdminOn(grants rbac.Grants, namespace string) bool {
 // It reads the user configuration of this node, so it is asked on the node
 // that writes the key.
 //
-// A key of a registry or a store of the system namespace is root's to
-// write, as the object is: see systemRegistryRbac.
+// A key of a registry, a store or an array of the system namespace is
+// root's to write, as the object is: see systemRegistryRbac.
 func assertUsrKeyWrite(ctx echo.Context, p naming.Path) (bool, error) {
-	if (p.Kind == naming.KindRegistry || p.Kind == naming.KindStore) && p.Namespace == naming.NsSys {
+	if (p.Kind == naming.KindRegistry || p.Kind == naming.KindStore || p.Kind == naming.KindArray) && p.Namespace == naming.NsSys {
 		return assertRoot(ctx)
 	}
 	if p.Kind != naming.KindUsr {

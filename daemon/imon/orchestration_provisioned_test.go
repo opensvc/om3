@@ -293,7 +293,7 @@ func TestTheFirstInstanceOfThePlacementLeadsWhenNoneIsACandidate(t *testing.T) {
 func queuedActions(t *testing.T) *[]instance.MonitorState {
 	t.Helper()
 	queued := make([]instance.MonitorState, 0)
-	testQueueAction = func(newState instance.MonitorState) {
+	testQueueAction = func(newState, _, _ instance.MonitorState) {
 		queued = append(queued, newState)
 	}
 	t.Cleanup(func() { testQueueAction = nil })

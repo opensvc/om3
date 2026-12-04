@@ -15,9 +15,11 @@ import (
 
 	"github.com/opensvc/om3/v3/core/actionrollback"
 	"github.com/opensvc/om3/v3/core/datarecv"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/provisioned"
 	"github.com/opensvc/om3/v3/core/resource"
 	"github.com/opensvc/om3/v3/core/status"
+	"github.com/opensvc/om3/v3/drivers/arrayceph"
 	"github.com/opensvc/om3/v3/drivers/resdisk"
 	"github.com/opensvc/om3/v3/util/command"
 	"github.com/opensvc/om3/v3/util/device"
@@ -38,9 +40,18 @@ type (
 		Config     string `json:"config"`
 		Group      string `json:"group"`
 
+		// Array is the ceph array whose cluster holds the image, ""
+		// for the cluster the ceph configuration of the node says.
+		Array string `json:"array"`
+
+		// Path is the object of the resource, whose namespace the
+		// array is used from.
+		Path naming.Path `json:"path"`
+
 		featureDisabled  []string
 		keyringArgsCache []string
 		configArgsCache  []string
+		arrayArgsCache   []string
 	}
 
 	RBDMap struct {
@@ -744,6 +755,11 @@ func (t *T) Boot(ctx context.Context) error {
 }
 
 func (t *T) PreMove(ctx context.Context, to string) error {
+	if t.Array != "" {
+		// The command line of the peer would reach the cluster the
+		// node configuration says, not the one of the array.
+		return fmt.Errorf("a disk on a ceph array is mapped on %s by its start there, not over ssh", to)
+	}
 	info, err := t.deviceInfo(ctx)
 	if err != nil {
 		return err
@@ -880,6 +896,27 @@ func (t *T) keyringArgs() ([]string, error) {
 	return t.keyringArgsCache, nil
 }
 
+// arrayArgs returns the arguments reaching the cluster of the ceph array of
+// the disk: its monitors, at the addresses checked, its client and its
+// keyring, and no configuration file of the node.
+func (t *T) arrayArgs() ([]string, error) {
+	if t.arrayArgsCache != nil {
+		return t.arrayArgsCache, nil
+	}
+	if t.Keyring != "" || t.Config != "" {
+		return nil, fmt.Errorf("a disk on a ceph array reaches it with the keyring of the array: unset keyring and config")
+	}
+	c, err := connectArray(t.Array, t.Path)
+	if err != nil {
+		return nil, err
+	}
+	t.arrayArgsCache = c.Args()
+	return t.arrayArgsCache, nil
+}
+
+// connectArray is arrayceph.Connect, replaced by the tests.
+var connectArray = arrayceph.Connect
+
 func (t *T) configArgs() ([]string, error) {
 	if t.Config == "" {
 		return []string{}, nil
@@ -925,6 +962,9 @@ func (t *T) rbdArgs(mountTimeout time.Duration) ([]string, error) {
 // alone, as listing or unmapping the devices, which a cluster down must not
 // keep from running: the keyring and the configuration.
 func (t *T) rbdLocalArgs() ([]string, error) {
+	if t.Array != "" {
+		return t.arrayArgs()
+	}
 	var args []string
 	keyringArgs, err := t.keyringArgs()
 	if err != nil {
@@ -1234,6 +1274,9 @@ func (t *T) groupIsEmpty(ctx context.Context) (bool, error) {
 // clusterKey names the cluster the commands of the resource ask: its
 // configuration, the same for the resources of a cluster.
 func (t *T) clusterKey() string {
+	if t.Array != "" {
+		return t.Path.Namespace + " " + t.Array
+	}
 	args, _ := t.configArgs()
 	return strings.Join(args, " ")
 }

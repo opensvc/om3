@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"slices"
 	"time"
 
 	"github.com/opensvc/om3/v3/core/client"
@@ -78,7 +77,7 @@ func RunObjectDataPatch(selector string, data api.PatchDataKeys, wait bool, dura
 		return err
 	}
 	for _, path := range paths {
-		if !slices.Contains(naming.KindDataStore, path.Kind) {
+		if !path.Kind.HoldsKeys() {
 			continue
 		}
 		if err := PatchObjectData(ctx, c, path, data, wait, duration); err != nil {

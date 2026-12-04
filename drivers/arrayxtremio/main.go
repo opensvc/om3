@@ -25,6 +25,7 @@ import (
 	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/util/san"
+	"github.com/opensvc/om3/v3/util/uri"
 )
 
 type (
@@ -127,7 +128,7 @@ func (t Array) password() (string, error) {
 	}
 	// The value is not quoted in the errors: when it names no sec, it may be
 	// the password itself, and an error is logged.
-	km, err := datarecv.ParseKeyMetaRelWithFallback(s, naming.NsSys, "password")
+	km, err := datarecv.ParseKeyMetaRelWithFallback(datarecv.SelfRef(s, t.Path()), naming.NsSys, "password")
 	if err != nil || km.Path.Kind != naming.KindSec {
 		return "", fmt.Errorf("the password keyword does not name a sec key, as \"from system/sec/<name> key password\" does")
 	}
@@ -143,14 +144,18 @@ func (t Array) password() (string, error) {
 // The certificate is not verified, as v2 does not verify it: an XtremIO is
 // installed with a self signed certificate and the agent has no way of being
 // told which one to trust.
+//
+// The array is one of the cluster configuration, root's: the client is held
+// to no SSRF address rule, and follows a redirect of a download only, at most
+// 5 times and never from https to http, as the one of a freenas array.
 func (t *Array) httpClient() *http.Client {
 	if t.client == nil {
-		t.client = &http.Client{
-			Timeout: defaultTimeout,
-			Transport: &http.Transport{
-				TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-			},
+		c := uri.TrustedHttpClient()
+		c.Timeout = defaultTimeout
+		if transport, ok := c.Transport.(*http.Transport); ok {
+			transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 		}
+		t.client = c
 	}
 	return t.client
 }

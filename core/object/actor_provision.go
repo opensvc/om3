@@ -7,10 +7,12 @@ import (
 	"strings"
 
 	"github.com/opensvc/om3/v3/core/actioncontext"
+	"github.com/opensvc/om3/v3/core/client"
 	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/keywords"
 	"github.com/opensvc/om3/v3/core/manifest"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/provisioned"
 	"github.com/opensvc/om3/v3/core/resource"
 	"github.com/opensvc/om3/v3/core/resourceid"
@@ -18,7 +20,9 @@ import (
 	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/core/statusbus"
 	"github.com/opensvc/om3/v3/core/xconfig"
+	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/util/file"
+	"github.com/opensvc/om3/v3/util/hostname"
 	"github.com/opensvc/om3/v3/util/key"
 )
 
@@ -289,6 +293,24 @@ func (s preflightScope) has(r resource.Driver) bool {
 func (t *actor) lockedProvisionPreflight(ctx context.Context, scope preflightScope) error {
 	conflicts := make([]string, 0)
 	startedHere := file.Exists(t.lastStartFile())
+	var (
+		peers    map[string]bool
+		peersErr error
+		peersSet bool
+	)
+	// peerRecords says the instance of a peer records the shared resource
+	// rid, read once from the daemon. A state not read says none: the
+	// preflight refuses as if no peer made it.
+	peerRecords := func(rid string) bool {
+		if !peersSet {
+			peers, peersErr = peerRecordedResources(ctx, t.path)
+			peersSet = true
+			if peersErr != nil {
+				t.log.Warnf("provision preflight: the resources the peer instances record are not known, none is taken for made by the leader: %s", peersErr)
+			}
+		}
+		return peers[rid]
+	}
 	for _, r := range resourceselector.FromContext(ctx, t).Resources() {
 		if !scope.has(r) {
 			continue
@@ -326,6 +348,12 @@ func (t *actor) lockedProvisionPreflight(ctx context.Context, scope preflightSco
 			}
 		}
 		rctx := resource.WithProvisionCreates(ctx, setsProvisioningKeyword(t.config, r))
+		if r.IsShared() && scope != preflightLocal && peerRecords(r.RID()) {
+			// The leader made it for every node, as on a node the
+			// object was extended to: what the shared storage holds
+			// of its name is the resource itself.
+			rctx = resource.WithPeerRecorded(rctx, true)
+		}
 		for _, msg := range p.ProvisionConflicts(rctx) {
 			conflicts = append(conflicts, fmt.Sprintf("%s: %s", r.RID(), msg))
 		}
@@ -338,6 +366,43 @@ func (t *actor) lockedProvisionPreflight(ctx context.Context, scope preflightSco
 		t.log.Errorf("provision preflight: %s", msg)
 	}
 	return fmt.Errorf("%w: %s: provision with --adopt to take them over", ErrProvisionConflict, strings.Join(conflicts, "; "))
+}
+
+// peerRecordedResources returns the resources the instances of the object
+// p on the other nodes record, a provision having made them there, by id,
+// as the daemon of this node knows the instances. It is replaced by the
+// tests.
+var peerRecordedResources = func(ctx context.Context, p naming.Path) (map[string]bool, error) {
+	c, err := client.New()
+	if err != nil {
+		return nil, err
+	}
+	selector := p.String()
+	resp, err := c.GetInstancesWithResponse(ctx, &api.GetInstancesParams{Path: &selector})
+	if err != nil {
+		return nil, err
+	}
+	if resp.JSON200 == nil {
+		return nil, fmt.Errorf("get the instances of %s: %s", p, resp.Status())
+	}
+	return recordedByPeers(resp.JSON200.Items, p, hostname.Hostname()), nil
+}
+
+// recordedByPeers returns the resources the instances of p on nodes other
+// than localhost record, by id.
+func recordedByPeers(items api.InstanceItems, p naming.Path, localhost string) map[string]bool {
+	m := make(map[string]bool)
+	for _, item := range items {
+		if item.Meta.Node == localhost || item.Meta.Object != p.String() || item.Data.Status == nil {
+			continue
+		}
+		for rid, rs := range item.Data.Status.Resources {
+			if rs.IsProvisioned.Recorded {
+				m[rid] = true
+			}
+		}
+	}
+	return m
 }
 
 // setsProvisioningKeyword says whether the configuration sets, for the

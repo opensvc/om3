@@ -1469,7 +1469,11 @@ type ArbitratorStatus struct {
 // ArrayItem defines model for ArrayItem.
 type ArrayItem struct {
 	Name string `json:"name"`
-	Type string `json:"type"`
+
+	// Path the array object, system/array/<name>, empty for an array#<name>
+	// section of the cluster configuration
+	Path *string `json:"path,omitempty"`
+	Type string  `json:"type"`
 }
 
 // ArrayItems defines model for ArrayItems.
@@ -3727,6 +3731,10 @@ type ResourceMonitorRestart struct {
 // ResourceProvisionStatus defines model for ResourceProvisionStatus.
 type ResourceProvisionStatus struct {
 	Mtime time.Time `json:"mtime"`
+
+	// Recorded a provision made the resource on the node, or a sysadmin declared
+	// it with a provision --state-only: what it holds is its own
+	Recorded *bool `json:"recorded,omitempty"`
 
 	// State service, instance or resource provisioned state
 	State Provisioned `json:"state"`

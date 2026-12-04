@@ -16,6 +16,7 @@ func TestSectionDatastores(t *testing.T) {
 			"/etc/haproxy.cfg", "from", "./cfg/haproxy", "key", "haproxy.cfg",
 			"/etc/ssl/certs/*.pem", "from", "./sec/web-*", "key", "fullpem",
 			"/etc/ca.pem", "from", "other/sec/ca", "key", "ca.pem",
+			"/certs/", "from", "system/usr/sa1",
 			"/web/index.html", "required", "source", "https://example.com/index.html",
 		},
 		"configs":             {"d/*:/cfg", "cfg/e/k:/e"},
@@ -35,8 +36,9 @@ func TestSectionDatastores(t *testing.T) {
 		"ns1/sec/d",
 		"ns1/sec/db",
 		"ns1/sec/web-*",
-		"ns1/usr/u",
 		"other/sec/ca",
+		"system/usr/sa1",
+		"system/usr/u",
 	}, SectionDatastores(get, "ns1"))
 
 	assert.Empty(t, SectionDatastores(func(string) []string { return nil }, "ns1"), "a section reading no key")

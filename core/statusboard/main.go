@@ -196,7 +196,7 @@ func (t *board) loadInstanceRows() {
 			return rawconfig.Colorize.Warning("no-monitor")
 		case s.Monitor.State == instance.MonitorStateIdle:
 			return rawconfig.Colorize.Secondary(s.Monitor.State.String())
-		case strings.HasSuffix(s.Monitor.State.String(), "failed"):
+		case isFailedMonitor(s.Monitor.State):
 			return rawconfig.Colorize.Error(s.Monitor.State.String())
 		default:
 			return rawconfig.Colorize.Primary(s.Monitor.State.String())
@@ -795,9 +795,17 @@ func (t *board) loadObjectNotes() {
 	if l := t.nodesWith(func(s instance.States) bool { return s.Monitor.UpdatedAt.IsZero() }); len(l) > 0 {
 		add(resource.WarnLevel, "monitor", l, "no instance monitor: the daemon is down, or has not started monitoring the instance")
 	}
-	if l := t.nodesWith(func(s instance.States) bool { return strings.HasSuffix(s.Monitor.State.String(), "failed") }); len(l) > 0 {
+	if l := t.nodesWith(func(s instance.States) bool { return isFailedMonitor(s.Monitor.State) }); len(l) > 0 {
 		for _, nodename := range l {
-			add(resource.ErrorLevel, "monitor", []string{nodename}, fmt.Sprintf("%s: the orchestration gave up, clear the instance to retry", t.states[nodename].Monitor.State))
+			mon := t.states[nodename].Monitor
+			switch {
+			case mon.State == instance.MonitorStateEvicted && mon.StateReason != "":
+				add(resource.ErrorLevel, "monitor", []string{nodename}, fmt.Sprintf("%s, %s: the node is left out of the placement until the instance is cleared", mon.State, mon.StateReason))
+			case mon.State == instance.MonitorStateEvicted:
+				add(resource.ErrorLevel, "monitor", []string{nodename}, fmt.Sprintf("%s: the node is left out of the placement until the instance is cleared", mon.State))
+			default:
+				add(resource.ErrorLevel, "monitor", []string{nodename}, fmt.Sprintf("%s: the orchestration gave up, clear the instance to retry", mon.State))
+			}
 		}
 	}
 	// The issues the monitor of an instance says, as the version of its
@@ -1261,4 +1269,11 @@ func outputColumns() int {
 		return c - 1
 	}
 	return 0
+}
+
+// isFailedMonitor says the monitor state of an instance ends on a failure, a
+// state named "<action> failed" or an instance the monitor action switch
+// evicted: an error the instance keeps until it is cleared.
+func isFailedMonitor(state instance.MonitorState) bool {
+	return state == instance.MonitorStateEvicted || strings.HasSuffix(state.String(), "failed")
 }

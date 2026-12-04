@@ -33,7 +33,7 @@ var (
 
 	// testQueueAction, set by a test, is told the state of the action the
 	// monitor queues, instead of the action being run.
-	testQueueAction func(newState instance.MonitorState)
+	testQueueAction func(newState, successState, errorState instance.MonitorState)
 )
 
 func init() {

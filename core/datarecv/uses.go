@@ -46,7 +46,7 @@ func SectionDatastores(get func(option string) []string, namespace string) []str
 			continue
 		}
 		switch p.Kind {
-		case naming.KindSec, naming.KindCfg:
+		case naming.KindSec, naming.KindCfg, naming.KindUsr:
 			add(p.String())
 		}
 	}
