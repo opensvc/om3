@@ -508,14 +508,34 @@ func (t *Manager) onNodeMonitorDeleted(c *msgbus.NodeMonitorDeleted) {
 	t.onOrchestrationEndingCheck()
 }
 
+// onHeartbeatPeerCompatUpdated counts a peer heard as live, whether its data
+// is applied or ignored, for being of another data format level: the header
+// of its hb messages says it runs, which is what the quorum and the speaker
+// count. Not counted, a peer ignored, never applied as restarted at another
+// level, would be missing from the votes of the nodes it upgrades along
+// with, and a cluster upgraded node by node would split, each side
+// speaking.
+func (t *Manager) onHeartbeatPeerCompatUpdated(c *msgbus.HeartbeatPeerCompatUpdated) {
+	if c.Node == t.localhost {
+		return
+	}
+	t.addLivePeer(c.Node)
+}
+
+// addLivePeer counts node as a live peer, until it is forgotten.
+func (t *Manager) addLivePeer(node string) {
+	if _, ok := t.livePeers[node]; ok {
+		return
+	}
+	t.livePeers[node] = true
+	t.log.Infof("new peer %s: new live peers: %v", node, t.livePeers)
+	t.updateSpeakerAndPublish()
+}
+
 func (t *Manager) onPeerNodeMonitorUpdated(c *msgbus.NodeMonitorUpdated) {
 	t.log.Tracef("updated nmon from node %s  -> %s", c.Node, c.Value.GlobalExpect)
 	t.nodeMonitor[c.Node] = c.Value
-	if _, ok := t.livePeers[c.Node]; !ok {
-		t.livePeers[c.Node] = true
-		t.log.Infof("new peer %s: new live peers: %v", c.Node, t.livePeers)
-		t.updateSpeakerAndPublish()
-	}
+	t.addLivePeer(c.Node)
 	t.convergeGlobalExpectFromRemote()
 	t.updateIfChange()
 	t.orchestrate()

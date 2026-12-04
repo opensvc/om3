@@ -460,6 +460,7 @@ func (t *Manager) startSubscriptions() {
 
 	sub.AddFilter(&msgbus.ForgetPeer{})
 	sub.AddFilter(&msgbus.HeartbeatMessageTypeUpdated{})
+	sub.AddFilter(&msgbus.HeartbeatPeerCompatUpdated{})
 	sub.AddFilter(&msgbus.HeartbeatRotateRequest{}, t.labelLocalhost)
 	sub.AddFilter(&msgbus.InstanceConfigUpdated{}, pubsub.Label{"path", naming.SecHb.String()})
 	sub.AddFilter(&msgbus.InstanceStatusDeleted{}, t.labelLocalhost)
@@ -637,6 +638,8 @@ func (t *Manager) worker() {
 				t.onNetworkObjectChanged(c.Path)
 			case *msgbus.ForgetPeer:
 				t.onForgetPeer(c)
+			case *msgbus.HeartbeatPeerCompatUpdated:
+				t.onHeartbeatPeerCompatUpdated(c)
 			case *msgbus.JoinRequest:
 				t.onJoinRequest(c)
 			case *msgbus.HeartbeatRotateRequest:
