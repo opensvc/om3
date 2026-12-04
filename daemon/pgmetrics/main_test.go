@@ -152,15 +152,19 @@ func withFakeCgroupTree(t testing.TB, paths []string, withCgroup []string) *Mana
 	root := filepath.Join(host, "opensvc.slice")
 	require.NoError(t, os.MkdirAll(root, 0755))
 	wasRoot, wasData := CgroupRoot, object.StatusData
-	wasHost, wasProc, wasOnline := HostCgroupRoot, ProcRoot, CPUOnlineFile
+	wasHost, wasProc, wasOnline, wasBlock := HostCgroupRoot, ProcRoot, CPUOnlineFile, BlockRoot
 	CgroupRoot, HostCgroupRoot = root, host
 	withUnified(t, true)
 	ProcRoot = t.TempDir()
 	CPUOnlineFile = filepath.Join(ProcRoot, "online")
+	// No block device is stacked on another unless a test says so: the
+	// devices of the host running the tests, as a loop device holding a
+	// volume group, would drop the io of the fixtures from the sums.
+	BlockRoot = t.TempDir()
 	object.StatusData = object.NewData[object.Status]()
 	t.Cleanup(func() {
 		CgroupRoot, object.StatusData = wasRoot, wasData
-		HostCgroupRoot, ProcRoot, CPUOnlineFile = wasHost, wasProc, wasOnline
+		HostCgroupRoot, ProcRoot, CPUOnlineFile, BlockRoot = wasHost, wasProc, wasOnline, wasBlock
 	})
 
 	for _, ps := range paths {
