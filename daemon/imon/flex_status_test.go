@@ -68,3 +68,19 @@ func TestFlexTarget(t *testing.T) {
 	_, ok = m.flexTarget()
 	assert.False(t, ok)
 }
+
+// A flex object whose status holds no flex data is started with one instance
+// up, as a failover object: with no instance up, it is not, and is started.
+func TestFlexWithoutFlexDataIsStartedWithOneInstanceUp(t *testing.T) {
+	m := newFlexWithoutFlexDataTestManager()
+	m.objStatus.Avail = status.Down
+	m.objStatus.UpInstancesCount = 0
+	assert.False(t, m.isStarted(), "no instance up")
+
+	m.objStatus.Avail = status.Warn
+	m.objStatus.UpInstancesCount = 1
+	assert.True(t, m.isStarted(), "one instance up")
+
+	m.objStatus.Flex = &object.FlexStatus{Target: 2}
+	assert.False(t, m.isStarted(), "the target read when there is one")
+}

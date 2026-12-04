@@ -1112,11 +1112,13 @@ func (t *Manager) isStartable() (bool, string) {
 	return true, "object is startable"
 }
 
-// isStarted says the object runs all it should.
+// isStarted says the object runs all it should. A flex object whose status
+// holds no flex data runs all it should with one instance up, as a failover
+// object: with no target, none up is not started.
 func (t *Manager) isStarted() bool {
-	target := 0
-	if t.objStatus.Flex != nil {
-		target = t.objStatus.Flex.Target
+	target, ok := t.flexTarget()
+	if !ok {
+		target = 1
 	}
 	return isObjectStarted(t.objStatus.Topology, t.objStatus.Avail, t.objStatus.UpInstancesCount, target)
 }
