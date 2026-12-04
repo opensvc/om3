@@ -2,22 +2,31 @@ package actionrouter
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/opensvc/om3/v3/core/client"
+	"github.com/opensvc/om3/v3/core/clusterdump"
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/daemon/api"
+	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
 	"github.com/opensvc/om3/v3/daemon/session"
 )
 
 // restartRetryDelay is how long a daemon that answers nothing is given
 // before it is asked again: it is restarting.
 const restartRetryDelay = 2 * time.Second
+
+// leftBehindCheckInterval bounds the hold of a wait for the orchestration to
+// end, for the nodes left at another data format level to be looked for
+// between two holds.
+const leftBehindCheckInterval = 30 * time.Second
 
 // WaitOrchestrationThroughRestarts waits for an orchestration to end, through
 // the restarts of the daemons: an upgrade of the packages restarts every
@@ -41,7 +50,7 @@ func WaitOrchestrationThroughRestarts(ctx context.Context, c *client.T, orchestr
 	began := time.Now()
 	id := orchestrationID.String()
 	for {
-		hold := holdDuration(ctx).String()
+		hold := min(holdDuration(ctx), leftBehindCheckInterval).String()
 		resp, err := c.GetDaemonOrchestrationWithResponse(ctx, api.AliasLocalhost, id, &api.GetDaemonOrchestrationParams{Wait: &hold})
 		if err != nil {
 			// The daemon is restarting, or was stopped by the upgrade and
@@ -58,6 +67,9 @@ func WaitOrchestrationThroughRestarts(ctx context.Context, c *client.T, orchestr
 			}
 			return waitNodesIdle(ctx, c, nodes)
 		case http.StatusRequestTimeout:
+			if err := leftBehind(ctx, c, id); err != nil {
+				return err
+			}
 			if hasTimeLeft(ctx) {
 				continue
 			}
@@ -143,12 +155,23 @@ func waitNodesIdle(ctx context.Context, c *client.T, nodes []string) error {
 	}
 }
 
-// nodesNotIdle names the first node not live or not idle, and nothing when
-// every node is.
+// nodesNotIdle names the first node not live or not idle, or of another data
+// format level than the daemon asked, and nothing when every node is live,
+// idle and of its level. The monitor of a node of another level is the last
+// applied, frozen, idle as it upgrades.
 func nodesNotIdle(ctx context.Context, c *client.T, nodes []string) string {
 	resp, err := c.GetNodesWithResponse(ctx, &api.GetNodesParams{})
 	if err != nil || resp.StatusCode() != http.StatusOK || resp.JSON200 == nil {
 		return "the daemon"
+	}
+	levels, err := peerDataLevels(ctx, c)
+	if err != nil {
+		return "the daemon"
+	}
+	for _, nodename := range nodes {
+		if last, ok := levels.peers[nodename]; ok && (last.IsIgnored || last.DataCompat != levels.local) {
+			return fmt.Sprintf("node %s runs the data format level %d", nodename, last.DataCompat)
+		}
 	}
 	states := make(map[string]string)
 	for _, item := range resp.JSON200.Items {
@@ -182,4 +205,76 @@ func pause(ctx context.Context, d time.Duration) error {
 	case <-time.After(d):
 		return nil
 	}
+}
+
+// dataLevels is what the daemon asked says of the data format levels: its
+// own, and the one each peer says in its hb messages.
+type dataLevels struct {
+	local uint64
+	peers map[string]daemonsubsystem.HeartbeatLastMessage
+}
+
+// peerDataLevels returns the data format levels the daemon asked says, as its
+// heartbeat status has them.
+func peerDataLevels(ctx context.Context, c *client.T) (dataLevels, error) {
+	resp, err := c.GetClusterStatus(ctx, &api.GetClusterStatusParams{})
+	if err != nil {
+		return dataLevels{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return dataLevels{}, fmt.Errorf("get the cluster status: %s", resp.Status)
+	}
+	var data clusterdump.Data
+	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
+		return dataLevels{}, fmt.Errorf("get the cluster status: %w", err)
+	}
+	hb := data.Cluster.Node[data.Daemon.Nodename].Daemon.Heartbeat
+	levels := dataLevels{
+		local: hb.LastMessage.DataCompat,
+		peers: make(map[string]daemonsubsystem.HeartbeatLastMessage),
+	}
+	for _, last := range hb.LastMessages {
+		if last.From != data.Daemon.Nodename {
+			levels.peers[last.From] = last
+		}
+	}
+	return levels, nil
+}
+
+// leftBehind returns an error naming a node left at another data format
+// level than the daemon asked, with the orchestration ended there: as when
+// the upgrade failed on it, or ended with nothing newer to install. The
+// nodes upgraded wait for it to run their level to end the orchestration,
+// which they would wait for for good. The node is asked directly, through
+// the daemon, as the daemon ignores its data. A node not answering, or still
+// running the orchestration, is still upgrading.
+func leftBehind(ctx context.Context, c *client.T, id string) error {
+	levels, err := peerDataLevels(ctx, c)
+	if err != nil {
+		return nil
+	}
+	peers := make([]string, 0, len(levels.peers))
+	for peer, last := range levels.peers {
+		if last.IsIgnored {
+			peers = append(peers, peer)
+		}
+	}
+	slices.Sort(peers)
+	for _, peer := range peers {
+		item, known, err := askNodesOrchestration(ctx, c, id, []string{peer})
+		if err != nil {
+			return err
+		}
+		if !known || item.EndedAt == nil {
+			continue
+		}
+		err = fmt.Errorf("orchestration %s: node %s ended it %s and runs the data format level %d, the nodes upgraded %d: run om node update pkg on it",
+			id, peer, item.State, levels.peers[peer].DataCompat, levels.local)
+		if item.Error != nil && *item.Error != "" {
+			err = fmt.Errorf("%w (%s)", err, *item.Error)
+		}
+		return err
+	}
+	return nil
 }
