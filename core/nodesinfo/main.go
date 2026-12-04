@@ -38,6 +38,10 @@ func cacheFilePair() (final, tmp string) {
 }
 
 func Save(data M) error {
+	if data == nil {
+		// Saved as {}, not as null: a cache of no nodes info at all.
+		data = M{}
+	}
 	p, tmp := cacheFilePair()
 	jsonFile, err := os.Create(tmp)
 	if err != nil {
@@ -66,6 +70,11 @@ func Load() (M, error) {
 	defer jsonFile.Close()
 	dec := json.NewDecoder(jsonFile)
 	err = dec.Decode(&data)
+	if data == nil {
+		// A cache saved from no nodes info at all says null: the map
+		// decoded is nil, and the caller writes to it.
+		data = M{}
+	}
 	return data, err
 }
 
