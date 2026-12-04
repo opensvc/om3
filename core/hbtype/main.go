@@ -16,7 +16,6 @@ type (
 		Compat    uint64                   `json:"compat"`
 		Gen       node.Gen                 `json:"gen"`
 		UpdatedAt time.Time                `json:"updated_at"`
-		Ping      node.Monitor             `json:"monitor,omitempty"`
 		Events    map[string][]event.Event `json:"events,omitempty"`
 		NodeData  node.Node                `json:"node_data,omitempty"`
 		Nodename  string                   `json:"nodename"`

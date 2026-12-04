@@ -80,7 +80,7 @@ func (d *data) getHbMessage() (hbtype.Msg, error) {
 	d.setNextMsgType()
 	var err error
 	msg := hbtype.Msg{
-		Compat:    d.clusterData.Cluster.Node[d.localNode].Status.Compat,
+		Compat:    node.Compat,
 		Kind:      d.hbMessageType,
 		Nodename:  d.localNode,
 		RunID:     d.runID,

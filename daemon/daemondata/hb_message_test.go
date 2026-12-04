@@ -414,3 +414,37 @@ func TestPubMsgFromNodeInstanceDiffForNodeScopeChanged(t *testing.T) {
 	}
 	assert.Equal(t, []string{p.String()}, published, "only the config whose scope changed is published")
 }
+
+// The header of a message says the compat of this agent from the first
+// message on, not the status value, which said a placeholder until the node
+// monitor published its own.
+func TestTheHeaderCompatIsTheAgentOne(t *testing.T) {
+	nodeData := newNodeData("n1")
+	assert.Equal(t, node.Compat, nodeData.Status.Compat, "the initial status")
+	d := &data{
+		localNode:        "n1",
+		hbMessageType:    "undef",
+		hbMsgType:        map[string]string{},
+		hbMsgPatchLength: map[string]int{},
+		hbGens:           map[string]node.Gen{"n1": {"n1": 0}},
+		clusterNodes:     map[string]struct{}{"n1": {}},
+		clusterData: msgbus.NewClusterData(&clusterdump.Data{Cluster: clusterdump.Cluster{
+			Node: map[string]node.Node{"n1": nodeData},
+		}}),
+		eventQueue: make(eventQueue),
+		log:        plog.NewDefaultLogger(),
+		publisher:  nopPublisher{},
+	}
+
+	msg, err := d.getHbMessage()
+	require.NoError(t, err)
+	assert.Equal(t, "ping", msg.Kind)
+	assert.Equal(t, node.Compat, msg.Compat)
+
+	n := d.clusterData.Cluster.Node[d.localNode]
+	n.Status.Compat = 0
+	d.clusterData.Cluster.Node[d.localNode] = n
+	msg, err = d.getHbMessage()
+	require.NoError(t, err)
+	assert.Equal(t, node.Compat, msg.Compat, "whatever the status says")
+}

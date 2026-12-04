@@ -103,10 +103,9 @@ func newNodeData(localNode string) node.Node {
 		Stats: node.Stats{},
 		Status: node.Status{
 			Arbitrators: map[string]node.ArbitratorStatus{},
-			// TODO: Compat fix
-			Compat:   12,
-			FrozenAt: frozen,
-			Gen:      node.Gen{localNode: 1},
+			Compat:      node.Compat,
+			FrozenAt:    frozen,
+			Gen:         node.Gen{localNode: 1},
 
 			FrozenScope: freeze.ScopeOf(nodeFrozenFile, freeze.ScopeCluster, freeze.ScopeNode),
 		},
