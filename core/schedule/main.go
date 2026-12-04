@@ -64,6 +64,11 @@ type (
 		NextRunAt time.Time   `json:"next_run_at"`
 		Node      string      `json:"node"`
 		Path      naming.Path `json:"path"`
+
+		// Reason says why the scheduler leaves the job unplanned, as on
+		// a node not running a job one instance runs: "runs on n1".
+		// It is empty for a job planned, or one no scheduler evaluated.
+		Reason string `json:"reason,omitempty"`
 	}
 )
 

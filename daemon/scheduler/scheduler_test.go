@@ -767,7 +767,7 @@ func TestAOneInstanceJobRunsOnTheFirstNodeUp(t *testing.T) {
 	s.scheduleObject(arrayPath)
 	assert.False(t, s.jobs.has(arrayPath, config.Key), "the peer is first in the scope: it runs the job")
 	e, _ := s.schedules.Get(arrayPath, config.Key)
-	assert.Equal(t, "runs on "+peer, s.blockReason(e))
+	assert.Equal(t, "runs on "+peer, e.Reason, "the listings say why the job has no next run")
 
 	node.MonitorData.Set(peer, &node.Monitor{State: node.MonitorStateMaintenance})
 	s.onNodeMonitorUpdated(&msgbus.NodeMonitorUpdated{Node: peer, Value: node.Monitor{State: node.MonitorStateMaintenance}})
@@ -780,6 +780,8 @@ func TestAOneInstanceJobRunsOnTheFirstNodeUp(t *testing.T) {
 	node.MonitorData.Unset(peer)
 	s.onNodeMonitorDeleted(&msgbus.NodeMonitorDeleted{Node: peer})
 	assert.True(t, s.jobs.has(arrayPath, config.Key), "the peer gone: this node runs the job")
+	e, _ = s.schedules.Get(arrayPath, config.Key)
+	assert.Empty(t, e.Reason, "a job planned has no reason")
 
 	node.MonitorData.Set(peer, &node.Monitor{State: node.MonitorStateIdle})
 	s.onNodeMonitorUpdated(&msgbus.NodeMonitorUpdated{Node: peer, Value: node.Monitor{State: node.MonitorStateIdle}})

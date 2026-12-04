@@ -13,7 +13,7 @@ import (
 )
 
 // ScheduleListOutput is the listing of the schedules of instances.
-const ScheduleListOutput = "tab=OBJECT:meta.object,NODE:meta.node,ACTION:data.action,KEY:data.key,LAST_RUN_AT:data.last_run_at,NEXT_RUN_AT:data.next_run_at,SCHEDULE:data.schedule,ON:data.on[*],PACE:data.pace"
+const ScheduleListOutput = "tab=OBJECT:meta.object,NODE:meta.node,ACTION:data.action,KEY:data.key,LAST_RUN_AT:data.last_run_at,NEXT_RUN_AT:data.next_run_at,SCHEDULE:data.schedule,ON:data.on[*],PACE:data.pace,REASON:data.reason"
 
 // InstanceSchedules returns the schedules of the instances of the selected
 // objects on the selected nodes, each asked of its node.

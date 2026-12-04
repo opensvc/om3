@@ -14113,6 +14113,13 @@ components:
             type: string
         pace:
           type: string
+        reason:
+          description: |
+            why the scheduler leaves the job unplanned, as on a node not
+            running a job one instance of the object runs: "runs on n1".
+            Empty for a job planned.
+          type: string
+          x-go-type-skip-optional-pointer: true
 
     ScheduleConfig:
       type: object

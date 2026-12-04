@@ -1388,6 +1388,9 @@ func (t *T) scheduleEntries(path naming.Path, configs []schedule.Config) {
 		}
 		if reason := t.blockReason(e); reason != "" {
 			unschedule(reason)
+			// The listings say why the job has no next run.
+			e.Reason = reason
+			t.schedules.Add(path, e)
 			continue
 		}
 

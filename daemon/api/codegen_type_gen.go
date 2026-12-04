@@ -3826,17 +3826,22 @@ type SANPathTarget struct {
 
 // Schedule defines model for Schedule.
 type Schedule struct {
-	Action             string     `json:"action"`
-	Key                string     `json:"key"`
-	LastRunAt          *time.Time `json:"last_run_at"`
-	MaxParallel        int        `json:"max_parallel"`
-	NextRunAt          *time.Time `json:"next_run_at"`
-	On                 []string   `json:"on"`
-	Pace               string     `json:"pace"`
-	Require            string     `json:"require"`
-	RequireCollector   bool       `json:"require_collector"`
-	RequireProvisioned bool       `json:"require_provisioned"`
-	Schedule           string     `json:"schedule"`
+	Action      string     `json:"action"`
+	Key         string     `json:"key"`
+	LastRunAt   *time.Time `json:"last_run_at"`
+	MaxParallel int        `json:"max_parallel"`
+	NextRunAt   *time.Time `json:"next_run_at"`
+	On          []string   `json:"on"`
+	Pace        string     `json:"pace"`
+
+	// Reason why the scheduler leaves the job unplanned, as on a node not
+	// running a job one instance of the object runs: "runs on n1".
+	// Empty for a job planned.
+	Reason             string `json:"reason,omitempty"`
+	Require            string `json:"require"`
+	RequireCollector   bool   `json:"require_collector"`
+	RequireProvisioned bool   `json:"require_provisioned"`
+	Schedule           string `json:"schedule"`
 }
 
 // ScheduleConfig defines model for ScheduleConfig.
