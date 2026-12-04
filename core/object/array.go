@@ -3,7 +3,9 @@ package object
 import (
 	"github.com/opensvc/om3/v3/core/keywords"
 	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/core/schedule"
 	"github.com/opensvc/om3/v3/util/funcopt"
+	"github.com/opensvc/om3/v3/util/hostname"
 	"github.com/opensvc/om3/v3/util/key"
 )
 
@@ -46,4 +48,27 @@ func NewArray(path naming.Path, opts ...funcopt.O) (*arrayObject, error) {
 
 func (t *arrayObject) KeywordLookup(k key.T, sectionType string) *keywords.Keyword {
 	return sectionKindKeywordLookup(k, naming.KindArray, sectionType)
+}
+
+// Schedules returns the jobs of the array: the push of its configuration to
+// the collector, on the schedule its schedule keyword says, as the node
+// pushes an array#<name> section of the cluster configuration. Each node
+// the array is configured on runs it, as each node runs the one of a
+// section: the nodes keyword says which nodes reach the array.
+func (t *arrayObject) Schedules() schedule.Table {
+	k := key.New("DEFAULT", "schedule")
+	entry := schedule.Entry{
+		Config: schedule.Config{
+			Action:           "pusharray",
+			Key:              k.String(),
+			MaxParallel:      1,
+			RequireCollector: true,
+			Schedule:         t.config.GetString(k),
+			StatefileKey:     "last_push",
+		},
+		Node: hostname.Hostname(),
+		Path: t.path,
+	}
+	entry.LastRunAt = entry.LoadLast()
+	return schedule.NewTable(entry)
 }

@@ -10854,6 +10854,9 @@ components:
           additionalProperties:
             $ref: '#/components/schemas/ResourceConfig'
         schedules:
+          description: |
+            the jobs the scheduler runs for the instance: the ones of an
+            actor, and the push of an array object to the collector
           type: array
           items:
             $ref: '#/components/schemas/ScheduleConfig'

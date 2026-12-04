@@ -73,6 +73,13 @@ func (t *Node) Schedules() schedule.Table {
 	// rather than belonging to one, and the node configuration holds none of
 	// them. Reading only the node file found no section at all, so a schedule
 	// written for an array was never a schedule entry.
+	//
+	// An array object replaces the section of its name, and schedules its
+	// own push: the section's would push it twice.
+	replaced := make(map[string]bool)
+	for _, p := range arrayObjectPaths() {
+		replaced["array#"+p.Name] = true
+	}
 	for _, s := range t.MergedConfig().SectionStrings() {
 		rid, err := resourceid.Parse(s)
 		if err != nil {
@@ -81,6 +88,9 @@ func (t *Node) Schedules() schedule.Table {
 		action, ok := sectionScheduleActions[rid.DriverGroup()]
 		if !ok {
 			// no schedule
+			continue
+		}
+		if replaced[s] {
 			continue
 		}
 		drvType := t.MergedConfig().GetString(key.T{Section: s, Option: "type"})

@@ -1112,6 +1112,12 @@ func (t *T) onObjectStatusDeleted(c *msgbus.ObjectStatusDeleted) {
 
 func (t *T) onObjectStatusUpdated(c *msgbus.ObjectStatusUpdated) {
 	if c.Value.ActorStatus == nil {
+		// An object that is no actor has no status the jobs depend on:
+		// only its configuration, for the ones it has, as the push of an
+		// array object.
+		if srcEv, ok := c.SrcEv.(*msgbus.InstanceConfigUpdated); ok && t.onInstanceConfigUpdated(srcEv) {
+			t.scheduleObject(c.Path)
+		}
 		return
 	}
 	var changed bool
@@ -1170,8 +1176,8 @@ func (t *T) loggerWithPath(path naming.Path) *plog.Logger {
 }
 
 func (t *T) onInstanceConfigUpdated(c *msgbus.InstanceConfigUpdated) bool {
-	if c.Value.ActorConfig == nil {
-		t.loggerWithPath(c.Path).Tracef("ignore config change: not actor")
+	if c.Value.ActorConfig == nil && c.Value.Schedules == nil {
+		t.loggerWithPath(c.Path).Tracef("ignore config change: no schedules")
 		return false
 	}
 	if c.Node != t.localhost {
@@ -1252,8 +1258,8 @@ func (t *T) scheduleObject(path naming.Path) {
 		return
 	}
 	instanceConfig := instance.ConfigData.GetByPathAndNode(path, t.localhost)
-	if instanceConfig == nil || instanceConfig.ActorConfig == nil {
-		// only actor objects have scheduled actions
+	if instanceConfig == nil || (instanceConfig.ActorConfig == nil && instanceConfig.Schedules == nil) {
+		// only actor objects and array objects have scheduled actions
 		return
 	}
 	t.scheduleEntries(path, instanceConfig.Schedules)

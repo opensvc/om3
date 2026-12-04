@@ -448,7 +448,7 @@ func (t *Manager) configFileCheck() error {
 	cfg.DataStore = dataStoreConfig(t.path.Kind, cf)
 	cfg.Registry = registryConfig(t.path.Kind, cf)
 	cfg.Store = storeConfig(t.path.Kind, cf)
-	if actor, ok := any(t.configure).(object.Actor); ok {
+	if _, ok := any(t.configure).(object.Actor); ok {
 		cfg.ActorConfig = &instance.ActorConfig{
 			App:                 cf.GetString(keyApp),
 			Children:            t.getChildren(cf),
@@ -460,7 +460,6 @@ func (t *Manager) configFileCheck() error {
 			PreMonitorAction:    cf.GetString(keyPreMonitorAction),
 			PlacementPolicy:     t.getPlacementPolicy(cf),
 			Resources:           t.getResources(cf),
-			Schedules:           make([]schedule.Config, 0),
 			Subsets:             t.getSubsets(cf),
 			Topology:            t.getTopology(cf),
 			Stonith:             cf.GetBool(keyStonith),
@@ -500,8 +499,13 @@ func (t *Manager) configFileCheck() error {
 		}
 		t.setHolds(cfg.ActorConfig.Resources)
 		t.setPulls(cfg.ActorConfig.Resources)
-		for _, e := range actor.Schedules() {
-			cfg.ActorConfig.Schedules = append(cfg.ActorConfig.Schedules, e.Config)
+	}
+	// The jobs of the object, an actor's, or the push of an array object,
+	// which is no actor.
+	if scheduler, ok := any(t.configure).(interface{ Schedules() schedule.Table }); ok {
+		cfg.Schedules = make([]schedule.Config, 0)
+		for _, e := range scheduler.Schedules() {
+			cfg.Schedules = append(cfg.Schedules, e.Config)
 		}
 	}
 

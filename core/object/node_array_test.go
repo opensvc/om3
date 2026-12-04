@@ -198,3 +198,37 @@ func TestArrayObjectsNamed(t *testing.T) {
 	assert.Empty(t, object.ArrayObjectsNamed("x2"), "the object name is not its name keyword")
 	assert.Empty(t, object.ArrayObjectsNamed(""))
 }
+
+// The push of an array is a job of the array object, on its schedule
+// keyword: the node schedules the one of an array#<name> section only, an
+// array object replacing the section of its name pushing it itself.
+func TestTheArrayObjectSchedulesItsPush(t *testing.T) {
+	env := testhelper.Setup(t)
+	clusterConf := "[cluster]\nname = c1\nsecret = 0123456789abcdef0123456789abcdef\n\n" +
+		"[array#a1]\ntype = freenas\napi = https://a1.example/api/v2.0\nusername = om\nschedule = @1d\n\n" +
+		"[array#a2]\ntype = freenas\napi = https://section.example/api/v2.0\nusername = om\nschedule = @1d\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(clusterConf), 0o600))
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+	p := naming.Path{Namespace: naming.NsSys, Kind: naming.KindArray, Name: "a2"}
+	o, err := object.NewArray(p, object.WithConfigData([]byte("[DEFAULT]\ntype = freenas\napi = https://a2.example/api/v2.0\nusername = om\nschedule = @2d\n")))
+	require.NoError(t, err)
+	require.NoError(t, o.Config().Commit())
+
+	table := o.Schedules()
+	require.Len(t, table, 1)
+	assert.Equal(t, "pusharray", table[0].Action)
+	assert.Equal(t, "@2d", table[0].Schedule)
+	assert.Equal(t, p, table[0].Path)
+	assert.True(t, table[0].RequireCollector)
+
+	n, err := object.NewNode(object.WithVolatile(true))
+	require.NoError(t, err)
+	keys := make([]string, 0)
+	for _, e := range n.Schedules() {
+		if e.Action == "pusharray" {
+			keys = append(keys, e.Key)
+		}
+	}
+	assert.Equal(t, []string{"array#a1.schedule"}, keys, "the section a2 is replaced by the object")
+}

@@ -33,6 +33,10 @@ type (
 		UpdatedAt time.Time  `json:"updated_at"`
 		Labels    label.M    `json:"labels,omitempty"`
 
+		// Schedules are the jobs the scheduler runs for the instance: the
+		// ones of an actor, and the push of an array object.
+		Schedules []schedule.Config `json:"schedules,omitempty"`
+
 		*ActorConfig
 		*VolConfig
 
@@ -80,18 +84,17 @@ type (
 	}
 
 	ActorConfig struct {
-		App              string            `json:"app,omitempty"`
-		Children         naming.Relations  `json:"children,omitempty"`
-		DRP              bool              `json:"drp,omitempty"`
-		Env              string            `json:"env,omitempty"`
-		MonitorAction    []MonitorAction   `json:"monitor_action,omitempty"`
-		PreMonitorAction string            `json:"pre_monitor_action,omitempty"`
-		Orchestrate      string            `json:"orchestrate"`
-		Parents          naming.Relations  `json:"parents,omitempty"`
-		PlacementPolicy  placement.Policy  `json:"placement_policy"`
-		Resources        ResourceConfigs   `json:"resources"`
-		Schedules        []schedule.Config `json:"schedules"`
-		Stonith          bool              `json:"stonith"`
+		App              string           `json:"app,omitempty"`
+		Children         naming.Relations `json:"children,omitempty"`
+		DRP              bool             `json:"drp,omitempty"`
+		Env              string           `json:"env,omitempty"`
+		MonitorAction    []MonitorAction  `json:"monitor_action,omitempty"`
+		PreMonitorAction string           `json:"pre_monitor_action,omitempty"`
+		Orchestrate      string           `json:"orchestrate"`
+		Parents          naming.Relations `json:"parents,omitempty"`
+		PlacementPolicy  placement.Policy `json:"placement_policy"`
+		Resources        ResourceConfigs  `json:"resources"`
+		Stonith          bool             `json:"stonith"`
 
 		// ProvisionDisabled and UnprovisionDisabled say provision=false and
 		// unprovision=false, as the node evaluates them: the resources are
@@ -235,6 +238,7 @@ func (cfg *Config) DeepCopy() *Config {
 	}
 	newCfg := *cfg
 	newCfg.Scope = deepcopy.Slice(cfg.Scope)
+	newCfg.Schedules = deepcopy.Any(cfg.Schedules)
 	newCfg.ActorConfig = cfg.ActorConfig.DeepCopy()
 	newCfg.VolConfig = cfg.VolConfig.DeepCopy()
 	newCfg.Labels = cfg.Labels.DeepCopy()
@@ -271,7 +275,6 @@ func (cfg *ActorConfig) DeepCopy() *ActorConfig {
 	newCfg.Children = deepcopy.Slice(cfg.Children)
 	newCfg.MonitorAction = deepcopy.Slice(cfg.MonitorAction)
 	newCfg.Parents = deepcopy.Slice(cfg.Parents)
-	newCfg.Schedules = deepcopy.Any(cfg.Schedules)
 	newCfg.Subsets = cfg.Subsets.DeepCopy()
 	newCfg.Resources = cfg.Resources.DeepCopy()
 	newCfg.Claims = deepcopy.Any(cfg.Claims)

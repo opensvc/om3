@@ -63,7 +63,16 @@ func addKindObjectCommands(cmd *cobra.Command, kind string) {
 		newCmdTUI(kind),
 	)
 	if kind == "array" {
-		cmd.AddCommand(newCmdRegistryKey(kind))
+		// The push of an array to the collector is a job of the
+		// array object, on its schedule keyword.
+		cmdObjectSchedule := newCmdObjectSchedule(kind)
+		cmdObjectSchedule.AddCommand(
+			newCmdObjectScheduleList(kind),
+		)
+		cmd.AddCommand(
+			newCmdRegistryKey(kind),
+			cmdObjectSchedule,
+		)
 	}
 	cmdObjectConfig.AddCommand(
 		commoncmd.NewCmdObjectConfigDoc(kind),

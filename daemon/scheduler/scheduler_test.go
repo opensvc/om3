@@ -718,3 +718,25 @@ func TestAClusterConfigChangeRunsTheEntriesOnIt(t *testing.T) {
 	s.onClusterConfigUpdated(&msgbus.ClusterConfigUpdated{Node: s.localhost})
 	assert.Equal(t, 1, s.ranCount(), "the entry on ClusterConfigUpdated alone")
 }
+
+// An array object is no actor, and has a job all the same, the push of its
+// configuration: its configuration plans it, as the one of an actor does,
+// and a configuration of another object that is no actor plans nothing.
+func TestTheJobOfAnArrayObjectIsPlanned(t *testing.T) {
+	s := newTestScheduler(t)
+	arrayPath := naming.Path{Namespace: naming.NsSys, Kind: naming.KindArray, Name: "a1"}
+	cfg := instance.Config{
+		Path:      arrayPath,
+		Schedules: []schedule.Config{{Action: "pusharray", Key: "schedule", Schedule: "@1d", StatefileKey: "last_push", RequireCollector: true}},
+	}
+	instance.ConfigData.Set(arrayPath, s.localhost, &cfg)
+	t.Cleanup(func() { instance.ConfigData.Unset(arrayPath, s.localhost) })
+	s.onObjectStatusUpdated(&msgbus.ObjectStatusUpdated{
+		Path:  arrayPath,
+		SrcEv: &msgbus.InstanceConfigUpdated{Path: arrayPath, Node: s.localhost, Value: cfg},
+	})
+	assert.True(t, s.jobs.has(arrayPath, "schedule"), "the push of the array is planned")
+
+	secPath := naming.Path{Namespace: "test", Kind: naming.KindSec, Name: "s1"}
+	assert.False(t, s.onInstanceConfigUpdated(&msgbus.InstanceConfigUpdated{Path: secPath, Node: s.localhost, Value: instance.Config{Path: secPath}}), "a sec has no job")
+}

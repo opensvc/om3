@@ -1,3 +1,8 @@
-Schedule parameter for the `pusharray` node action.
+The schedule of the push of the array configuration to the collector, the
+`pusharray` job: of the node for an `array#<name>` section, of the object
+for an array object, run by each node of its `nodes`.
+
+`om node schedule list`, or `om system/array/<name> schedule list` for an
+array object, shows the job.
 
 See `usr/share/doc/schedule` for the schedule syntax.

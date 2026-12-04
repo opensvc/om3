@@ -44,12 +44,15 @@ func requireResolves(t *testing.T, args []string) {
 func TestSchedulerCmdArgsResolve(t *testing.T) {
 	objectPath, err := naming.ParsePath("test/svc/s1")
 	require.NoError(t, err)
+	arrayPath, err := naming.ParsePath("system/array/a1")
+	require.NoError(t, err)
 
 	for _, test := range []struct {
 		actions []string
 		path    naming.Path
 	}{
-		{actions: scheduler.ObjectActions, path: objectPath},
+		{actions: slices.DeleteFunc(slices.Clone(scheduler.ObjectActions), func(s string) bool { return s == "pusharray" }), path: objectPath},
+		{actions: []string{"pusharray"}, path: arrayPath},
 		{actions: scheduler.NodeActions},
 	} {
 		for _, action := range test.actions {
