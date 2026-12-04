@@ -1,6 +1,7 @@
 package cstat
 
 import (
+	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/util/hostname"
 	"github.com/opensvc/om3/v3/util/pubsub"
@@ -8,6 +9,23 @@ import (
 
 func (o *T) onNodeStatusUpdated(c *msgbus.NodeStatusUpdated) {
 	o.nodeStatus[c.Node] = c.Value
+	o.update()
+}
+
+func (o *T) onHeartbeatPeerCompatUpdated(c *msgbus.HeartbeatPeerCompatUpdated) {
+	o.peerDataCompat[c.Node] = c.Value.DataCompat
+	o.update()
+}
+
+// onForgetPeer forgets a peer dropped: a node removed from the cluster, or
+// down, no longer makes the cluster frozen or incompatible.
+func (o *T) onForgetPeer(c *msgbus.ForgetPeer) {
+	delete(o.nodeStatus, c.Node)
+	delete(o.peerDataCompat, c.Node)
+	o.update()
+}
+
+func (o *T) update() {
 	o.updateCompat()
 	o.updateFrozen()
 	if o.change {
@@ -18,13 +36,16 @@ func (o *T) onNodeStatusUpdated(c *msgbus.NodeStatusUpdated) {
 	}
 }
 
+// updateCompat says the nodes exchange their data: every peer says, in its
+// hb messages, the data format level of this node. A peer not heard yet
+// says none. The compat of the nodes, the configurations their agent reads,
+// is not considered: it differs during an upgrade adding an object kind,
+// the nodes still exchanging their data, and the commands depending on it
+// check it themselves.
 func (o *T) updateCompat() {
 	getCompat := func() bool {
-		var lastCompat uint64
-		for _, nodeStatus := range o.nodeStatus {
-			if lastCompat == 0 {
-				lastCompat = nodeStatus.Compat
-			} else if lastCompat != nodeStatus.Compat {
+		for _, level := range o.peerDataCompat {
+			if level != 0 && level != node.DataCompat {
 				return false
 			}
 		}

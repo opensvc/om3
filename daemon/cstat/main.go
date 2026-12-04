@@ -34,6 +34,10 @@ type (
 
 		nodeStatus map[string]node.Status
 
+		// peerDataCompat is the data format level each peer says in its
+		// hb messages.
+		peerDataCompat map[string]uint64
+
 		cancelReady context.CancelFunc
 		change      bool
 
@@ -46,8 +50,9 @@ type (
 
 func New(subQS pubsub.QueueSizer) *T {
 	return &T{
-		nodeStatus: make(map[string]node.Status),
-		subQS:      subQS,
+		nodeStatus:     make(map[string]node.Status),
+		peerDataCompat: make(map[string]uint64),
+		subQS:          subQS,
 	}
 }
 
@@ -89,6 +94,8 @@ func (o *T) startSubscriptions() {
 	sub.AddFilter(&msgbus.AuditStart{})
 	sub.AddFilter(&msgbus.AuditStop{})
 	sub.AddFilter(&msgbus.NodeStatusUpdated{})
+	sub.AddFilter(&msgbus.HeartbeatPeerCompatUpdated{})
+	sub.AddFilter(&msgbus.ForgetPeer{})
 	sub.Start()
 	o.sub = sub
 }
@@ -96,6 +103,11 @@ func (o *T) startSubscriptions() {
 // worker watch for local cstat updates
 func (o *T) worker() {
 	o.startedAt = time.Now()
+
+	// The levels of the peers heard before the subscription started.
+	for _, e := range node.CompatData.GetAll() {
+		o.peerDataCompat[e.Node] = e.Value.DataCompat
+	}
 
 	for {
 		select {
@@ -109,6 +121,10 @@ func (o *T) worker() {
 				o.log.HandleAuditStop(c.Q, c.Subsystems, "cstat")
 			case *msgbus.NodeStatusUpdated:
 				o.onNodeStatusUpdated(c)
+			case *msgbus.HeartbeatPeerCompatUpdated:
+				o.onHeartbeatPeerCompatUpdated(c)
+			case *msgbus.ForgetPeer:
+				o.onForgetPeer(c)
 			}
 		}
 	}
