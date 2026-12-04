@@ -108,7 +108,14 @@ func (t Node) PushArrayItems(ctx context.Context, items []ArrayItem) ([]ArrayPus
 
 // pushArray reports one array.
 func (t Node) pushArray(ctx context.Context, oc3 *httphelper.T, item ArrayItem, push *ArrayPush) error {
-	drv := t.Array(item.Name)
+	// The path names the array object, a name alone the one of the system
+	// namespace: an array of another namespace is not replaced by a system
+	// array of the same name.
+	ref := item.Name
+	if item.Path != "" {
+		ref = item.Path
+	}
+	drv := t.Array(ref)
 	if drv == nil {
 		return fmt.Errorf("no array driver found matching type %s", item.Type)
 	}

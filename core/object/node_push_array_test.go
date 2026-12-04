@@ -7,6 +7,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,6 +16,9 @@ import (
 
 	"github.com/opensvc/om3/v3/core/array"
 	"github.com/opensvc/om3/v3/core/collector"
+	"github.com/opensvc/om3/v3/core/driver"
+	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/testhelper"
 	"github.com/opensvc/om3/v3/util/httphelper"
 )
 
@@ -144,3 +149,39 @@ func TestADriverThatDoesNotReportSaysSo(t *testing.T) {
 type silentArray struct{ array.Array }
 
 func (t *silentArray) Run([]string) error { return nil }
+
+// TestANamespacedArrayIsPushedByItsPath pins that the push of an array
+// object of a namespace resolves its driver by the path: the system array of
+// the same name, which a name alone names, is not pushed in its place.
+func TestANamespacedArrayIsPushedByItsPath(t *testing.T) {
+	env := testhelper.Setup(t)
+	clusterConf := "[cluster]\nname = c1\nsecret = 0123456789abcdef0123456789abcdef\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(clusterConf), 0o600))
+	_, err := SetClusterConfig()
+	require.NoError(t, err)
+	loud := driver.NewID(driver.GroupArray, "testloud")
+	quiet := driver.NewID(driver.GroupArray, "testquiet")
+	driver.Register(loud, func() array.Driver { return &fakeArray{} })
+	driver.Register(quiet, func() array.Driver { return &silentArray{} })
+	driver.SetNamespaced(quiet)
+	t.Cleanup(func() {
+		delete(driver.All, loud)
+		delete(driver.All, quiet)
+	})
+	for p, typ := range map[naming.Path]string{
+		{Namespace: naming.NsSys, Kind: naming.KindArray, Name: "a1"}: "testloud",
+		{Namespace: "test", Kind: naming.KindArray, Name: "a1"}:       "testquiet",
+	} {
+		o, err := NewArray(p, WithConfigData([]byte("[DEFAULT]\ntype = "+typ+"\n")))
+		require.NoError(t, err)
+		require.NoError(t, o.Config().Commit())
+	}
+	feeder, cli := newArrayFeeder(t, http.StatusAccepted)
+	push := ArrayPush{}
+	err = Node{}.pushArray(context.Background(), cli, ArrayItem{Name: "a1", Type: "testquiet", Path: "test/array/a1"}, &push)
+	require.NoError(t, err)
+	assert.Equal(t, ArrayPushSkipped, push.Result, "the namespaced array, which reports nothing")
+	assert.Zero(t, feeder.calls, "the system array of the same name is not pushed")
+	assert.True(t, array.IsReporter("testloud"))
+	assert.False(t, array.IsReporter("testquiet"))
+}

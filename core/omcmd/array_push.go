@@ -25,7 +25,7 @@ func (t *CmdArrayPush) Run() error {
 	if err != nil {
 		return err
 	}
-	items, err := commoncmd.SelectOfKind(n.ListArrays(), naming.KindArray, ArrayItemPath, t.ObjectSelector)
+	items, err := commoncmd.SelectOfKind(n.ListAllArrays(), naming.KindArray, ArrayItemPath, t.ObjectSelector)
 	if err != nil {
 		return err
 	}
@@ -37,6 +37,13 @@ func (t *CmdArrayPush) Run() error {
 		return nil
 	}
 	l, err := n.PushArrayItems(context.Background(), items)
+	// Named as the listing names them: an array object of a namespace by
+	// its path, the system one of the same name by its name.
+	for i := range l {
+		if i < len(items) && items[i].Path != "" {
+			l[i].Name = commoncmd.KindRef(items[i].Path)
+		}
+	}
 	return renderArrayPushes(l, err, t.OptsGlobal)
 }
 
