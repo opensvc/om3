@@ -569,11 +569,16 @@ func KindRelativeSelector(s, kind, namespace string) string {
 		for j, element := range ands {
 			name := strings.TrimLeft(element, "!")
 			negation := element[:len(element)-len(name)]
+			if strings.ContainsAny(name, selectorFilterChars) {
+				// A filter, its value possibly holding a //, as
+				// env=https://x.
+				continue
+			}
 			if ns, n, ok := naming.CutKindRef(name); ok {
 				ands[j] = negation + ns + naming.Separator + kind + naming.Separator + n
 				continue
 			}
-			if keepNames || name == "" || strings.Contains(name, naming.Separator) || strings.ContainsAny(name, selectorFilterChars) {
+			if keepNames || name == "" || strings.Contains(name, naming.Separator) {
 				continue
 			}
 			ands[j] = negation + namespace + naming.Separator + kind + naming.Separator + name

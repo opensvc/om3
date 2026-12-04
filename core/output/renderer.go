@@ -16,6 +16,7 @@ import (
 	"k8s.io/client-go/util/jsonpath"
 	"sigs.k8s.io/yaml"
 
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/util/flatten"
 	"github.com/opensvc/om3/v3/util/render"
 	"github.com/opensvc/om3/v3/util/render/palette"
@@ -552,23 +553,16 @@ var cellFormats = map[string]bool{
 // compact binary units, 4gi for 4294967296, and "ref" an object path as a
 // keyword names an object of its kind, its kind implied: its name alone for
 // an object of the system namespace, system/store/tar1 as tar1, and
-// <namespace>//<name> otherwise, test/store/tar1 as test//tar1. A value
-// that is no path of three elements, as the name of a section, is printed
-// as it is.
+// <namespace>//<name> otherwise, test/store/tar1 as test//tar1 and
+// registry/corp, of the root namespace, as root//corp. A value naming no
+// object path, as the name of a section, is printed as it is.
 func formatCell(format string, v reflect.Value) (string, bool) {
 	switch format {
 	case "ref":
 		if v.Kind() != reflect.String {
 			return "", false
 		}
-		l := strings.Split(v.String(), "/")
-		if len(l) != 3 || l[0] == "" || l[2] == "" {
-			return "", false
-		}
-		if l[0] == "system" {
-			return l[2], true
-		}
-		return l[0] + "//" + l[2], true
+		return naming.KindRefOf(v.String())
 	case "size":
 	default:
 		return "", false

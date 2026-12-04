@@ -759,3 +759,22 @@ func TestKindRef(t *testing.T) {
 	assert.Equal(t, "tar1", KindRef(Path{Namespace: NsSys, Kind: KindStore, Name: "tar1"}))
 	assert.Equal(t, "test//tar1", KindRef(Path{Namespace: "test", Kind: KindStore, Name: "tar1"}))
 }
+
+// A value naming an object path is named as a keyword names it, the root
+// namespace named; a name alone, which a path would read as a svc, and a
+// value naming no object path are not.
+func TestKindRefOf(t *testing.T) {
+	for s, want := range map[string]string{
+		"system/store/tar1": "tar1",
+		"test/store/tar1":   "test//tar1",
+		"registry/corp":     "root//corp",
+	} {
+		got, ok := KindRefOf(s)
+		assert.True(t, ok, s)
+		assert.Equal(t, want, got, s)
+	}
+	for _, s := range []string{"tar3", "10.0.0.0/24", "ns1/", "from ns1/sec/s1 store#x", "a/b/c/d"} {
+		_, ok := KindRefOf(s)
+		assert.False(t, ok, s)
+	}
+}

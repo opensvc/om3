@@ -101,11 +101,10 @@ func OneStore(refs []string, selector string) (string, error) {
 // for an object of the system namespace, system/store/tar1 as tar1, and
 // <namespace>//<name> otherwise, test/store/tar1 as test//tar1.
 func KindRef(path string) string {
-	p, err := naming.ParsePath(path)
-	if err != nil {
-		return path
+	if s, ok := naming.KindRefOf(path); ok {
+		return s
 	}
-	return naming.KindRef(p)
+	return path
 }
 
 // ArrayLine is an array as a listing shows it: the name a keyword names it

@@ -306,6 +306,22 @@ func KindRef(p Path) string {
 	return p.Namespace + KindRefSeparator + p.Name
 }
 
+// KindRefOf returns the name a keyword names the object at the path s by,
+// as KindRef says, false for a value naming no object path, as a name alone,
+// which a path would read as a svc of the root namespace, or a network
+// address. The root namespace is named, root//corp, the path form
+// registry/corp being no name of a registry.
+func KindRefOf(s string) (string, bool) {
+	if !strings.Contains(s, Separator) {
+		return "", false
+	}
+	p, err := ParsePath(s)
+	if err != nil || p.Kind == KindNscfg {
+		return "", false
+	}
+	return KindRef(p), true
+}
+
 // IsOfferedBySystem says a name alone of an object of the kind, in a
 // keyword or a command of the kind, is the one of the system namespace,
 // which the cluster offers its namespaces.

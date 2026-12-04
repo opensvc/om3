@@ -44,6 +44,10 @@ func TestKindRelativeSelector(t *testing.T) {
 		{"test/store/tar1", "store", "", "test/store/tar1"},
 		// Not a <namespace>//<name>: kept as written.
 		{"a//b/c", "store", "", "a//b/c"},
+		// A filter whose value holds a //.
+		{"env=https://x", "registry", "", "env=https://x"},
+		{"tb*+!env=https://x", "store", "", "system/store/tb*+!env=https://x"},
+		{"url:https://x", "vol", "tbk", "url:https://x"},
 	} {
 		assert.Equal(t, tc.want, KindRelativeSelector(tc.s, tc.kind, tc.ns), "%q %s -n %q", tc.s, tc.kind, tc.ns)
 	}
