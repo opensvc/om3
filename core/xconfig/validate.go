@@ -738,7 +738,8 @@ func (t T) Validate() (Alerts, error) {
 			if strings.Contains(k.Option, "@") && !kw.Scopable {
 				alerts = append(alerts, t.NewAlertScoping(k, did))
 			}
-			v, err := t.evalStringAs(k, kw, "", false, newDereferenceTrace())
+			trace := newDereferenceTrace()
+			v, err := t.evalStringAs(k, kw, "", false, trace)
 			if err != nil {
 				alerts = append(alerts, t.NewAlertEval(k, did, fmt.Sprint(err)))
 				continue
@@ -750,7 +751,7 @@ func (t T) Validate() (Alerts, error) {
 			// sizes, read by the pg code as written: the check below
 			// says a refusal.
 			if kw.Validate == nil {
-				if _, err := t.convert(v, kw); errors.Is(err, ErrRefusedValue) {
+				if _, err := t.convertEvaluated(v, kw, trace); errors.Is(err, ErrRefusedValue) {
 					alerts = append(alerts, t.NewAlertEval(k, did, fmt.Sprint(err)))
 					continue
 				}
