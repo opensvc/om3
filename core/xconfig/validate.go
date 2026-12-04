@@ -744,10 +744,16 @@ func (t T) Validate() (Alerts, error) {
 				continue
 			}
 			// The value a resource is configured with: one the
-			// keyword refuses fails the resource.
-			if _, err := t.convert(v, kw); errors.Is(err, ErrRefusedValue) {
-				alerts = append(alerts, t.NewAlertEval(k, did, fmt.Sprint(err)))
-				continue
+			// keyword refuses fails the resource. A keyword with a
+			// check of its own says what it takes, which may be more
+			// than its converter reads, as the "default" of the pg
+			// sizes, read by the pg code as written: the check below
+			// says a refusal.
+			if kw.Validate == nil {
+				if _, err := t.convert(v, kw); errors.Is(err, ErrRefusedValue) {
+					alerts = append(alerts, t.NewAlertEval(k, did, fmt.Sprint(err)))
+					continue
+				}
 			}
 			if comment, ok := inlineComment(raw); ok {
 				alerts = append(alerts, t.newAlertInlineComment(k, did, comment))

@@ -83,3 +83,34 @@ func TestRefusedValuesAndInlineComments(t *testing.T) {
 		"error resource configuration error container#1.: container#1.command: No closing quotation",
 	}, alerts(o))
 }
+
+// A keyword with a check of its own takes what the check accepts, which may
+// be more than its converter reads: pg_mem_limit takes "default" to lift
+// the cap, read by the pg code as written. A value the check refuses is said
+// once, by the check.
+func TestAValueTheCheckOfItsKeywordTakesIsNoEvaluationError(t *testing.T) {
+	env := testhelper.Setup(t)
+	env.InstallFile("../../testdata/nodes_info.json", "var/nodes_info.json")
+	env.InstallFile("../../testdata/cluster.conf", "etc/cluster.conf")
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+	alerts := func(path, value string) []string {
+		t.Helper()
+		p, err := naming.ParsePath(path)
+		require.NoError(t, err)
+		o, err := object.New(p, object.WithConfigData([]byte("[DEFAULT]\npg_mem_limit = "+value+"\n")), object.WithVolatile(true))
+		require.NoError(t, err)
+		v, err := o.(object.Configurer).ValidateConfig(context.Background())
+		require.NoError(t, err)
+		l := make([]string, 0)
+		for _, a := range v {
+			l = append(l, a.Level.String()+" "+a.Kind.String()+" "+a.Key.String())
+		}
+		return l
+	}
+	for _, path := range []string{"c1/svc/v", "c1/nscfg/namespace"} {
+		assert.Empty(t, alerts(path, "default"), path)
+		assert.Empty(t, alerts(path, "512m"), path)
+		assert.Equal(t, []string{"error unsupported value pg_mem_limit"}, alerts(path, "lots"), path)
+	}
+}
