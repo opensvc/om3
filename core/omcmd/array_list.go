@@ -22,8 +22,9 @@ func (t *CmdArrayList) Run() error {
 	}
 	// The arrays the selector names, as the path form "om
 	// system/array/freenas ls" does: an array object by its path, an
-	// array of the cluster configuration by the one migrating it makes.
-	arrays, err := commoncmd.SelectOfKind(n.ListArrays(), naming.KindArray, ArrayItemPath, t.ObjectSelector)
+	// array of the cluster configuration by the one migrating it makes,
+	// the arrays of the other namespaces too.
+	arrays, err := commoncmd.SelectOfKind(n.ListAllArrays(), naming.KindArray, ArrayItemPath, t.ObjectSelector)
 	if err != nil {
 		return err
 	}

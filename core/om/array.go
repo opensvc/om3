@@ -169,7 +169,8 @@ func runArrayNative(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	item, err := oneArray(o.ListArrays(), selector)
+	// An array of a namespace too, as "om array -s ns1/array/ceph native".
+	item, err := oneArray(o.ListAllArrays(), selector)
 	if err != nil {
 		return err
 	}
@@ -266,11 +267,21 @@ func resolveArrayDriver(o *object.Node, name string) (array.Driver, error) {
 
 // oneArray returns the one array of items the selector selects, with the
 // -n/--namespace of the command: none selected, or more than one, is an
-// error naming them.
+// error naming them. A name alone is the array of the system namespace of
+// that name, as in the keywords naming an array, when there is one: an
+// array of another namespace of the same name is named by its path.
 func oneArray(items []object.ArrayItem, selector string) (object.ArrayItem, error) {
 	l, err := commoncmd.SelectOfKind(items, naming.KindArray, commands.ArrayItemPath, selector)
 	if err != nil {
 		return object.ArrayItem{}, err
+	}
+	if len(l) > 1 && commoncmd.SelectorNamespace == "" && !strings.ContainsAny(selector, naming.Separator+"*?[,+!") {
+		system := naming.Path{Namespace: naming.NsSys, Kind: naming.KindArray, Name: selector}
+		for _, item := range l {
+			if commands.ArrayItemPath(item) == system {
+				return item, nil
+			}
+		}
 	}
 	switch len(l) {
 	case 1:

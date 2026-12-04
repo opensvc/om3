@@ -75,6 +75,23 @@ var arrayObjectPaths = func() naming.Paths {
 	return installedSystemObjects(naming.KindArray)
 }
 
+// namespacedArrayObjectPaths returns the array objects installed on the node
+// in the namespaces other than system, sorted by path.
+func namespacedArrayObjectPaths() naming.Paths {
+	paths, err := naming.InstalledPaths()
+	if err != nil {
+		return nil
+	}
+	l := make(naming.Paths, 0)
+	for _, p := range paths {
+		if p.Kind == naming.KindArray && p.Namespace != naming.NsSys {
+			l = append(l, p)
+		}
+	}
+	sort.Slice(l, func(i, j int) bool { return l[i].String() < l[j].String() })
+	return l
+}
+
 // installedSystemObjects returns the objects of the kind installed on the
 // node in the system namespace, sorted by name.
 func installedSystemObjects(kind naming.Kind) naming.Paths {
@@ -133,6 +150,24 @@ func (t *Node) Arrays() []array.Driver {
 			continue
 		}
 		l = append(l, p)
+	}
+	return l
+}
+
+// ListAllArrays returns the arrays ListArrays does, then the array objects of
+// the other namespaces, of a driver serving a namespace (see
+// driver.Namespaced), by path: the arrays a command lists, or selects one
+// of, as "om array -s ns1/array/ceph". Their names may be the ones of
+// arrays of the system namespace: a name alone still names the system one,
+// and ListArrays, which the push and the pools read by name, leaves them out.
+func (t *Node) ListAllArrays() []ArrayItem {
+	l := t.ListArrays()
+	for _, p := range namespacedArrayObjectPaths() {
+		_, cfg, ok := arrayObjectConfig(p.String())
+		if !ok {
+			continue
+		}
+		l = append(l, ArrayItem{Name: p.Name, Path: p.String(), Type: cfg.GetString(key.New("DEFAULT", "type"))})
 	}
 	return l
 }

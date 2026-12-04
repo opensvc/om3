@@ -5,6 +5,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/opensvc/om3/v3/core/object"
 )
 
 // The native command parses no option, the ones of the driver of the array
@@ -150,4 +152,30 @@ func TestArraySection(t *testing.T) {
 	got, err = arraySection(sections, "freenas", nameOf, []string{"system/array/other"})
 	require.NoError(t, err)
 	assert.Equal(t, "array#freenas", got, "the section of the name first, as v2")
+}
+
+// An array of another namespace is selected by its path, a glob of paths, or
+// a name alone when it is the only array of that name; a name alone shared
+// with an array of the system namespace names the system one, as in the
+// keywords naming an array.
+func TestOneArrayOfANamespace(t *testing.T) {
+	items := []object.ArrayItem{
+		{Name: "ceph", Type: "ceph", Path: "system/array/ceph"},
+		{Name: "freenas", Type: "freenas"},
+		{Name: "ceph", Type: "ceph", Path: "test/array/ceph"},
+		{Name: "rbd", Type: "ceph", Path: "test/array/rbd"},
+	}
+	for selector, want := range map[string]string{
+		"test/array/ceph":   "test/array/ceph",
+		"system/array/ceph": "system/array/ceph",
+		"ceph":              "system/array/ceph",
+		"test/array/r*":     "test/array/rbd",
+	} {
+		item, err := oneArray(items, selector)
+		require.NoError(t, err, selector)
+		assert.Equal(t, want, item.Path, selector)
+	}
+	_, err := oneArray(items, "*/array/ceph")
+	require.Error(t, err, "a glob selecting two arrays")
+	assert.Contains(t, err.Error(), "2 arrays selected")
 }

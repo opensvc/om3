@@ -12,6 +12,7 @@ import (
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/pool"
+	_ "github.com/opensvc/om3/v3/drivers/arrayceph"
 	"github.com/opensvc/om3/v3/drivers/arrayfreenas"
 	_ "github.com/opensvc/om3/v3/drivers/pooldirectory"
 	_ "github.com/opensvc/om3/v3/drivers/poolloop"
@@ -66,6 +67,38 @@ func TestTheArrayObjectsAreArrays(t *testing.T) {
 	bound = arrayfreenas.New()
 	array.Bind(bound, "a1", n.MergedConfig())
 	assert.Equal(t, "https://a1.example/api/v2.0", bound.Config().GetString(bound.Key("api")))
+}
+
+// The arrays a command lists or selects among are the arrays of the node,
+// then the array objects of the other namespaces by path, those of a driver
+// serving a namespace: a ceph array of a namespace is, a freenas one is not.
+// The arrays of the node, which the push reads by name, are the system ones.
+func TestListAllArraysHasTheArraysOfTheNamespaces(t *testing.T) {
+	env := testhelper.Setup(t)
+	clusterConf := "[cluster]\nname = c1\nsecret = 0123456789abcdef0123456789abcdef\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(clusterConf), 0o600))
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+	for p, conf := range map[string]string{
+		"system/array/ceph": "[DEFAULT]\ntype = ceph\nmon_host = 10.0.0.22\nclient_id = admin\n",
+		"test/array/ceph":   "[DEFAULT]\ntype = ceph\nmon_host = 10.0.0.22\nclient_id = test\n",
+		"test/array/fn":     "[DEFAULT]\ntype = freenas\napi = https://fn.example/api/v2.0\nusername = om\n",
+	} {
+		path, err := naming.ParsePath(p)
+		require.NoError(t, err)
+		o, err := object.NewArray(path, object.WithConfigData([]byte(conf)))
+		require.NoError(t, err)
+		require.NoError(t, o.Config().Commit())
+	}
+	n, err := object.NewNode(object.WithVolatile(true))
+	require.NoError(t, err)
+	assert.Equal(t, []object.ArrayItem{
+		{Name: "ceph", Type: "ceph", Path: "system/array/ceph"},
+	}, n.ListArrays())
+	assert.Equal(t, []object.ArrayItem{
+		{Name: "ceph", Type: "ceph", Path: "system/array/ceph"},
+		{Name: "ceph", Type: "ceph", Path: "test/array/ceph"},
+	}, n.ListAllArrays())
 }
 
 // The pools of the node are the pool#<name> sections of the cluster
