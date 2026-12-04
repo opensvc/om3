@@ -26,7 +26,16 @@ func (t *Manager) ignoredPeerList() []string {
 // and the abort ends what is running: both are accepted.
 func (t *Manager) dataCompatRefusal(ge node.MonitorGlobalExpect) error {
 	switch ge {
-	case node.MonitorGlobalExpectUpgraded, node.MonitorGlobalExpectAborted:
+	case node.MonitorGlobalExpectAborted:
+		return nil
+	case node.MonitorGlobalExpectUpgraded:
+		// A peer of a lower level ignores the global expect of this
+		// node: it would never take the upgrade. Upgraded on its own,
+		// it is at the level of this node again.
+		if peers := t.ignoredPeersBelow(); len(peers) > 0 {
+			return fmt.Errorf("%w %s: nodes %s run a lower data format level and would not take it: run om node update pkg on them",
+				node.ErrInvalidGlobalExpect, ge, strings.Join(peers, ", "))
+		}
 		return nil
 	}
 	peers := t.ignoredPeerList()
@@ -47,4 +56,30 @@ func (t *Manager) clusterConfigChangeRefusal() error {
 		return nil
 	}
 	return fmt.Errorf("nodes %s run another data format level: upgrade them first", strings.Join(peers, ", "))
+}
+
+// ignoredPeersBelow returns the sorted peers ignored for running a lower data
+// format level than this node.
+func (t *Manager) ignoredPeersBelow() []string {
+	var l []string
+	for peer, level := range t.ignoredPeerLevels {
+		if level < node.DataCompat {
+			l = append(l, peer)
+		}
+	}
+	slices.Sort(l)
+	return l
+}
+
+// ignoredPeersAbove returns the sorted peers ignored for running a higher data
+// format level than this node: the peers already upgraded to it.
+func (t *Manager) ignoredPeersAbove() []string {
+	var l []string
+	for peer, level := range t.ignoredPeerLevels {
+		if level > node.DataCompat {
+			l = append(l, peer)
+		}
+	}
+	slices.Sort(l)
+	return l
 }

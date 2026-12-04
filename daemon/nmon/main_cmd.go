@@ -413,6 +413,7 @@ func (t *Manager) onForgetPeer(c *msgbus.ForgetPeer) {
 	delete(t.livePeers, c.Node)
 
 	delete(t.ignoredPeers, c.Node)
+	delete(t.ignoredPeerLevels, c.Node)
 
 	delete(t.cacheNodesInfo, c.Node)
 
@@ -530,9 +531,20 @@ func (t *Manager) onHeartbeatPeerCompatUpdated(c *msgbus.HeartbeatPeerCompatUpda
 		if t.ignoredPeers == nil {
 			t.ignoredPeers = make(map[string]bool)
 		}
+		if t.ignoredPeerLevels == nil {
+			t.ignoredPeerLevels = make(map[string]uint64)
+		}
 		t.ignoredPeers[c.Node] = true
+		t.ignoredPeerLevels[c.Node] = c.Value.DataCompat
 	} else {
 		delete(t.ignoredPeers, c.Node)
+		delete(t.ignoredPeerLevels, c.Node)
+	}
+	// An upgrade waiting for its turn goes on when a peer is heard at a
+	// higher level.
+	if t.state.GlobalExpect == node.MonitorGlobalExpectUpgraded {
+		t.orchestrate()
+		t.updateIfChange()
 	}
 }
 

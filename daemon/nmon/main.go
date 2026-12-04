@@ -167,6 +167,10 @@ type (
 		// last applied, frozen, and they apply nothing of this node.
 		ignoredPeers map[string]bool
 
+		// ignoredPeerLevels holds the data format level of the peers
+		// ignored.
+		ignoredPeerLevels map[string]uint64
+
 		// networkSetupC receives the end of a network setup run off the
 		// loop.
 		networkSetupC chan networkSetupResult
@@ -291,8 +295,9 @@ func NewManager(drainDuration time.Duration, subQS pubsub.QueueSizer) *Manager {
 			APIVersion: api.Version(),
 			Compat:     node.Compat,
 		},
-		livePeers:    map[string]bool{localhost: true},
-		ignoredPeers: make(map[string]bool),
+		livePeers:         map[string]bool{localhost: true},
+		ignoredPeers:      make(map[string]bool),
+		ignoredPeerLevels: make(map[string]uint64),
 
 		cacheNodesInfo: nodesinfo.M{localhost: {}},
 		labelLocalhost: pubsub.Label{"node", localhost},

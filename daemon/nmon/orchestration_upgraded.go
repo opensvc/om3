@@ -107,18 +107,36 @@ func (t *Manager) upgradedFromIdle() {
 	monitors := make(map[string]node.Monitor, len(t.nodeMonitor)+1)
 	maps.Copy(monitors, t.nodeMonitor)
 	monitors[t.localhost] = t.state
-	turn := upgradeTurnOf(t.clusterConfig.Nodes, monitors)
-	switch {
-	case turn.failed != "":
-		t.log.Errorf("give up the upgrade of the packages: %s", turn.failed)
-		t.failUpgraded(turn.failed)
-		return
-	case turn.wait != "":
-		t.logUpgradeWait(turn.wait)
-		return
-	case turn.node != t.localhost:
-		t.logUpgradeWait(fmt.Sprintf("node %s upgrades before this one", turn.node))
-		return
+	above := t.ignoredPeersAbove()
+	if len(above) > 0 {
+		// A peer upgraded already runs a higher data format level: the
+		// nodes do not exchange their data until they all run it, and
+		// the node monitor of that peer is frozen, its turn never seen
+		// ending. The rest of the nodes upgrade now, all at once, to
+		// exchange their data again as soon as can be.
+		for _, peer := range above {
+			delete(monitors, peer)
+		}
+		if failed := upgradeTurnOf(t.clusterConfig.Nodes, monitors).failed; failed != "" {
+			t.log.Errorf("give up the upgrade of the packages: %s", failed)
+			t.failUpgraded(failed)
+			return
+		}
+		t.log.Infof("nodes %s run a higher data format level: upgrade the packages now, in parallel", strings.Join(above, ", "))
+	} else {
+		turn := upgradeTurnOf(t.clusterConfig.Nodes, monitors)
+		switch {
+		case turn.failed != "":
+			t.log.Errorf("give up the upgrade of the packages: %s", turn.failed)
+			t.failUpgraded(turn.failed)
+			return
+		case turn.wait != "":
+			t.logUpgradeWait(turn.wait)
+			return
+		case turn.node != t.localhost:
+			t.logUpgradeWait(fmt.Sprintf("node %s upgrades before this one", turn.node))
+			return
+		}
 	}
 	t.upgradeWaiting = ""
 	if err := t.writeUpgradeFlag(t.state.OrchestrationID.String()); err != nil {

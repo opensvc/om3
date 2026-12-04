@@ -2,6 +2,7 @@ package nmon
 
 import (
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -110,4 +111,81 @@ func TestASecretRotationIsRefusedWithAPeerIgnored(t *testing.T) {
 	assert.ErrorContains(t, m.clusterConfigChangeRefusal(), "nodes node2 run another data format level")
 	ignoreNode2(m, false)
 	assert.NoError(t, m.clusterConfigChangeRefusal())
+}
+
+func hearNode2At(m *Manager, level uint64) {
+	m.onHeartbeatPeerCompatUpdated(&msgbus.HeartbeatPeerCompatUpdated{
+		Node:  "node2",
+		Value: node.PeerCompat{DataCompat: level, IsIgnored: level != node.DataCompat},
+	})
+}
+
+// A node waiting for its turn to upgrade upgrades at once when a peer is
+// heard at a higher data format level, one upgraded already: its node
+// monitor is frozen, its turn never seen ending, and the nodes exchange no
+// data until they all run that level.
+func TestAnUpgradeGoesParallelOnAPeerOfAHigherLevel(t *testing.T) {
+	saved := cmdPath
+	SetCmdPathForTest("/bin/true")
+	t.Cleanup(func() { SetCmdPathForTest(saved) })
+	publisher := &recordingPublisher{}
+	m, id := newUpgradeTestManager(t, publisher)
+	m.cmdC = make(chan any, 1)
+	m.clusterConfig.Nodes = []string{"node2", "node1"}
+	// node2 upgraded first: its last monitor applied says it upgrades.
+	m.nodeMonitor["node2"] = node.Monitor{State: node.MonitorStateUpgrade, GlobalExpect: node.MonitorGlobalExpectUpgraded}
+	m.orchestrateUpgraded()
+	require.Equal(t, "node node2 is upgrade", m.upgradeWaiting)
+
+	m.livePeers = map[string]bool{"node1": true}
+	hearNode2At(m, node.DataCompat+1)
+	require.Equal(t, node.MonitorStateUpgrade, m.state.State, "upgrades now")
+	require.True(t, m.upgradeFlagIs(id.String()))
+	select {
+	case c := <-m.cmdC:
+		require.Equal(t, cmdOrchestrate{state: node.MonitorStateUpgrade, newState: node.MonitorStateUpgradeSuccess}, c)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the update pkg did not end")
+	}
+}
+
+// A peer of a lower data format level does not make the upgrade parallel:
+// the node still waits for its turn.
+func TestAnUpgradeWaitsItsTurnOnAPeerOfALowerLevel(t *testing.T) {
+	publisher := &recordingPublisher{}
+	m, _ := newUpgradeTestManager(t, publisher)
+	m.clusterConfig.Nodes = []string{"node2", "node1"}
+	m.livePeers = map[string]bool{"node1": true}
+	hearNode2At(m, node.DataCompat-1)
+	require.Equal(t, node.MonitorStateIdle, m.state.State)
+	require.Equal(t, "node node2 upgrades before this one", m.upgradeWaiting)
+}
+
+// The parallel upgrade is still given up on a node of the level of this one
+// in a failed state.
+func TestAParallelUpgradeGivesUpOnAFailedPeer(t *testing.T) {
+	publisher := &recordingPublisher{}
+	m, _ := newUpgradeTestManager(t, publisher)
+	m.clusterConfig.Nodes = []string{"node1", "node2", "node3"}
+	m.nodeMonitor["node3"] = node.Monitor{State: node.MonitorStateUpgradeFailure}
+	m.livePeers = map[string]bool{"node1": true}
+	hearNode2At(m, node.DataCompat+1)
+	require.Equal(t, node.MonitorGlobalExpectNone, m.state.GlobalExpect)
+	end := lastEnd(t, publisher)
+	require.True(t, end.Failed)
+	require.Equal(t, "upgrade failed on node3", end.Error)
+}
+
+// An upgrade is refused while a peer of a lower data format level is
+// ignored: it ignores the global expect of this node, and would never take
+// it. A peer of a higher level does not refuse it.
+func TestAnUpgradeIsRefusedWithAPeerOfALowerLevel(t *testing.T) {
+	m := newTestManager(&recordingPublisher{})
+	m.livePeers = map[string]bool{"node1": true}
+	hearNode2At(m, node.DataCompat-1)
+	err := m.dataCompatRefusal(node.MonitorGlobalExpectUpgraded)
+	require.ErrorContains(t, err, "nodes node2 run a lower data format level and would not take it: run om node update pkg on them")
+
+	hearNode2At(m, node.DataCompat+1)
+	require.NoError(t, m.dataCompatRefusal(node.MonitorGlobalExpectUpgraded))
 }
