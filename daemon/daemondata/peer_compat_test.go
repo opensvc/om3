@@ -180,3 +180,23 @@ func TestADroppedPeerLevelIsForgotten(t *testing.T) {
 	assert.NotContains(t, d.awaitFull, "n2")
 	assert.Nil(t, node.CompatData.GetByNode("n2"))
 }
+
+// The heartbeat status says the data format level of each node, and whether
+// the body of its messages is ignored.
+func TestTheHbLastMessagesSayTheDataLevels(t *testing.T) {
+	d := newPeerCompatTestData(&tombstonePubSpy{})
+	d.hbMsgPatchLength = map[string]int{"n1": 0, "n2": 0}
+	assert.Equal(t, node.DataCompat, d.hbLastMessageOf("n1").DataCompat, "the local node")
+	assert.Equal(t, node.DataCompat, d.hbLastMessageOf("n2").DataCompat)
+	assert.False(t, d.hbLastMessageOf("n2").IsIgnored)
+
+	d.hbStatusChanged = false
+	d.onReceiveHbMsg(ignoredMsg("ping", time.Second))
+	assert.True(t, d.hbStatusChanged, "the heartbeat status is published again")
+	last := d.hbLastMessageOf("n2")
+	assert.Equal(t, node.DataCompat+1, last.DataCompat)
+	assert.True(t, last.IsIgnored)
+	assert.Equal(t, "ping", last.Type)
+
+	assert.Equal(t, uint64(0), d.hbLastMessageOf("n3").DataCompat, "a node not heard yet")
+}

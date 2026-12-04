@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/opensvc/om3/v3/core/clusternode"
+	nodepkg "github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
 	"github.com/opensvc/om3/v3/daemon/hbcache"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
@@ -25,22 +26,14 @@ func (d *data) setDaemonHeartbeat() {
 	}
 	sort.Strings(nodes)
 	for _, node := range nodes {
-		lastMessages = append(lastMessages, daemonsubsystem.HeartbeatLastMessage{
-			From:        node,
-			PatchLength: d.hbMsgPatchLength[node],
-			Type:        d.hbMsgType[node],
-		})
+		lastMessages = append(lastMessages, d.hbLastMessageOf(node))
 	}
 
 	streams, changed := hbcache.Heartbeats()
 	subHb := daemonsubsystem.Heartbeat{
 		Streams:      streams,
 		LastMessages: lastMessages,
-		LastMessage: daemonsubsystem.HeartbeatLastMessage{
-			From:        d.localNode,
-			PatchLength: d.hbMsgPatchLength[d.localNode],
-			Type:        d.hbMsgType[d.localNode],
-		},
+		LastMessage:  d.hbLastMessageOf(d.localNode),
 	}
 	subHb.UpdatedAt = time.Now()
 	// The heartbeat status is new, its streams a copy of the cache, and only
@@ -52,6 +45,23 @@ func (d *data) setDaemonHeartbeat() {
 		labels = append(labels, pubsub.Label{"changed", "true"})
 	}
 	d.publisher.Pub(&msgbus.DaemonHeartbeatUpdated{Node: d.localNode, Value: subHb}, labels...)
+}
+
+// hbLastMessageOf returns what the last message of node says: its type, its
+// patch length, its data format level, this node's for the local node, and
+// whether its body is ignored.
+func (d *data) hbLastMessageOf(node string) daemonsubsystem.HeartbeatLastMessage {
+	compat := d.peerCompat[node]
+	if node == d.localNode {
+		compat = nodepkg.PeerCompat{DataCompat: nodepkg.DataCompat}
+	}
+	return daemonsubsystem.HeartbeatLastMessage{
+		From:        node,
+		PatchLength: d.hbMsgPatchLength[node],
+		Type:        d.hbMsgType[node],
+		DataCompat:  compat.DataCompat,
+		IsIgnored:   compat.IsIgnored,
+	}
 }
 
 func (d *data) setHbMsgPatchLength(node string, length int) {

@@ -102,5 +102,6 @@ func (d *data) setPeerCompat(peer string, v node.PeerCompat) {
 	}
 	d.peerCompat[peer] = v
 	node.CompatData.Set(peer, &v)
+	d.hbStatusChanged = true
 	d.publisher.Pub(&msgbus.HeartbeatPeerCompatUpdated{Node: peer, Value: v}, pubsub.Label{"node", peer})
 }
