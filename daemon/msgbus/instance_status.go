@@ -7,13 +7,25 @@ import (
 	"github.com/opensvc/om3/v3/util/pubsub"
 )
 
-// onInstanceStatusDeleted remove .cluster.node.<node>.instance.<path>.status
+// onInstanceStatusDeleted remove .cluster.node.<node>.instance.<path>.status,
+// and the instance once it holds nothing more (see storeInstance).
 func (data *ClusterData) onInstanceStatusDeleted(c *InstanceStatusDeleted) {
 	s := c.Path.String()
 	if inst, ok := data.Cluster.Node[c.Node].Instance[s]; ok && inst.Status != nil {
 		inst.Status = nil
-		data.Cluster.Node[c.Node].Instance[s] = inst
+		data.storeInstance(c.Node, s, inst)
 	}
+}
+
+// storeInstance sets .cluster.node.<node>.instance.<path> to inst, or
+// removes the key when inst holds no config, monitor nor status: an
+// instance with no part left is the instance of a deleted object.
+func (data *ClusterData) storeInstance(nodename, path string, inst instance.Instance) {
+	if inst.IsZero() {
+		delete(data.Cluster.Node[nodename].Instance, path)
+		return
+	}
+	data.Cluster.Node[nodename].Instance[path] = inst
 }
 
 // onInstanceStatusUpdated updates .cluster.node.<node>.instance.<path>.status

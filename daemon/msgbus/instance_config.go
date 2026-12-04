@@ -7,12 +7,13 @@ import (
 	"github.com/opensvc/om3/v3/util/pubsub"
 )
 
-// onInstanceConfigDeleted removes cluster.node.<node>.instance.<path>.config
+// onInstanceConfigDeleted removes cluster.node.<node>.instance.<path>.config,
+// and the instance once it holds nothing more (see storeInstance).
 func (data *ClusterData) onInstanceConfigDeleted(c *InstanceConfigDeleted) {
 	s := c.Path.String()
 	if inst, ok := data.Cluster.Node[c.Node].Instance[s]; ok && inst.Config != nil {
 		inst.Config = nil
-		data.Cluster.Node[c.Node].Instance[s] = inst
+		data.storeInstance(c.Node, s, inst)
 	}
 }
 
