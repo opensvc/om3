@@ -93,3 +93,19 @@ func TestKindRef(t *testing.T) {
 	assert.Equal(t, ArrayLine{Array: "ns1/array/ceph1", Object: "ns1/array/ceph1", Type: "ceph"}, NewArrayLine("ceph1", "ceph", "ns1/array/ceph1"))
 	assert.Equal(t, ArrayLine{Array: "a1", Type: "pure"}, NewArrayLine("a1", "pure", ""))
 }
+
+// A listing selects every object of its kind by default, every object of
+// any kind for "om any ls", and says whether the user selected them.
+func TestObjectListSelector(t *testing.T) {
+	s, selected := ObjectListSelector("", "")
+	assert.Equal(t, "**", s)
+	assert.False(t, selected)
+	s, selected = ObjectListSelector("vol", "")
+	assert.Equal(t, "*/vol/*", s)
+	assert.False(t, selected)
+	s, selected = ObjectListSelector("", "test/**")
+	assert.Equal(t, "test/**", s)
+	assert.True(t, selected)
+	_, selected = ObjectListSelector("vol", "v1")
+	assert.True(t, selected)
+}

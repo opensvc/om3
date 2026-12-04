@@ -111,6 +111,19 @@ func MergeSelector(selector string, subsysSelector string, kind string, defaultS
 	return s
 }
 
+// ObjectListSelector returns the selector of an object listing, and
+// whether the user wrote one: the objects of the kind its -s or its
+// namespace select, else every object of the kind, every object of any kind
+// for "om any ls". A listing changes nothing, so it selects all its objects
+// by default, where an action wants a selector.
+func ObjectListSelector(kind, selector string) (string, bool) {
+	defaultSelector := "**"
+	if kind != "" {
+		defaultSelector = fmt.Sprintf("*/%s/*", kind)
+	}
+	return MergeSelector("", selector, kind, defaultSelector), selector != "" || SelectorNamespace != ""
+}
+
 func NodesFromPaths(c *client.T, selector string) ([]string, error) {
 	m := make(map[string]any)
 	params := api.GetObjectsParams{Path: &selector}
