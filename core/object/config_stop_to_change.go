@@ -14,6 +14,7 @@ import (
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/keyop"
 	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/core/resource"
 	"github.com/opensvc/om3/v3/core/resourceid"
 	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/core/xconfig"
@@ -40,7 +41,13 @@ var ErrStopToChange = errors.New("the resource is not known to be stopped")
 //   - its disable, which leaves it running with nothing to stop it, and its
 //     values held with no hold said: the configuration of a disabled object
 //     holds nothing, so another can be made holding them;
-//   - the removal of its section, which nothing stops once it is gone.
+//   - the removal of its section, which nothing stops once it is gone;
+//   - its noaction tag added, the object no longer stopping it, nor holding
+//     what it holds: refused only when it holds a value there no other
+//     object holds, heldByOthers saying which are, as the daemon knows
+//     them, nil for none known. A value another object holds stays held,
+//     as the address of a noaction ip monitoring the one of another object,
+//     which the resource is up for.
 //
 // The stop of the resource acts on the configuration it reads then: what
 // the former value set up stays on the node, for root to find and undo, as a
@@ -54,6 +61,16 @@ var ErrStopToChange = errors.New("the resource is not known to be stopped")
 // make once sure the resource holds nothing. An object created changes
 // nothing.
 func CheckStopToChange(kind naming.Kind, from, to *xconfig.T, statuses map[string]*instance.Status) error {
+	return CheckStopToChangeOf(naming.Path{Kind: kind}, from, to, statuses, nil)
+}
+
+// HeldByOthers says whether another object holds h on the node.
+type HeldByOthers func(h resource.ObjectHold, node string) bool
+
+// CheckStopToChangeOf is CheckStopToChange for the object at p, the holds
+// of the other objects told by heldByOthers, nil for none known.
+func CheckStopToChangeOf(p naming.Path, from, to *xconfig.T, statuses map[string]*instance.Status, heldByOthers HeldByOthers) error {
+	kind := p.Kind
 	if from == nil || to == nil {
 		return nil
 	}
@@ -97,6 +114,15 @@ func CheckStopToChange(kind naming.Kind, from, to *xconfig.T, statuses map[strin
 				} else {
 					refusals = append(refusals, fmt.Sprintf("change %s from %q to %q: %s", k, was, is, u.text()))
 				}
+				break
+			}
+		}
+		for _, u := range up {
+			if isNoAction(from, section, u.node) || !isNoAction(to, section, u.node) {
+				continue
+			}
+			if l := holdsNoOtherHolds(p, from, section, u.node, heldByOthers); len(l) > 0 {
+				refusals = append(refusals, fmt.Sprintf("tag %s noaction: %s, holding %s, which no other object holds", section, u.text(), strings.Join(l, ", ")))
 				break
 			}
 		}
@@ -189,6 +215,30 @@ func resourceUpOn(section string, group driver.Group, statuses map[string]*insta
 	return l
 }
 
+// holdsNoOtherHolds returns the values the resource of section holds on the
+// node no other object holds there, as heldByOthers says, every one when it
+// is nil. The values are the ones the configuration says, as the holds the
+// nodes publish, references to other resources evaluated statically.
+func holdsNoOtherHolds(p naming.Path, from *xconfig.T, section, node string, heldByOthers HeldByOthers) []string {
+	cfg := from
+	if p.Exists() {
+		if oc, err := NewConfigurer(p, WithVolatile(true), WithStaticReferences()); err == nil {
+			cfg = oc.Config()
+		}
+	}
+	l := make([]string, 0)
+	for _, h := range holdsOf(p, cfg, []string{node}) {
+		if h.RID != section {
+			continue
+		}
+		if heldByOthers != nil && heldByOthers(h, node) {
+			continue
+		}
+		l = append(l, fmt.Sprintf("%s %s", h.Class, h.Value))
+	}
+	return l
+}
+
 // evaluatedAs returns the value of k on the node, as written when it does
 // not evaluate.
 func evaluatedAs(cfg *xconfig.T, k key.T, nodename string) string {
@@ -247,7 +297,7 @@ func CheckLocalUpdateStopToChange(p naming.Path, deletes []string, unsets []key.
 	if err != nil {
 		return err
 	}
-	return CheckStopToChange(p.Kind, from.Config(), to.Config(), statuses)
+	return CheckStopToChangeOf(p, from.Config(), to.Config(), statuses, nil)
 }
 
 // CheckLocalFileStopToChange refuses the configuration file at dst replacing
@@ -266,5 +316,5 @@ func CheckLocalFileStopToChange(p naming.Path, dst string) error {
 	if err != nil {
 		return err
 	}
-	return CheckStopToChange(p.Kind, from.Config(), to.Config(), statuses)
+	return CheckStopToChangeOf(p, from.Config(), to.Config(), statuses, nil)
 }

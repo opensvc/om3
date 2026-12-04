@@ -70,5 +70,5 @@ func (t *svc) checkDisable(kops keyop.L) error {
 			return err
 		}
 	}
-	return CheckStopToChange(t.path.Kind, t.config, to.Config(), statuses)
+	return CheckStopToChangeOf(t.path, t.config, to.Config(), statuses, nil)
 }

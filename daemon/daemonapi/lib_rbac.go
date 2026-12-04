@@ -301,7 +301,7 @@ func stopToChange(ctx echo.Context, p naming.Path, body []byte, force bool) erro
 		return fmt.Errorf("new object: %s", err)
 	}
 	to := o.(object.Configurer).Config()
-	if err := object.CheckStopToChange(p.Kind, from, to, instanceStatusesOf(p)); err != nil {
+	if err := object.CheckStopToChangeOf(p, from, to, instanceStatusesOf(p), heldByOthersOf(p)); err != nil {
 		return fmt.Errorf("%w: %w", ErrDenied, err)
 	}
 	return nil

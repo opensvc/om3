@@ -47,7 +47,12 @@ func (t holdSource) RID() string { return t.section }
 // address the node or another object configures. Enabling the resource or
 // removing its noaction tag is a write adding its holds, judged then.
 func Holds(p naming.Path, oc Configurer, nodes []string) []resource.ObjectHold {
-	cfg := oc.Config()
+	return holdsOf(p, oc.Config(), nodes)
+}
+
+// holdsOf returns the values the resources of the configuration cfg of the
+// object at p hold, as Holds says.
+func holdsOf(p naming.Path, cfg *xconfig.T, nodes []string) []resource.ObjectHold {
 	type holdKey struct {
 		rid string
 		resource.Hold

@@ -1113,7 +1113,9 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     or another object configures is written, as v2 did. Removing the tag, or
     scoping it away from a node, is a write adding the holds, refused while
     another object holds them. `standby = true` alone still holds, a standby
-    resource being started on every node.
+    resource being started on every node. Adding the tag to a resource up on
+    a node is refused while it holds a value there no other object holds,
+    as disabling it is: stop it before, or force the write as root.
 
     A volume is used by one object, unless every object using it says
     `exclusive = false` on its volume resource. v2 let any object use a
