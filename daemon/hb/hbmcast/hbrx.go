@@ -3,7 +3,6 @@ package hbmcast
 import (
 	"context"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -284,8 +283,8 @@ func (t *rx) recv(src *net.UDPAddr, n int, b []byte) {
 		Success:  true,
 	}:
 	}
-	data := hbtype.Msg{}
-	if err := json.Unmarshal(b, &data); err != nil {
+	data, err := hbtype.Decode(b)
+	if err != nil {
 		t.decodeErrors.Failed(t.log, nodename, err)
 		return
 	}

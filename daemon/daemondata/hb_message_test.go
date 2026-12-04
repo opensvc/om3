@@ -417,7 +417,7 @@ func TestPubMsgFromNodeInstanceDiffForNodeScopeChanged(t *testing.T) {
 
 // The header of a message says the compat of this agent from the first
 // message on, not the status value, which said a placeholder until the node
-// monitor published its own.
+// monitor published its own, and the level of the format of its data.
 func TestTheHeaderCompatIsTheAgentOne(t *testing.T) {
 	nodeData := newNodeData("n1")
 	assert.Equal(t, node.Compat, nodeData.Status.Compat, "the initial status")
@@ -440,6 +440,7 @@ func TestTheHeaderCompatIsTheAgentOne(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "ping", msg.Kind)
 	assert.Equal(t, node.Compat, msg.Compat)
+	assert.Equal(t, node.DataCompat, msg.DataCompat)
 
 	n := d.clusterData.Cluster.Node[d.localNode]
 	n.Status.Compat = 0

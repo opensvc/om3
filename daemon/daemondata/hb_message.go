@@ -80,12 +80,13 @@ func (d *data) getHbMessage() (hbtype.Msg, error) {
 	d.setNextMsgType()
 	var err error
 	msg := hbtype.Msg{
-		Compat:    node.Compat,
-		Kind:      d.hbMessageType,
-		Nodename:  d.localNode,
-		RunID:     d.runID,
-		Gen:       d.deepCopyLocalGens(),
-		UpdatedAt: time.Now(),
+		Compat:     node.Compat,
+		DataCompat: node.DataCompat,
+		Kind:       d.hbMessageType,
+		Nodename:   d.localNode,
+		RunID:      d.runID,
+		Gen:        d.deepCopyLocalGens(),
+		UpdatedAt:  time.Now(),
 	}
 	switch d.hbMessageType {
 	case "patch":

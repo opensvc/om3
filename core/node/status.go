@@ -28,6 +28,14 @@ const (
 	CompatArrayKind uint64 = 2
 )
 
+// DataCompat is the level of the format of the data the nodes exchange in
+// their hb messages, which every message says in its header. It goes up
+// when a key of that data is renamed, removed, or changes type or meaning,
+// never for a key added: the agents of different levels do not read each
+// other's data. A message saying none is of level 1, the first one, from an
+// agent before the level.
+const DataCompat uint64 = 1
+
 type (
 	Status struct {
 		Agent        string                      `json:"agent"`

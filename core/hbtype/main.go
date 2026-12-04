@@ -12,8 +12,14 @@ import (
 type (
 	// Msg struct holds all kinds of hb message
 	Msg struct {
-		Kind      string                   `json:"kind"`
-		Compat    uint64                   `json:"compat"`
+		Kind   string `json:"kind"`
+		Compat uint64 `json:"compat"`
+
+		// DataCompat is the node.DataCompat of the sender, the level of the
+		// format of its data. Decode reads a message saying none as of
+		// level 1.
+		DataCompat uint64 `json:"data_compat"`
+
 		Gen       node.Gen                 `json:"gen"`
 		UpdatedAt time.Time                `json:"updated_at"`
 		Events    map[string][]event.Event `json:"events,omitempty"`
