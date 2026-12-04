@@ -6,6 +6,7 @@ import (
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/output"
 	"github.com/opensvc/om3/v3/core/rawconfig"
+	"github.com/opensvc/om3/v3/daemon/api"
 )
 
 type (
@@ -15,7 +16,6 @@ type (
 )
 
 func (t *CmdArrayList) Run() error {
-
 	n, err := object.NewNode()
 	if err != nil {
 		return err
@@ -35,7 +35,7 @@ func (t *CmdArrayList) Run() error {
 			Output:        t.Output,
 			Sort:          t.Sort,
 			Color:         t.Color,
-			Data: commoncmd.ListingData(t.Output, items, func() any {
+			Data: commoncmd.ListingData(t.Output, APIArrayList(items), func() any {
 				lines := make([]commoncmd.ArrayLine, len(items))
 				for i, item := range items {
 					lines[i] = commoncmd.NewArrayLine(item.Name, item.Type, item.Path)
@@ -57,4 +57,19 @@ func ArrayItemPath(item object.ArrayItem) naming.Path {
 		return commoncmd.KindPath(naming.KindArray, item.Path)
 	}
 	return commoncmd.KindPath(naming.KindArray, item.Name)
+}
+
+// APIArrayList is the list of the arrays items as the api answers it, an
+// ArrayList, which the machine formats print, as ox array ls does.
+func APIArrayList(items []object.ArrayItem) api.ArrayList {
+	l := make(api.ArrayItems, 0, len(items))
+	for _, item := range items {
+		apiItem := api.ArrayItem{Name: item.Name, Type: item.Type}
+		if item.Path != "" {
+			path := item.Path
+			apiItem.Path = &path
+		}
+		l = append(l, apiItem)
+	}
+	return api.ArrayList{Kind: "ArrayList", Items: l}
 }

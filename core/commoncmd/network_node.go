@@ -209,7 +209,9 @@ func (t *CmdNetworkPeerList) Run() error {
 		Output:        t.Output,
 		Sort:          t.Sort,
 		Color:         t.Color,
-		Data:          l,
-		Colorize:      rawconfig.Colorize,
+		// A listing the command builds, a NetworkPeerList in the machine
+		// formats, as the other lists.
+		Data:     ListingData(t.Output, NewList("NetworkPeerList", l), func() any { return l }),
+		Colorize: rawconfig.Colorize,
 	}.Print()
 }

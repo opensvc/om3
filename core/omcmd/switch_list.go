@@ -6,6 +6,7 @@ import (
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/output"
 	"github.com/opensvc/om3/v3/core/rawconfig"
+	"github.com/opensvc/om3/v3/daemon/api"
 )
 
 type (
@@ -30,7 +31,7 @@ func (t *CmdSwitchList) Run() error {
 		Output:        t.Output,
 		Sort:          t.Sort,
 		Color:         t.Color,
-		Data: commoncmd.ListingData(t.Output, items, func() any {
+		Data: commoncmd.ListingData(t.Output, APISwitchList(items), func() any {
 			lines := make([]commoncmd.SwitchLine, len(items))
 			for i, item := range items {
 				lines[i] = commoncmd.NewSwitchLine(item.Name, item.Type, item.Path)
@@ -49,4 +50,14 @@ func SwitchItemPath(item object.SwitchItem) naming.Path {
 		return commoncmd.KindPath(naming.KindSwitch, item.Path)
 	}
 	return commoncmd.KindPath(naming.KindSwitch, item.Name)
+}
+
+// APISwitchList is the list of the switches items as the api answers it, a
+// SwitchList, which the machine formats print, as ox switch ls does.
+func APISwitchList(items []object.SwitchItem) api.SwitchList {
+	l := make(api.SwitchItems, 0, len(items))
+	for _, item := range items {
+		l = append(l, api.SwitchItem{Name: item.Name, Type: item.Type, Path: item.Path})
+	}
+	return api.SwitchList{Kind: api.SwitchListKindSwitchList, Items: l}
 }

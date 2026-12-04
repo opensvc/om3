@@ -32,8 +32,8 @@ func (t *CmdSwitchPush) Run() error {
 		if t.ObjectSelector != "" {
 			return fmt.Errorf("no switch selected by %q", t.ObjectSelector)
 		}
-		// No switch to push: nothing to say.
-		return nil
+		// No switch to push.
+		return renderSwitchPushes(make([]object.SwitchPush, 0), nil, t.OptsGlobal)
 	}
 	l, err := n.PushSwitchItems(context.Background(), items)
 	return renderSwitchPushes(l, err, t.OptsGlobal)
@@ -41,10 +41,15 @@ func (t *CmdSwitchPush) Run() error {
 
 // renderSwitchPushes prints what came of pushing each switch, a row per
 // switch: pushed or failed, the switch commands whose output was pushed,
-// and why it failed. A push failing is said in its row, the error returned
-// counting them, for the exit code.
+// and why it failed, a SwitchPushList in the machine formats. A push failing
+// is said in its row, the error returned counting them, for the exit code.
 func renderSwitchPushes(l []object.SwitchPush, err error, opts OptsGlobal) error {
 	if l == nil {
+		return err
+	}
+	if len(l) == 0 && commoncmd.IsTabularOutput(opts.Output) {
+		// Nothing to push: nothing to say in a table, an empty list in
+		// the machine formats.
 		return err
 	}
 	if rerr := (output.Renderer{
@@ -52,7 +57,7 @@ func renderSwitchPushes(l []object.SwitchPush, err error, opts OptsGlobal) error
 		Output:        opts.Output,
 		Sort:          opts.Sort,
 		Color:         opts.Color,
-		Data:          l,
+		Data:          commoncmd.ListingData(opts.Output, commoncmd.NewList("SwitchPushList", l), func() any { return l }),
 		Colorize:      rawconfig.Colorize,
 	}.Print()); rerr != nil {
 		return rerr

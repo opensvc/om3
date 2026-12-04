@@ -33,8 +33,8 @@ func (t *CmdArrayPush) Run() error {
 		if t.ObjectSelector != "" {
 			return fmt.Errorf("no array selected by %q", t.ObjectSelector)
 		}
-		// No array to push: nothing to say.
-		return nil
+		// No array to push.
+		return renderArrayPushes(make([]object.ArrayPush, 0), nil, t.OptsGlobal)
 	}
 	l, err := n.PushArrayItems(context.Background(), items)
 	// Named as the listing names them: an array object of a namespace by
@@ -49,11 +49,17 @@ func (t *CmdArrayPush) Run() error {
 
 // renderArrayPushes prints what came of pushing each array, a row per array:
 // pushed, skipped or failed, the sections of its configuration pushed, and
-// why it was skipped or failed. A push failing is said in its row, the error returned
-// counting them, for the exit code.
+// why it was skipped or failed, an ArrayPushList in the machine formats. A
+// push failing is said in its row, the error returned counting them, for
+// the exit code.
 func renderArrayPushes(l []object.ArrayPush, err error, opts OptsGlobal) error {
 	if l == nil {
 		// Nothing pushed nor tried, as with no collector configured.
+		return err
+	}
+	if len(l) == 0 && commoncmd.IsTabularOutput(opts.Output) {
+		// Nothing to push: nothing to say in a table, an empty list in
+		// the machine formats.
 		return err
 	}
 	if rerr := (output.Renderer{
@@ -61,7 +67,7 @@ func renderArrayPushes(l []object.ArrayPush, err error, opts OptsGlobal) error {
 		Output:        opts.Output,
 		Sort:          opts.Sort,
 		Color:         opts.Color,
-		Data:          l,
+		Data:          commoncmd.ListingData(opts.Output, commoncmd.NewList("ArrayPushList", l), func() any { return l }),
 		Colorize:      rawconfig.Colorize,
 	}.Print()); rerr != nil {
 		return rerr
