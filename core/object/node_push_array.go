@@ -19,14 +19,20 @@ import (
 type (
 	// ArrayPush is what came of pushing one array to the collector.
 	ArrayPush struct {
-		Name  string `json:"name"`
-		Type  string `json:"type"`
-		Keys  int    `json:"keys"`
-		Error string `json:"error,omitempty"`
+		Name string `json:"name"`
+		Type string `json:"type"`
 
-		// Note says why nothing was pushed, as for a driver reporting
-		// nothing to the collector.
-		Note string `json:"note,omitempty"`
+		// Result is pushed, skipped, for a driver reporting nothing to
+		// the collector, or failed.
+		Result string `json:"result"`
+
+		// Sections is the number of sections of the configuration of
+		// the array pushed, as its driver reports them.
+		Sections int `json:"sections"`
+
+		// Message says why the array was skipped, or why its push
+		// failed.
+		Message string `json:"message,omitempty"`
 	}
 
 	// oc3ArrayBody is what an array pushes: its name, its type, and the
@@ -36,6 +42,13 @@ type (
 		Type string         `json:"type"`
 		Data map[string]any `json:"data"`
 	}
+)
+
+// The results of the push of an array.
+const (
+	ArrayPushPushed  = "pushed"
+	ArrayPushSkipped = "skipped"
+	ArrayPushFailed  = "failed"
 )
 
 // pushArrayTimeout bounds the post of one array, whose configuration can
@@ -83,7 +96,8 @@ func (t Node) PushArrayItems(ctx context.Context, items []ArrayItem) ([]ArrayPus
 	for _, item := range items {
 		push := ArrayPush{Name: item.Name, Type: item.Type}
 		if err := t.pushArray(ctx, oc3, item, &push); err != nil {
-			push.Error = err.Error()
+			push.Result = ArrayPushFailed
+			push.Message = err.Error()
 			t.Log().Attr("array", item.Name).Warnf("push array %s: %s", item.Name, err)
 			errs = errors.Join(errs, fmt.Errorf("array %s: %w", item.Name, err))
 		}
@@ -108,19 +122,24 @@ func (t Node) pushArrayWithDriver(ctx context.Context, oc3 *httphelper.T, drv ar
 		// Nothing to push is no failure: a push of every array, as the
 		// scheduler runs, is not to fail on an array whose driver has
 		// no report, as freenas or ceph.
-		push.Note = fmt.Sprintf("nothing to push: the %s driver reports nothing to the collector", item.Type)
+		push.Result = ArrayPushSkipped
+		push.Message = fmt.Sprintf("the %s driver reports nothing to the collector", item.Type)
 		return nil
 	}
 	data, err := array.Collect(ctx, reporter)
 	if err != nil {
 		return err
 	}
-	push.Keys = len(data.Keys)
 	body := oc3ArrayBody{Name: item.Name, Type: item.Type, Data: make(map[string]any, len(data.Keys))}
 	for i, k := range data.Keys {
 		body.Data[k] = data.Values[i]
 	}
-	return t.postArray(ctx, oc3, body)
+	if err := t.postArray(ctx, oc3, body); err != nil {
+		return err
+	}
+	push.Result = ArrayPushPushed
+	push.Sections = len(data.Keys)
+	return nil
 }
 
 // postArray posts the configuration of an array to the oc3 array feed,

@@ -98,7 +98,8 @@ func TestAnArrayIsPostedToTheFeed(t *testing.T) {
 			"pools":  []any{"p1", "p2"},
 		},
 	}, feeder.body)
-	assert.Equal(t, 2, push.Keys)
+	assert.Equal(t, ArrayPushPushed, push.Result)
+	assert.Equal(t, 2, push.Sections)
 }
 
 // A refusal of the collector is an error carrying its reason.
@@ -135,7 +136,8 @@ func TestADriverThatDoesNotReportSaysSo(t *testing.T) {
 	node := Node{}
 	err := node.pushArrayWithDriver(context.Background(), cli, &silentArray{}, ArrayItem{Name: "arr1", Type: "quiet"}, &push)
 	require.NoError(t, err)
-	assert.Equal(t, "nothing to push: the quiet driver reports nothing to the collector", push.Note)
+	assert.Equal(t, ArrayPushSkipped, push.Result)
+	assert.Equal(t, "the quiet driver reports nothing to the collector", push.Message)
 	assert.Zero(t, feeder.calls)
 }
 
