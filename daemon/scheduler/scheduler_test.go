@@ -17,6 +17,7 @@ import (
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/provisioned"
 	"github.com/opensvc/om3/v3/core/schedule"
+	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/testhelper"
 	"github.com/opensvc/om3/v3/util/file"
@@ -739,4 +740,51 @@ func TestTheJobOfAnArrayObjectIsPlanned(t *testing.T) {
 
 	secPath := naming.Path{Namespace: "test", Kind: naming.KindSec, Name: "s1"}
 	assert.False(t, s.onInstanceConfigUpdated(&msgbus.InstanceConfigUpdated{Path: secPath, Node: s.localhost, Value: instance.Config{Path: secPath}}), "a sec has no job")
+}
+
+// A job one instance runs, as the push of an array object, is run by the
+// first node of the scope of the object that is up and reaches the
+// collector, and by the next one when that node is gone or no longer
+// reaches the collector.
+func TestAOneInstanceJobRunsOnTheFirstNodeUp(t *testing.T) {
+	s := newTestScheduler(t)
+	peer := "peer1"
+	arrayPath := naming.Path{Namespace: naming.NsSys, Kind: naming.KindArray, Name: "a1"}
+	config := schedule.Config{Action: "pusharray", Key: "schedule", Schedule: "@1d", StatefileKey: "last_push", RequireCollector: true, OneInstance: true}
+	instance.ConfigData.Set(arrayPath, s.localhost, &instance.Config{Path: arrayPath, Scope: []string{peer, s.localhost}, Schedules: []schedule.Config{config}})
+	node.MonitorData.Set(peer, &node.Monitor{State: node.MonitorStateIdle})
+	node.MonitorData.Set(s.localhost, &node.Monitor{State: node.MonitorStateIdle})
+	t.Cleanup(func() {
+		instance.ConfigData.Unset(arrayPath, s.localhost)
+		node.MonitorData.Unset(peer)
+		node.MonitorData.Unset(s.localhost)
+	})
+	s.collectors = map[string]daemonsubsystem.Collector{
+		peer:        {Status: daemonsubsystem.Status{State: "speaker-candidate"}, Speaker: s.localhost},
+		s.localhost: {Status: daemonsubsystem.Status{State: "speaker"}},
+	}
+
+	s.scheduleObject(arrayPath)
+	assert.False(t, s.jobs.has(arrayPath, config.Key), "the peer is first in the scope: it runs the job")
+	e, _ := s.schedules.Get(arrayPath, config.Key)
+	assert.Equal(t, "runs on "+peer, s.blockReason(e))
+
+	node.MonitorData.Set(peer, &node.Monitor{State: node.MonitorStateMaintenance})
+	s.onNodeMonitorUpdated(&msgbus.NodeMonitorUpdated{Node: peer, Value: node.Monitor{State: node.MonitorStateMaintenance}})
+	assert.True(t, s.jobs.has(arrayPath, config.Key), "the peer in maintenance runs no job: this node does")
+
+	node.MonitorData.Set(peer, &node.Monitor{State: node.MonitorStateIdle})
+	s.onNodeMonitorUpdated(&msgbus.NodeMonitorUpdated{Node: peer, Value: node.Monitor{State: node.MonitorStateIdle}})
+	assert.False(t, s.jobs.has(arrayPath, config.Key), "the peer back: it runs the job again")
+
+	node.MonitorData.Unset(peer)
+	s.onNodeMonitorDeleted(&msgbus.NodeMonitorDeleted{Node: peer})
+	assert.True(t, s.jobs.has(arrayPath, config.Key), "the peer gone: this node runs the job")
+
+	node.MonitorData.Set(peer, &node.Monitor{State: node.MonitorStateIdle})
+	s.onNodeMonitorUpdated(&msgbus.NodeMonitorUpdated{Node: peer, Value: node.Monitor{State: node.MonitorStateIdle}})
+	require.False(t, s.jobs.has(arrayPath, config.Key), "the peer back")
+	s.onDaemonCollectorUpdated(&msgbus.DaemonCollectorUpdated{Node: peer, Value: daemonsubsystem.Collector{Status: daemonsubsystem.Status{State: "disabled"}}})
+	require.True(t, s.isCollectorJoinable, "this node still reaches the collector")
+	assert.True(t, s.jobs.has(arrayPath, config.Key), "the peer up and not reaching the collector: this node runs the job")
 }

@@ -632,6 +632,15 @@ func (t *T) blockReason(e schedule.Entry) string {
 	if e.Path.IsZero() {
 		return ""
 	}
+	if e.OneInstance {
+		switch n := t.oneInstanceNode(e); n {
+		case t.localhost:
+		case "":
+			return "no node of the scope up to run it"
+		default:
+			return "runs on " + n
+		}
+	}
 	if e.RequireReplicationSource {
 		reason, ok := t.notSource[e.Path]
 		switch {
@@ -754,7 +763,10 @@ func (t *T) startSubscriptions() *pubsub.Subscription {
 	sub.AddFilter(&msgbus.ObjectStatusDeleted{}, labelLocalhost)
 	sub.AddFilter(&msgbus.ObjectStatusUpdated{}, labelLocalhost)
 	sub.AddFilter(&msgbus.NodeConfigUpdated{}, labelLocalhost)
-	sub.AddFilter(&msgbus.NodeMonitorUpdated{}, labelLocalhost)
+	// Of every node: a job one instance runs is run by the first node of
+	// its scope that is up.
+	sub.AddFilter(&msgbus.NodeMonitorUpdated{})
+	sub.AddFilter(&msgbus.NodeMonitorDeleted{})
 	// Of every node: the speaker says whether the collector answers.
 	sub.AddFilter(&msgbus.DaemonCollectorUpdated{})
 	sub.AddFilter(&msgbus.ClusterConfigUpdated{}, labelLocalhost)
@@ -814,6 +826,8 @@ func (t *T) loop() {
 				t.onInstanceStatusDeleted(c)
 			case *msgbus.NodeMonitorUpdated:
 				t.onNodeMonitorUpdated(c)
+			case *msgbus.NodeMonitorDeleted:
+				t.onNodeMonitorDeleted(c)
 			case *msgbus.NodeConfigUpdated:
 				t.onNodeConfigUpdated(c)
 			case *msgbus.ObjectStatusUpdated:
@@ -1064,6 +1078,10 @@ func (t *T) onDaemonCollectorUpdated(c *msgbus.DaemonCollectorUpdated) {
 	case !joinable && previousIsCollectorJoinable:
 		t.log.Infof("disable jobs requiring a joinable collector: %s", reason)
 		t.scheduleAll()
+	default:
+		// A node reaching the collector, or no longer, may run the jobs
+		// one instance runs, or no longer.
+		t.scheduleOneInstance()
 	}
 }
 
@@ -1212,7 +1230,62 @@ func (t *T) onNodeConfigUpdated(c *msgbus.NodeConfigUpdated) {
 }
 
 func (t *T) onNodeMonitorUpdated(c *msgbus.NodeMonitorUpdated) {
+	if c.Node != t.localhost {
+		// A peer changing state may run the jobs one instance runs,
+		// or no longer.
+		t.scheduleOneInstance()
+		return
+	}
 	t.toggleEnabled(c.Value.State)
+}
+
+func (t *T) onNodeMonitorDeleted(c *msgbus.NodeMonitorDeleted) {
+	if c.Node != t.localhost {
+		t.scheduleOneInstance()
+	}
+}
+
+// oneInstanceNode returns the node running the job of e, a job one instance
+// of the object runs: the first node of the scope of the object, in the
+// order its nodes keyword says, whose node monitor says its scheduler runs,
+// and reaching the collector when the job requires it. It is "" when no node
+// is. Every node finds the same one from the cluster data, which a node
+// seeing it differently for a moment, as in a split, has two nodes run the
+// job then, once each.
+func (t *T) oneInstanceNode(e schedule.Entry) string {
+	cfg := instance.ConfigData.GetByPathAndNode(e.Path, t.localhost)
+	if cfg == nil {
+		return ""
+	}
+	for _, n := range cfg.Scope {
+		mon := node.MonitorData.GetByNode(n)
+		if mon == nil || !t.isNodeStateCompatible(mon.State) {
+			continue
+		}
+		if e.RequireCollector {
+			if ok, _ := collectorJoinable(n, t.collectors); !ok {
+				continue
+			}
+		}
+		return n
+	}
+	return ""
+}
+
+// scheduleOneInstance plans again the jobs one instance of their object
+// runs, the node running them depending on the state of the others.
+func (t *T) scheduleOneInstance() {
+	if !t.enabled {
+		return
+	}
+	for path, entries := range t.schedules {
+		for _, e := range entries {
+			if e.OneInstance {
+				t.scheduleObject(path)
+				break
+			}
+		}
+	}
 }
 
 func (t *T) isNodeStateCompatible(state node.MonitorState) bool {

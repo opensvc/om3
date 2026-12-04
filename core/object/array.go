@@ -52,9 +52,10 @@ func (t *arrayObject) KeywordLookup(k key.T, sectionType string) *keywords.Keywo
 
 // Schedules returns the jobs of the array: the push of its configuration to
 // the collector, on the schedule its schedule keyword says, as the node
-// pushes an array#<name> section of the cluster configuration. Each node
-// the array is configured on runs it, as each node runs the one of a
-// section: the nodes keyword says which nodes reach the array.
+// pushes an array#<name> section of the cluster configuration. One node
+// runs it, the first of the nodes keyword that is up and reaches the
+// collector, another one when it is gone: the nodes keyword says which
+// nodes reach the array, and in which order they push it.
 func (t *arrayObject) Schedules() schedule.Table {
 	k := key.New("DEFAULT", "schedule")
 	entry := schedule.Entry{
@@ -63,6 +64,7 @@ func (t *arrayObject) Schedules() schedule.Table {
 			Key:              k.String(),
 			MaxParallel:      1,
 			RequireCollector: true,
+			OneInstance:      true,
 			Schedule:         t.config.GetString(k),
 			StatefileKey:     "last_push",
 		},
