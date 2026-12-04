@@ -66,7 +66,7 @@ func (d *data) setHbMsgType(node string, msgType string) {
 		d.hbMsgType[node] = msgType
 		joinedNodes := make([]string, 0)
 		for n, v := range d.hbMsgType {
-			if v == "patch" {
+			if v == "patch" && d.isPeerDataApplied(n) {
 				joinedNodes = append(joinedNodes, n)
 			}
 		}

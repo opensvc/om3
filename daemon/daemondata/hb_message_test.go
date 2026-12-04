@@ -81,6 +81,7 @@ func TestAStaleFullIsDropped(t *testing.T) {
 		peerRuns:          map[string]peerRun{"n2": {id: "run1", updatedAt: t0}},
 		peerRunCandidates: map[string]peerRunCandidate{},
 		log:               plog.NewDefaultLogger(),
+		publisher:         nopPublisher{},
 	}
 	full := func(run string, gen uint64) *hbtype.Msg {
 		return &hbtype.Msg{Kind: "full", Nodename: "n2", RunID: run, UpdatedAt: t0, Gen: node.Gen{"n2": gen, "n1": 1}}

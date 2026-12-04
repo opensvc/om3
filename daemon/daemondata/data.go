@@ -96,6 +96,16 @@ type (
 		// confirm before switching to it.
 		peerRunCandidates map[string]peerRunCandidate
 
+		// peerCompat is, for each peer, the data format level its latest
+		// hb message says, and whether the body of its messages is ignored
+		// for being of another level than this node's.
+		peerCompat map[string]node.PeerCompat
+
+		// awaitFull holds the peers ignored, back at the level of this
+		// node, whose full data is awaited: their patches apply to data
+		// this node does not have.
+		awaitFull map[string]struct{}
+
 		// needMsg is set to true when a peer node doesn't know localnode current data gen
 		// set to false after a hb message is created
 		needMsg bool

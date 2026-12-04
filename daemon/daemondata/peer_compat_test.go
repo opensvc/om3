@@ -1,0 +1,182 @@
+package daemondata
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/opensvc/om3/v3/core/clusterdump"
+	"github.com/opensvc/om3/v3/core/hbtype"
+	"github.com/opensvc/om3/v3/core/node"
+	"github.com/opensvc/om3/v3/daemon/msgbus"
+	"github.com/opensvc/om3/v3/util/plog"
+	"github.com/opensvc/om3/v3/util/pubsub"
+)
+
+var peerCompatT0 = time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+
+// newPeerCompatTestData returns the data of n1, whose events of gens 4 and 5
+// are queued, and which applied the data of its peer n2 up to its gen 10,
+// n2 having applied n1 up to its gen 4.
+func newPeerCompatTestData(spy pubsub.Publisher) *data {
+	node.InitData()
+	return &data{
+		localNode:    "n1",
+		gen:          5,
+		clusterNodes: map[string]struct{}{"n1": {}, "n2": {}},
+		hbGens: map[string]node.Gen{
+			"n1": {"n1": 5, "n2": 10},
+			"n2": {"n1": 4, "n2": 10},
+		},
+		hbMessageType:      "patch",
+		hbMsgType:          map[string]string{"n1": "patch", "n2": "patch"},
+		hbMsgPatchLength:   map[string]int{},
+		hbPatchMsgUpdated:  map[string]time.Time{},
+		previousRemoteInfo: map[string]remoteInfo{},
+		peerRuns:           map[string]peerRun{"n2": {id: "run1", updatedAt: peerCompatT0}},
+		peerRunCandidates:  map[string]peerRunCandidate{},
+		peerCompat:         map[string]node.PeerCompat{"n2": {DataCompat: node.DataCompat}},
+		awaitFull:          map[string]struct{}{},
+		eventQueue:         eventQueue{"4": nil, "5": nil},
+		clusterData: msgbus.NewClusterData(&clusterdump.Data{Cluster: clusterdump.Cluster{
+			Node: map[string]node.Node{
+				"n1": {Status: node.Status{Gen: node.Gen{"n1": 5, "n2": 10}}},
+				"n2": {Status: node.Status{Agent: "applied", Gen: node.Gen{"n1": 4, "n2": 10}}},
+			},
+		}}),
+		log:       plog.NewDefaultLogger(),
+		publisher: spy,
+	}
+}
+
+func peerCompatMsg(kind string, gen uint64, at time.Duration) *hbtype.Msg {
+	return &hbtype.Msg{
+		Kind:       kind,
+		DataCompat: node.DataCompat,
+		Nodename:   "n2",
+		RunID:      "run1",
+		UpdatedAt:  peerCompatT0.Add(at),
+		Gen:        node.Gen{"n2": gen, "n1": 4},
+	}
+}
+
+func ignoredMsg(kind string, at time.Duration) *hbtype.Msg {
+	msg := peerCompatMsg(kind, 12, at)
+	msg.DataCompat = node.DataCompat + 1
+	msg.BodyIgnored = true
+	return msg
+}
+
+func peerCompatPublished(spy *tombstonePubSpy) []node.PeerCompat {
+	var l []node.PeerCompat
+	for _, m := range spy.msgs {
+		if c, ok := m.(*msgbus.HeartbeatPeerCompatUpdated); ok {
+			l = append(l, c.Value)
+		}
+	}
+	return l
+}
+
+// A peer of another data format level is ignored: the data applied of it is
+// kept, the gens exchanged with it are forgotten, so that neither node asks
+// the other a full message and the events of this node are not kept for it,
+// and it is not a joined node. It is published once.
+func TestAPeerOfAnotherDataLevelIsIgnored(t *testing.T) {
+	spy := &tombstonePubSpy{}
+	d := newPeerCompatTestData(spy)
+
+	d.onReceiveHbMsg(ignoredMsg("patch", time.Second))
+	d.onReceiveHbMsg(ignoredMsg("full", 2*time.Second))
+
+	assert.Equal(t, "applied", d.clusterData.Cluster.Node["n2"].Status.Agent, "the data applied is kept")
+	assert.NotContains(t, d.hbGens, "n2")
+	assert.NotContains(t, d.hbGens["n1"], "n2")
+	assert.NotContains(t, d.clusterData.Cluster.Node["n1"].Status.Gen, "n2")
+	assert.False(t, d.isPeerDataApplied("n2"))
+	ignored := node.PeerCompat{DataCompat: node.DataCompat + 1, IsIgnored: true}
+	assert.Equal(t, []node.PeerCompat{ignored}, peerCompatPublished(spy), "published once")
+	require.NotNil(t, node.CompatData.GetByNode("n2"))
+	assert.Equal(t, ignored, *node.CompatData.GetByNode("n2"))
+
+	d.setNextMsgType()
+	assert.Equal(t, "ping", d.hbMessageType, "no peer applies the data of this node")
+	d.purgeAppliedPatchQueue()
+	assert.Empty(t, d.eventQueue, "no event kept for the peer ignored")
+}
+
+// The events of this node are kept for the peers applying them only: a peer
+// ignored does not hold them back.
+func TestAPeerIgnoredDoesNotHoldTheEventQueue(t *testing.T) {
+	d := newPeerCompatTestData(&tombstonePubSpy{})
+	d.clusterNodes["n3"] = struct{}{}
+	d.hbGens["n3"] = node.Gen{"n1": 5, "n3": 1}
+	d.hbGens["n1"]["n3"] = 1
+
+	d.onReceiveHbMsg(ignoredMsg("ping", time.Second))
+	d.purgeAppliedPatchQueue()
+	assert.Empty(t, d.eventQueue, "n3 applied gen 5, n2 at gen 4 is ignored")
+	d.setNextMsgType()
+	assert.Equal(t, "patch", d.hbMessageType, "n3 applies the patches")
+}
+
+// A peer ignored back at the level of this node is asked its full data: its
+// patches are not applied, its full data is, and it is told applied again
+// after the events of that data.
+func TestAPeerIgnoredBackAtTheLevelIsAskedItsFullData(t *testing.T) {
+	spy := &tombstonePubSpy{}
+	d := newPeerCompatTestData(spy)
+	d.onReceiveHbMsg(ignoredMsg("patch", time.Second))
+	spy.msgs = nil
+
+	d.onReceiveHbMsg(peerCompatMsg("patch", 13, 2*time.Second))
+	assert.Equal(t, uint64(0), d.hbGens["n1"]["n2"], "the full data is asked")
+	assert.Equal(t, "applied", d.clusterData.Cluster.Node["n2"].Status.Agent, "the patch is not applied")
+	assert.False(t, d.isPeerDataApplied("n2"))
+	assert.Empty(t, peerCompatPublished(spy))
+
+	full := peerCompatMsg("full", 14, 3*time.Second)
+	full.NodeData = node.Node{Status: node.Status{Agent: "new", Gen: node.Gen{"n2": 14, "n1": 0}}}
+	d.onReceiveHbMsg(full)
+	assert.Equal(t, "new", d.clusterData.Cluster.Node["n2"].Status.Agent, "the full data is applied")
+	assert.Equal(t, uint64(14), d.hbGens["n1"]["n2"])
+	assert.True(t, d.isPeerDataApplied("n2"))
+	assert.Equal(t, []node.PeerCompat{{DataCompat: node.DataCompat}}, peerCompatPublished(spy))
+	dataAt, compatAt := -1, -1
+	for i, m := range spy.msgs {
+		switch m.(type) {
+		case *msgbus.NodeDataUpdated:
+			dataAt = i
+		case *msgbus.HeartbeatPeerCompatUpdated:
+			compatAt = i
+		}
+	}
+	require.NotEqual(t, -1, dataAt)
+	assert.Less(t, dataAt, compatAt, "told applied again after the data")
+}
+
+// The level of a peer of the same level is published on its first message,
+// then on a change only.
+func TestThePeerDataLevelIsPublishedOnChange(t *testing.T) {
+	spy := &tombstonePubSpy{}
+	d := newPeerCompatTestData(spy)
+	d.peerCompat = map[string]node.PeerCompat{}
+
+	d.onReceiveHbMsg(peerCompatMsg("ping", 10, time.Second))
+	d.onReceiveHbMsg(peerCompatMsg("ping", 10, 2*time.Second))
+	assert.Equal(t, []node.PeerCompat{{DataCompat: node.DataCompat}}, peerCompatPublished(spy))
+	assert.True(t, d.isPeerDataApplied("n2"))
+}
+
+// A peer dropped is forgotten, its level and whether it was ignored.
+func TestADroppedPeerLevelIsForgotten(t *testing.T) {
+	d := newPeerCompatTestData(&tombstonePubSpy{})
+	d.onReceiveHbMsg(ignoredMsg("ping", time.Second))
+	require.NotNil(t, node.CompatData.GetByNode("n2"))
+
+	d.forgetPeerCompat("n2")
+	assert.NotContains(t, d.peerCompat, "n2")
+	assert.NotContains(t, d.awaitFull, "n2")
+	assert.Nil(t, node.CompatData.GetByNode("n2"))
+}

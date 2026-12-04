@@ -33,6 +33,11 @@ type (
 		// missing the first messages of the new run does not see. Empty
 		// from a sender not setting it.
 		RunID string `json:"run_id,omitempty"`
+
+		// BodyIgnored tells a message of a peer of another data format
+		// level than this node's, whose body, the events and the node
+		// data, was not decoded: only its header is read.
+		BodyIgnored bool `json:"-"`
 	}
 
 	// IDStopper is the interface to stop a hb driver

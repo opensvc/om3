@@ -140,6 +140,8 @@ var (
 
 		"HeartbeatMessageTypeUpdated": func() any { return &HeartbeatMessageTypeUpdated{} },
 
+		"HeartbeatPeerCompatUpdated": func() any { return &HeartbeatPeerCompatUpdated{} },
+
 		"HeartbeatAlive": func() any { return &HeartbeatAlive{} },
 
 		"HeartbeatRotateError": func() any { return &HeartbeatRotateError{} },
@@ -607,6 +609,17 @@ type (
 
 		// InstalledGens are the current installed node gens
 		InstalledGens node.Gen `json:"installed_gens" yaml:"installed_gens"`
+	}
+
+	// HeartbeatPeerCompatUpdated is published by the daemon data when the
+	// data format level a peer says in its hb messages is first known or
+	// changes, or when this node starts or stops ignoring the body of its
+	// messages: ignored for another level than this node's, and again
+	// applied once its full data of the same level is.
+	HeartbeatPeerCompatUpdated struct {
+		pubsub.Msg `yaml:",inline"`
+		Node       string          `json:"node" yaml:"node"`
+		Value      node.PeerCompat `json:"peer_compat" yaml:"peer_compat"`
 	}
 
 	HeartbeatRotateError struct {
@@ -1650,6 +1663,14 @@ func (e *HeartbeatMessageTypeUpdated) Kind() string {
 
 func (e *HeartbeatMessageTypeUpdated) Key() string {
 	return fmt.Sprintf("HeartbeatMessageTypeUpdated,node=%s", e.Node)
+}
+
+func (e *HeartbeatPeerCompatUpdated) Kind() string {
+	return "HeartbeatPeerCompatUpdated"
+}
+
+func (e *HeartbeatPeerCompatUpdated) Key() string {
+	return fmt.Sprintf("HeartbeatPeerCompatUpdated,node=%s", e.Node)
 }
 
 func (e *HeartbeatAlive) Kind() string {
