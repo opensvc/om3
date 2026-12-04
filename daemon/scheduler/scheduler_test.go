@@ -777,6 +777,14 @@ func TestAOneInstanceJobRunsOnTheFirstNodeUp(t *testing.T) {
 	s.onNodeMonitorUpdated(&msgbus.NodeMonitorUpdated{Node: peer, Value: node.Monitor{State: node.MonitorStateIdle}})
 	assert.False(t, s.jobs.has(arrayPath, config.Key), "the peer back: it runs the job again")
 
+	node.MonitorData.Set(peer, &node.Monitor{State: node.MonitorStateShutdownSuccess})
+	s.onNodeMonitorUpdated(&msgbus.NodeMonitorUpdated{Node: peer, Value: node.Monitor{State: node.MonitorStateShutdownSuccess}})
+	assert.True(t, s.jobs.has(arrayPath, config.Key), "the peer shut down, its heartbeat not yet stale: this node runs the job")
+
+	node.MonitorData.Set(peer, &node.Monitor{State: node.MonitorStateShutdownFailure})
+	s.onNodeMonitorUpdated(&msgbus.NodeMonitorUpdated{Node: peer, Value: node.Monitor{State: node.MonitorStateShutdownFailure}})
+	assert.False(t, s.jobs.has(arrayPath, config.Key), "the peer whose shutdown failed is up and schedules: it runs the job")
+
 	node.MonitorData.Unset(peer)
 	s.onNodeMonitorDeleted(&msgbus.NodeMonitorDeleted{Node: peer})
 	assert.True(t, s.jobs.has(arrayPath, config.Key), "the peer gone: this node runs the job")

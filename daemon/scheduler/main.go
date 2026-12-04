@@ -1259,7 +1259,7 @@ func (t *T) oneInstanceNode(e schedule.Entry) string {
 	}
 	for _, n := range cfg.Scope {
 		mon := node.MonitorData.GetByNode(n)
-		if mon == nil || !t.isNodeStateCompatible(mon.State) {
+		if mon == nil || !t.isNodeStateCompatible(mon.State) || isNodeStateStopping(mon.State) {
 			continue
 		}
 		if e.RequireCollector {
@@ -1286,6 +1286,15 @@ func (t *T) scheduleOneInstance() {
 			}
 		}
 	}
+}
+
+// isNodeStateStopping tells a peer whose daemon is stopping, its shutdown
+// done, or in a state this agent does not know: it runs a job no more, but
+// its scheduler is not disabled by the state, as the scheduler of a node
+// whose shutdown failed runs on, and so the node runs the jobs one instance
+// runs, being up.
+func isNodeStateStopping(state node.MonitorState) bool {
+	return state == node.MonitorStateShutdownSuccess || state == node.MonitorStateUnknown
 }
 
 func (t *T) isNodeStateCompatible(state node.MonitorState) bool {
