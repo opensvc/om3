@@ -541,8 +541,9 @@ func (t *Manager) onHeartbeatPeerCompatUpdated(c *msgbus.HeartbeatPeerCompatUpda
 		delete(t.ignoredPeerLevels, c.Node)
 	}
 	// An upgrade waiting for its turn goes on when a peer is heard at a
-	// higher level.
-	if t.state.GlobalExpect == node.MonitorGlobalExpectUpgraded {
+	// higher level, and the one this node ran before its daemon restarted
+	// ends once its peers all run its level.
+	if t.state.GlobalExpect == node.MonitorGlobalExpectUpgraded || t.upgradeFlagEnding != "" {
 		t.orchestrate()
 		t.updateIfChange()
 	}

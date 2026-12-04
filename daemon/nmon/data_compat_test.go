@@ -1,6 +1,8 @@
 package nmon
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
+	"github.com/opensvc/om3/v3/daemon/session"
 	"github.com/opensvc/om3/v3/util/plog"
 )
 
@@ -188,4 +191,77 @@ func TestAnUpgradeIsRefusedWithAPeerOfALowerLevel(t *testing.T) {
 
 	hearNode2At(m, node.DataCompat+1)
 	require.NoError(t, m.dataCompatRefusal(node.MonitorGlobalExpectUpgraded))
+}
+
+func endsOf(publisher *recordingPublisher, id string) int {
+	n := 0
+	for _, m := range publisher.messages {
+		if e, ok := m.(*msgbus.NodeOrchestrationEnd); ok && e.ID == id {
+			n++
+		}
+	}
+	return n
+}
+
+// A daemon restarted by an upgrade registers the orchestration of its flag
+// as running from its start: the nodes upgraded to a new level ignore the
+// peers still running it, so no node would know it. Its end is told once
+// every peer runs the level of this node, and none runs it any more.
+func TestTheUpgradeOfTheFlagIsRegisteredAndEnded(t *testing.T) {
+	publisher := &recordingPublisher{}
+	savedVar := rawconfig.Paths.Var
+	rawconfig.Paths.Var = t.TempDir()
+	t.Cleanup(func() { rawconfig.Paths.Var = savedVar })
+	require.NoError(t, os.MkdirAll(filepath.Join(rawconfig.Paths.Var, "node"), 0o755))
+	m := newTestManager(publisher)
+	m.nodeMonitor = map[string]node.Monitor{}
+	m.livePeers = map[string]bool{"node1": true}
+	id := uuid.New()
+	require.NoError(t, m.writeUpgradeFlag(id.String()))
+
+	m.registerUpgradeFromFlag()
+	o, ok := session.GetOrchestration(id.String())
+	require.True(t, ok, "registered")
+	assert.Equal(t, session.StateRunning, o.State)
+	assert.Equal(t, "upgraded", o.Expect)
+
+	// node2 not upgraded yet.
+	hearNode2At(m, node.DataCompat-1)
+	m.settleUpgraded()
+	assert.Zero(t, endsOf(publisher, id.String()), "node2 runs another level")
+
+	// node2 upgraded, back at the level, and still running it.
+	hearNode2At(m, node.DataCompat)
+	m.nodeMonitor["node2"] = node.Monitor{State: node.MonitorStateUpgrade, OrchestrationID: id}
+	m.settleUpgraded()
+	assert.Zero(t, endsOf(publisher, id.String()), "node2 runs it")
+
+	m.nodeMonitor["node2"] = node.Monitor{State: node.MonitorStateIdle}
+	m.settleUpgraded()
+	m.settleUpgraded()
+	assert.Equal(t, 1, endsOf(publisher, id.String()), "ended, once")
+	assert.FileExists(t, upgradeFlagFile(), "kept, against the orchestration adopted again")
+}
+
+// No flag, nothing registered.
+func TestNoUpgradeIsRegisteredWithoutFlag(t *testing.T) {
+	savedVar := rawconfig.Paths.Var
+	rawconfig.Paths.Var = t.TempDir()
+	t.Cleanup(func() { rawconfig.Paths.Var = savedVar })
+	m := newTestManager(&recordingPublisher{})
+	m.registerUpgradeFromFlag()
+	assert.Empty(t, m.upgradeFlagEnding)
+}
+
+// The orchestration of the flag adopted again from a peer is ended by its
+// own end, and not told ended a second time.
+func TestTheUpgradeAdoptedAgainIsEndedOnce(t *testing.T) {
+	publisher := &recordingPublisher{}
+	m, id := newUpgradeTestManager(t, publisher)
+	require.NoError(t, m.writeUpgradeFlag(id.String()))
+	m.registerUpgradeFromFlag()
+	m.orchestrateUpgraded()
+	assert.Empty(t, m.upgradeFlagEnding)
+	m.settleUpgraded()
+	assert.Equal(t, 1, endsOf(publisher, id.String()))
 }

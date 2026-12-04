@@ -144,6 +144,11 @@ type (
 		// behind is removed once and not looked for on every event.
 		upgradeFlagSettled bool
 
+		// upgradeFlagEnding is the id of the upgrade orchestration the
+		// flag file says this node ran before its daemon restarted, and
+		// whose end is to be told: see registerUpgradeFromFlag.
+		upgradeFlagEnding string
+
 		nodeMonitor map[string]node.Monitor
 
 		// clusterConfig is a cache of published ClusterConfigUpdated
@@ -574,6 +579,7 @@ func (t *Manager) worker() {
 	defer t.log.Tracef("done")
 
 	t.startedAt = time.Now()
+	t.registerUpgradeFromFlag()
 
 	// cluster nodes at the time the worker starts
 	initialNodes := t.config.GetStrings(key.New("cluster", "nodes"))
