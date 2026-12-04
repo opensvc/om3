@@ -7,12 +7,13 @@ import (
 	"github.com/opensvc/om3/v3/util/pubsub"
 )
 
-// onInstanceMonitorDeleted delete .cluster.node.<node>.instance.<path>.monitor
+// onInstanceMonitorDeleted delete .cluster.node.<node>.instance.<path>.monitor,
+// and the instance once it holds nothing more (see storeInstance).
 func (data *ClusterData) onInstanceMonitorDeleted(m *InstanceMonitorDeleted) {
 	s := m.Path.String()
 	if inst, ok := data.Cluster.Node[m.Node].Instance[s]; ok && inst.Monitor != nil {
 		inst.Monitor = nil
-		data.Cluster.Node[m.Node].Instance[s] = inst
+		data.storeInstance(m.Node, s, inst)
 	}
 }
 
