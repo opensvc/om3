@@ -16,7 +16,7 @@ func ObjectListOutput(kind string) string {
 	case naming.KindCfg, naming.KindSec:
 		return "tab=OBJECT:meta.object,KEYS:data.datastore.keys,SIZE:data.datastore.size|size,SHARE:data.datastore.share[*]"
 	case naming.KindVol:
-		return "tab=OBJECT:meta.object,AVAIL:data.avail,OVERALL:data.overall,TOPOLOGY:data.topology,POOL:data.pool,SIZE:data.size|size,USED:data.used|size"
+		return "tab=OBJECT:meta.object,AVAIL:data.avail,OVERALL:data.overall,TOPOLOGY:data.topology,POOL:data.pool|ref,SIZE:data.size|size,USED:data.used|size"
 	case naming.KindRegistry:
 		// A registry of the system namespace is named by its name alone.
 		return "tab=REGISTRY:meta.object|ref,OBJECT:meta.object,SERVER:data.registry.server,USERNAME:data.registry.username,KEYS:data.datastore.keys,SHARE:data.datastore.share[*]"

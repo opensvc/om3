@@ -26,6 +26,24 @@ func TestKindRelativeSelector(t *testing.T) {
 		{"web", "svc", "prod", "prod/svc/web"},
 		{"", "vol", "tbk", ""},
 		{"-", "vol", "tbk", "-"},
+		// <namespace>//<name>, the kind implied, in every kind.
+		{"tbk//c2*", "vol", "", "tbk/vol/c2*"},
+		{"tbk//c2*", "vol", "ns1", "tbk/vol/c2*"},
+		{"*//data", "sec", "", "*/sec/data"},
+		{"prod//web", "svc", "", "prod/svc/web"},
+		{"!test//tar1+*//tar*", "store", "", "!test/store/tar1+*/store/tar*"},
+		// A name alone of a kind the system namespace offers is the
+		// one of the system namespace, as a keyword reads it.
+		{"tar1", "store", "", "system/store/tar1"},
+		{"ce*,test//ceph", "array", "", "system/array/ce*,test/array/ceph"},
+		{"bob", "usr", "", "system/usr/bob"},
+		{"mirror", "registry", "", "system/registry/mirror"},
+		{"default", "pool", "", "system/pool/default"},
+		{"lan", "network", "", "system/network/lan"},
+		{"sansw1", "switch", "", "system/switch/sansw1"},
+		{"test/store/tar1", "store", "", "test/store/tar1"},
+		// Not a <namespace>//<name>: kept as written.
+		{"a//b/c", "store", "", "a//b/c"},
 	} {
 		assert.Equal(t, tc.want, KindRelativeSelector(tc.s, tc.kind, tc.ns), "%q %s -n %q", tc.s, tc.kind, tc.ns)
 	}

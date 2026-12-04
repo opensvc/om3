@@ -10,7 +10,7 @@ import (
 )
 
 // NetworkListOutput is the columns of a network listing.
-const NetworkListOutput = "tab=NETWORK:name,OBJECT:path,TYPE:type,CIDR:network,SIZE:size,USED:used,FREE:free,ERRORS:errors"
+const NetworkListOutput = "tab=NETWORK:name|ref,OBJECT:path,TYPE:type,CIDR:network,SIZE:size,USED:used,FREE:free,ERRORS:errors"
 
 // NetworkViews returns the networks as a listing shows them: the counts of
 // addresses, which the api sends as numbers too large for an int, in the

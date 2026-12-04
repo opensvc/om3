@@ -132,7 +132,7 @@ func (t *Manager) getSectionUses(cf *xconfig.T, section string) []string {
 		// The registry object a pull logs in with, or the sec of
 		// registry_creds, read at each pull.
 		if s := cf.GetString(key.New(section, "registry")); s != "" {
-			if p, err := naming.ParsePathRel(s, t.path.Namespace); err == nil && p.Kind == naming.KindRegistry {
+			if p, err := naming.ParseRef(s, naming.KindRegistry, t.path.Namespace); err == nil && strings.Contains(s, naming.Separator) {
 				add(p.String())
 			}
 		}

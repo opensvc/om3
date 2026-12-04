@@ -531,11 +531,18 @@ var SelectorNamespace string
 const selectorFilterChars = "=:><"
 
 // KindRelativeSelector returns the selector s of a command of the kind, its
-// elements naming a name alone, as tb*, written as the paths of the objects
-// of the kind of that name: <namespace>/<kind>/tb*, in the namespace given,
-// any namespace when empty. An element naming a path, with a /, or a filter
-// is kept as written, so are the operators of the expression, the , of a
-// union, the + of an intersection and the ! of a negation.
+// elements naming objects of the kind by their name written as their paths:
+//
+//   - <namespace>//<name>, as test//tb* or *//tb*, is
+//     <namespace>/<kind>/<name>, the kind implied;
+//   - a name alone, as tb*, is the object of that name of the namespace
+//     given, or with none, of the system namespace for a kind the system
+//     namespace offers, as a keyword naming one reads it, of any namespace
+//     for the others.
+//
+// An element naming a path, with a /, or a filter is kept as written, so
+// are the operators of the expression, the , of a union, the + of an
+// intersection and the ! of a negation.
 //
 // A name alone of a svc is the svc of the root namespace, as om <name>
 // reads it: it is written in the namespace given only, never in any
@@ -545,21 +552,30 @@ func KindRelativeSelector(s, kind, namespace string) string {
 	if s == "" || s == "-" {
 		return s
 	}
+	keepNames := false
 	if namespace == "" {
-		if kind == naming.KindSvc.String() {
-			return s
+		switch {
+		case kind == naming.KindSvc.String():
+			keepNames = true
+		case naming.Kind(kind).IsOfferedBySystem():
+			namespace = naming.NsSys
+		default:
+			namespace = "*"
 		}
-		namespace = "*"
 	}
 	ors := strings.Split(s, ",")
 	for i, or := range ors {
 		ands := strings.Split(or, "+")
 		for j, element := range ands {
 			name := strings.TrimLeft(element, "!")
-			if name == "" || strings.Contains(name, naming.Separator) || strings.ContainsAny(name, selectorFilterChars) {
+			negation := element[:len(element)-len(name)]
+			if ns, n, ok := naming.CutKindRef(name); ok {
+				ands[j] = negation + ns + naming.Separator + kind + naming.Separator + n
 				continue
 			}
-			negation := element[:len(element)-len(name)]
+			if keepNames || name == "" || strings.Contains(name, naming.Separator) || strings.ContainsAny(name, selectorFilterChars) {
+				continue
+			}
 			ands[j] = negation + namespace + naming.Separator + kind + naming.Separator + name
 		}
 		ors[i] = strings.Join(ands, "+")

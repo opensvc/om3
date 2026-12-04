@@ -85,7 +85,7 @@ func (t *CmdStoreSnapshotList) Run() error {
 		}
 	}
 	return errors.Join(errs, output.Renderer{
-		DefaultOutput: "tab=STORE:store,PATH:path,CREATED_AT:created_at,SNAPSHOT:id,CLUSTER:cluster_name,NODE:node,MEMBERS:members[*],PROTECTED:protected,NOTE:note",
+		DefaultOutput: "tab=STORE:store|ref,PATH:path,CREATED_AT:created_at,SNAPSHOT:id,CLUSTER:cluster_name,NODE:node,MEMBERS:members[*],PROTECTED:protected,NOTE:note",
 		Output:        t.Output,
 		Sort:          t.Sort,
 		Color:         t.Color,

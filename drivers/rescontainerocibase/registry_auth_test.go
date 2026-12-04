@@ -191,6 +191,11 @@ func TestRegistryIdentity(t *testing.T) {
 	assert.NoError(t, ValidRegistryRef("system/registry/mirror"))
 	assert.Error(t, ValidRegistryRef("./sec/corp"))
 	assert.Error(t, ValidRegistryRef("corp"))
+	assert.NoError(t, ValidRegistryRef(".//corp"))
+	assert.NoError(t, ValidRegistryRef("system//mirror"))
+	p, err := registryPath("prod//corp", "test")
+	require.NoError(t, err)
+	assert.Equal(t, "prod/registry/corp", p.String())
 }
 
 // The registry the image names is the one the engine connects to, and a

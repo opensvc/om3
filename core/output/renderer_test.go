@@ -191,8 +191,8 @@ func TestRenderTabSizeFormat(t *testing.T) {
 }
 
 // A column naming the ref format prints an object path as a keyword names
-// an object of its kind: its name alone in the system namespace, its path
-// otherwise.
+// an object of its kind, its kind implied: its name alone in the system
+// namespace, <namespace>//<name> otherwise.
 func TestRenderTabRefFormat(t *testing.T) {
 	data := []map[string]any{
 		{"object": "system/store/tar1"},
@@ -204,7 +204,7 @@ func TestRenderTabRefFormat(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log("\n" + s)
-	for _, want := range []string{"tar1             system/store/tar1", "test/store/tar2  test/store/tar2", "tar3             tar3"} {
+	for _, want := range []string{"tar1        system/store/tar1", "test//tar2  test/store/tar2", "tar3        tar3"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("want %q in\n%s", want, s)
 		}

@@ -44,7 +44,7 @@ type (
 )
 
 func (t *CmdPoolList) Run() error {
-	cols := "POOL:name,OBJECT:path,TYPE:type,CAPABILITIES:capabilities[*],HEAD:head,VOLUME_COUNT:volume_count,BIN_SIZE:bin_size,BIN_USED:bin_used,BIN_FREE:bin_free"
+	cols := "POOL:name|ref,OBJECT:path,TYPE:type,CAPABILITIES:capabilities[*],HEAD:head,VOLUME_COUNT:volume_count,BIN_SIZE:bin_size,BIN_USED:bin_used,BIN_FREE:bin_free"
 
 	c, err := client.New()
 	if err != nil {

@@ -4,9 +4,10 @@ The store the runs of the object are written into:
   object, or the `store#<name>` section of the cluster configuration while
   no such object exists, which `om cluster config migrate` makes the object
   of, the name naming the same store across;
-* a store object, by its path: `./store/<name>` for one of the namespace of
-  the object, `<namespace>/store/<name>` for one of another namespace whose
-  `share` names the namespace of the object, or `*`;
+* a store object of a namespace, the kind implied: `.//<name>` for one of
+  the namespace of the object, `<namespace>//<name>` for one of another
+  namespace whose `share` names the namespace of the object, or `*`, the
+  same written as paths, `./store/<name>` and `<namespace>/store/<name>`;
 * a store of a sec, `from <sec> store#<name>`, which `om cluster config
   migrate` makes the `<namespace>/store/<name>` object of.
 

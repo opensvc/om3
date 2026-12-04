@@ -550,18 +550,25 @@ var cellFormats = map[string]bool{
 // and false for a column naming none, or a value the format does not take,
 // which is then printed as it is: "size" prints a number of bytes in the
 // compact binary units, 4gi for 4294967296, and "ref" an object path as a
-// keyword names an object of its kind, its name alone for an object of the
-// system namespace, system/store/tar1 as tar1, and its path otherwise.
+// keyword names an object of its kind, its kind implied: its name alone for
+// an object of the system namespace, system/store/tar1 as tar1, and
+// <namespace>//<name> otherwise, test/store/tar1 as test//tar1. A value
+// that is no path of three elements, as the name of a section, is printed
+// as it is.
 func formatCell(format string, v reflect.Value) (string, bool) {
 	switch format {
 	case "ref":
 		if v.Kind() != reflect.String {
 			return "", false
 		}
-		if l := strings.Split(v.String(), "/"); len(l) == 3 && l[0] == "system" {
+		l := strings.Split(v.String(), "/")
+		if len(l) != 3 || l[0] == "" || l[2] == "" {
+			return "", false
+		}
+		if l[0] == "system" {
 			return l[2], true
 		}
-		return "", false
+		return l[0] + "//" + l[2], true
 	case "size":
 	default:
 		return "", false

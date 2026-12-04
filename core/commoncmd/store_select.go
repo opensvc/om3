@@ -79,8 +79,8 @@ func SelectOfKind[T any](items []T, kind naming.Kind, path func(T) naming.Path, 
 // one store, as the removal of a snapshot, names it: none selected, or more
 // than one, is an error naming them.
 func OneStore(refs []string, selector string) (string, error) {
-	if selector == "" && SelectorNamespace == "" {
-		return "", fmt.Errorf("name the store with -s, as -s system/store/tar1 or -s tar1")
+	if selector == "" {
+		return "", fmt.Errorf("name the store with -s, as -s tar1 or -s test//tar1")
 	}
 	l, err := SelectStores(refs, func(s string) string { return s }, selector)
 	if err != nil {
@@ -98,13 +98,14 @@ func OneStore(refs []string, selector string) (string, error) {
 
 // KindRef returns the name a keyword names the object at path by, as the
 // listings of the kinds the system namespace offers show it: its name alone
-// for an object of the system namespace, system/store/tar1 as tar1, and its
-// path otherwise.
+// for an object of the system namespace, system/store/tar1 as tar1, and
+// <namespace>//<name> otherwise, test/store/tar1 as test//tar1.
 func KindRef(path string) string {
-	if l := strings.Split(path, "/"); len(l) == 3 && l[0] == naming.NsSys {
-		return l[2]
+	p, err := naming.ParsePath(path)
+	if err != nil {
+		return path
 	}
-	return path
+	return naming.KindRef(p)
 }
 
 // ArrayLine is an array as a listing shows it: the name a keyword names it

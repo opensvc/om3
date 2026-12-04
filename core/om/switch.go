@@ -13,7 +13,6 @@ func init() {
   om switch -s sansw1 push
   om system/switch/sansw1 push
   om switch push`
-	commoncmd.FlagSelectorNamespace(cmd.PersistentFlags())
 	cmd.AddGroup(
 		commoncmd.NewGroupQuery(),
 		commoncmd.NewGroupOrchestrated(),

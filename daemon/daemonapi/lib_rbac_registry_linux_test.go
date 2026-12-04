@@ -49,6 +49,12 @@ func TestRegistryReferences(t *testing.T) {
 		assert.ErrorContains(t, errs[0], "the registry prod/registry/corp does not share with the test namespace")
 	}
 	assert.Empty(t, check(conf("prod/registry/corp"), conf("prod/registry/corp")), "written before")
+	assert.Empty(t, check("", conf(".//corp")))
+	assert.Empty(t, check("", conf("system//mirror")))
+	errs = check("", conf("prod//corp"))
+	if assert.Len(t, errs, 1, "the kind implied, judged as the path") {
+		assert.ErrorContains(t, errs[0], "the registry prod/registry/corp does not share with the test namespace")
+	}
 
 	// The store object of a sync is judged the same way.
 	registryShared = func(p naming.Path, namespace string) bool {
@@ -62,6 +68,11 @@ func TestRegistryReferences(t *testing.T) {
 	assert.Empty(t, check("", sync("from ./sec/stores store#remote")), "a store of a sec is judged by the datastore rules")
 	errs = check("", sync("prod/store/remote"))
 	if assert.Len(t, errs, 1) {
+		assert.ErrorContains(t, errs[0], "the store prod/store/remote does not share with the test namespace")
+	}
+	assert.Empty(t, check("", sync("system//main")))
+	errs = check("", sync("prod//remote"))
+	if assert.Len(t, errs, 1, "the kind implied, judged as the path") {
 		assert.ErrorContains(t, errs[0], "the store prod/store/remote does not share with the test namespace")
 	}
 

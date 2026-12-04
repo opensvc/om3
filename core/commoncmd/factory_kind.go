@@ -294,7 +294,14 @@ A store is an object of the store kind, <namespace>/store/<name>: the ones
 of a namespace are its administrator's, reached over the network, and the
 ones of the system namespace the cluster administrator's, offered to the
 namespaces their share keyword names. The keys reaching a store are
-encrypted as the keys of a sec.`,
+encrypted as the keys of a sec.
+
+-s selects the stores: a name alone is a store of the system namespace, as a
+keyword reads it, <namespace>//<name> one of another namespace, the kind
+implied, and a path any.`,
+		Example: ForProgram(`  om store -s tar1 ls
+  om store -s test//tar1 ls
+  om store -s '*//tar1' ls`),
 	}
 }
 
@@ -329,8 +336,8 @@ named by its id or a prefix of it.
 A run marked protected, by a sync update with --protect, is never removed by
 the retention: this command is how it goes.
 
-The store is the one -s selects, by its path or by its name in the system
-namespace.`,
+The store is the one -s selects, by its name in the system namespace, by
+<namespace>//<name> in another, or by its path.`,
 		Example: ForProgram(`  # remove a run kept before an upgrade
   om store snapshot rm -s tar1 --snapshot 7c0e41d2
   om system/store/tar1 snapshot rm --snapshot 7c0e41d2`),

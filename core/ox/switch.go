@@ -14,7 +14,6 @@ import (
 // is where it lives.
 func init() {
 	cmd := commoncmd.NewCmdSwitch()
-	commoncmd.FlagSelectorNamespace(cmd.PersistentFlags())
 	cmd.AddGroup(
 		commoncmd.NewGroupQuery(),
 	)
