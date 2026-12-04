@@ -2052,6 +2052,23 @@ which share the same executor.
     The `alias` keyword default value is now `true`, activating the ip stacking behaviour.
     Setting `dev=eth0:0` still forces the address labelling mode.
 
+* **An address with no netmask is not started:** an `ip.host` with no
+    `netmask` takes the one of the first address of its family on the
+    interface, `eth0` for a `dev` of `eth0:1`, as v2. With none, the start
+    is refused, where the release candidates added the address in /0, as
+    for every labelled `dev`. A `netmask` is a prefix length of the family
+    of the address, or a contiguous dotted ipv4 mask: another value is
+    refused by the validation of the configuration, or, too long for the
+    address, by the start.
+
+    The start records the address it added, with its prefix length, and
+    the stop removes that one, a netmask changed since included. The status
+    warns of an address up with another prefix length than its netmask
+    says, which a restart fixes. An address on the interface with another
+    prefix length than the resource added is not removed by the stop, which
+    fails saying so: one added in /0 by a release candidate is removed by
+    hand, `ip addr del <ip>/0 dev <dev>`.
+
 * **`ip.host` draws its address from an om network:**
     The `network` keyword names the om network the address is drawn from when `name` is not set, as it does on
     `ip.netns`. The address is drawn at the first start and written to the new `addr` keyword, which every node then

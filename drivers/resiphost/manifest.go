@@ -46,6 +46,7 @@ var (
 			Scopable: true,
 			Text:     keywords.NewText(fs, "text/kw/netmask"),
 			Group:    resip.GroupAddressing.ID,
+			Validate: validateNetmask,
 		},
 		{
 			Attr:         "Gateway",
