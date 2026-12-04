@@ -94,7 +94,33 @@ func FilterKeywordStore(store keywords.Store, driver, section, option *string, p
 			store = []*keywords.Keyword{kw}
 		}
 	}
-	return store, nil
+	return ofObjectType(store, path, getConfigProvider), nil
+}
+
+// ofObjectType leaves out of store the keywords of the DEFAULT section of
+// the types the object at path is not: the DEFAULT section of a pool, an
+// array, a network, a store or a switch takes the keywords of its type, as
+// the fs_type of a rados pool, xfs, and not the one of a loop pool, ext4.
+// The keywords of every type are documented for no object, or one of no
+// type.
+func ofObjectType(store keywords.Store, path naming.Path, getConfigProvider func() (ConfigProvider, error)) keywords.Store {
+	typed := func(kw *keywords.Keyword) bool {
+		return kw.Section == "DEFAULT" && len(kw.Types) > 0
+	}
+	if !slices.ContainsFunc(store, typed) || !path.Exists() {
+		return store
+	}
+	o, err := getConfigProvider()
+	if err != nil {
+		return store
+	}
+	objectType := o.Config().GetString(key.New("DEFAULT", "type"))
+	if objectType == "" {
+		return store
+	}
+	return slices.DeleteFunc(slices.Clone(store), func(kw *keywords.Keyword) bool {
+		return typed(kw) && !slices.Contains(kw.Types, objectType)
+	})
 }
 
 // KeywordQuery is a lookup of the keyword documentation, by section and
