@@ -3,6 +3,7 @@ package object
 import (
 	"fmt"
 
+	"github.com/opensvc/om3/v3/core/array"
 	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/resourceid"
 	"github.com/opensvc/om3/v3/core/schedule"
@@ -97,6 +98,10 @@ func (t *Node) Schedules() schedule.Table {
 			continue
 		}
 		drvType := t.MergedConfig().GetString(key.T{Section: s, Option: "type"})
+		if rid.DriverGroup() == driver.GroupArray && !array.IsReporter(drvType) {
+			// Nothing to push.
+			continue
+		}
 		base := fmt.Sprintf("%s_%s_push", s, drvType)
 		e := t.newScheduleEntry(action, s, rid.String(), base)
 		table = table.Add(e)

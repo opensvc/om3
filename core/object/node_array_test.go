@@ -13,6 +13,7 @@ import (
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/pool"
 	_ "github.com/opensvc/om3/v3/drivers/arrayceph"
+	_ "github.com/opensvc/om3/v3/drivers/arraypure"
 	"github.com/opensvc/om3/v3/drivers/arrayfreenas"
 	_ "github.com/opensvc/om3/v3/drivers/pooldirectory"
 	_ "github.com/opensvc/om3/v3/drivers/poolloop"
@@ -235,19 +236,25 @@ func TestArrayObjectsNamed(t *testing.T) {
 
 // The push of an array is a job of the array object, on its schedule
 // keyword: the node schedules the one of an array#<name> section only, an
-// array object replacing the section of its name pushing it itself.
+// array object replacing the section of its name pushing it itself. An array
+// whose driver reports nothing, as freenas, has no job.
 func TestTheArrayObjectSchedulesItsPush(t *testing.T) {
 	env := testhelper.Setup(t)
 	clusterConf := "[cluster]\nname = c1\nsecret = 0123456789abcdef0123456789abcdef\n\n" +
-		"[array#a1]\ntype = freenas\napi = https://a1.example/api/v2.0\nusername = om\nschedule = @1d\n\n" +
-		"[array#a2]\ntype = freenas\napi = https://section.example/api/v2.0\nusername = om\nschedule = @1d\n"
+		"[array#a1]\ntype = pure\nclient_id = om\nschedule = @1d\n\n" +
+		"[array#a2]\ntype = pure\nclient_id = section\nschedule = @1d\n\n" +
+		"[array#f1]\ntype = freenas\napi = https://f1.example/api/v2.0\nusername = om\nschedule = @1d\n"
 	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(clusterConf), 0o600))
 	_, err := object.SetClusterConfig()
 	require.NoError(t, err)
 	p := naming.Path{Namespace: naming.NsSys, Kind: naming.KindArray, Name: "a2"}
-	o, err := object.NewArray(p, object.WithConfigData([]byte("[DEFAULT]\ntype = freenas\napi = https://a2.example/api/v2.0\nusername = om\nschedule = @2d\n")))
+	o, err := object.NewArray(p, object.WithConfigData([]byte("[DEFAULT]\ntype = pure\nclient_id = om\nschedule = @2d\n")))
 	require.NoError(t, err)
 	require.NoError(t, o.Config().Commit())
+	f2, err := object.NewArray(naming.Path{Namespace: naming.NsSys, Kind: naming.KindArray, Name: "f2"}, object.WithConfigData([]byte("[DEFAULT]\ntype = freenas\napi = https://f2.example/api/v2.0\nusername = om\nschedule = @2d\n")))
+	require.NoError(t, err)
+	require.NoError(t, f2.Config().Commit())
+	assert.Empty(t, f2.Schedules(), "freenas reports nothing: no push job")
 
 	table := o.Schedules()
 	require.Len(t, table, 1)
@@ -264,7 +271,7 @@ func TestTheArrayObjectSchedulesItsPush(t *testing.T) {
 			keys = append(keys, e.Key)
 		}
 	}
-	assert.Equal(t, []string{"array#a1.schedule"}, keys, "the section a2 is replaced by the object")
+	assert.Equal(t, []string{"array#a1.schedule"}, keys, "the section a2 is replaced by the object, f1 reports nothing")
 }
 
 // The switches of the node are the switch#<name> sections of the node and

@@ -29,6 +29,13 @@ type (
 	}
 )
 
+// IsReporter says the arrays of the driver named s have a configuration to
+// push to the collector: the push of the others is not scheduled.
+func IsReporter(s string) bool {
+	_, ok := GetDriver(s).(Reporter)
+	return ok
+}
+
 // ReportData is what an array pushes: the names of its sections, and their
 // contents in the same order.
 type ReportData struct {

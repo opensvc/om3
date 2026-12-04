@@ -8,6 +8,9 @@ first node of its `nodes`, in the order they are written, that is up and
 reaches the collector, and the next one when that node is gone. The `nodes`
 keyword says which nodes reach the array, and which one pushes it.
 
+An array whose driver reports nothing to the collector, as ceph or freenas,
+has no `pusharray` job.
+
 `om node schedule list`, or `om system/array/<name> schedule list` for an
 array object, shows the job.
 
