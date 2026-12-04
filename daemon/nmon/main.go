@@ -157,9 +157,15 @@ type (
 		hbSecret hbsecret.Secret
 
 		// livePeers is a map of peer nodes
-		// exists when we receive msgbus.NodeMonitorUpdated
+		// exists when we receive msgbus.NodeMonitorUpdated or
+		// msgbus.HeartbeatPeerCompatUpdated
 		// removed when we receive msgbus.ForgetPeer
 		livePeers map[string]bool
+
+		// ignoredPeers holds the peers this node ignores the data of, for
+		// being of another data format level: their node monitor is the
+		// last applied, frozen, and they apply nothing of this node.
+		ignoredPeers map[string]bool
 
 		// networkSetupC receives the end of a network setup run off the
 		// loop.
@@ -285,7 +291,8 @@ func NewManager(drainDuration time.Duration, subQS pubsub.QueueSizer) *Manager {
 			APIVersion: api.Version(),
 			Compat:     node.Compat,
 		},
-		livePeers: map[string]bool{localhost: true},
+		livePeers:    map[string]bool{localhost: true},
+		ignoredPeers: make(map[string]bool),
 
 		cacheNodesInfo: nodesinfo.M{localhost: {}},
 		labelLocalhost: pubsub.Label{"node", localhost},

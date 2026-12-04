@@ -317,6 +317,10 @@ func (t *Manager) onSetNodeMonitor(c *msgbus.SetNodeMonitor) {
 			t.log.Warnf("invalid set node monitor local expect: %s", *c.Value.GlobalExpect)
 			return nil
 		}
+		if err := t.dataCompatRefusal(*c.Value.GlobalExpect); err != nil {
+			t.log.Infof("%s", err)
+			return err
+		}
 		if *c.Value.GlobalExpect != node.MonitorGlobalExpectAborted {
 			for nodename, data := range t.nodeMonitor {
 				// A node left out of the orchestration is so whatever
@@ -407,6 +411,8 @@ func (t *Manager) onForgetPeer(c *msgbus.ForgetPeer) {
 	delete(t.nodeMonitor, c.Node)
 
 	delete(t.livePeers, c.Node)
+
+	delete(t.ignoredPeers, c.Node)
 
 	delete(t.cacheNodesInfo, c.Node)
 
@@ -520,6 +526,14 @@ func (t *Manager) onHeartbeatPeerCompatUpdated(c *msgbus.HeartbeatPeerCompatUpda
 		return
 	}
 	t.addLivePeer(c.Node)
+	if c.Value.IsIgnored {
+		if t.ignoredPeers == nil {
+			t.ignoredPeers = make(map[string]bool)
+		}
+		t.ignoredPeers[c.Node] = true
+	} else {
+		delete(t.ignoredPeers, c.Node)
+	}
 }
 
 // addLivePeer counts node as a live peer, until it is forgotten.
