@@ -348,3 +348,35 @@ from the stores rather than from the objects: on a cluster where an object
 does not exist yet, its snapshots are listed too.`,
 	}
 }
+
+// NewCmdSwitch returns the parent of the SAN switch commands.
+func NewCmdSwitch() *cobra.Command {
+	return &cobra.Command{
+		GroupID: GroupIDSubsystems,
+		Use:     "switch",
+		Short:   "manage the SAN switches",
+		Long: `A switch is a SAN switch the nodes inventory for the collector, which
+indexes its ports, zones and aliases.
+
+A switch is a switch#<name> section of the node or cluster configuration,
+or a switch object of the system namespace, system/switch/<name>, its
+keywords in the DEFAULT section, which root alone writes, and the keys its
+password and key keywords name from . key <key> held in the object,
+encrypted as the ones of a sec. A switch object replaces a section of the
+same name. om cluster config migrate --switches and om node config migrate
+--switches make switch objects of the sections.
+
+The switch to act on is the one -s selects, or the path form names, as
+"om system/switch/sansw1 push".`,
+	}
+}
+
+// NewCmdSwitchList returns the command listing the SAN switches.
+func NewCmdSwitchList() *cobra.Command {
+	return &cobra.Command{
+		Use:     "list",
+		Short:   "list the SAN switches",
+		Aliases: []string{"ls"},
+		GroupID: GroupIDQuery,
+	}
+}

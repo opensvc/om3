@@ -11,11 +11,13 @@ import (
 
 // sectionKinds are the kinds of the objects holding, in their DEFAULT
 // section, the keywords of a section of the node configuration: a network,
-// an array or a pool of the cluster configuration made an object.
+// an array, a pool or a switch of the node or cluster configuration made an
+// object.
 var sectionKinds = map[naming.Kind]string{
 	naming.KindNetwork: "network",
 	naming.KindArray:   "array",
 	naming.KindPool:    "pool",
+	naming.KindSwitch:  "switch",
 }
 
 var (

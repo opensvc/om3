@@ -128,3 +128,25 @@ func NewArrayLine(name, typ, path string) ArrayLine {
 	}
 	return line
 }
+
+// SwitchLine is a SAN switch as a listing shows it: the name a keyword
+// names it by, the switch object, empty for a switch#<name> section of the
+// node or cluster configuration, and its type.
+type SwitchLine struct {
+	Switch string `json:"switch"`
+	Object string `json:"object"`
+	Type   string `json:"type"`
+}
+
+// SwitchListOutput is the columns of a switch listing.
+const SwitchListOutput = "tab=SWITCH:switch,OBJECT:object,TYPE:type"
+
+// NewSwitchLine returns the switch of that name, type and path, as a
+// listing shows it.
+func NewSwitchLine(name, typ, path string) SwitchLine {
+	line := SwitchLine{Switch: name, Object: path, Type: typ}
+	if path != "" {
+		line.Switch = KindRef(path)
+	}
+	return line
+}

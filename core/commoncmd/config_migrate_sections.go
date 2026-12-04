@@ -40,6 +40,7 @@ var (
 	networkSectionKind = sectionKind{kind: naming.KindNetwork, plural: "networks", flag: "--networks", compat: node.CompatNetworkKind, share: true}
 	arraySectionKind   = sectionKind{kind: naming.KindArray, plural: "arrays", flag: "--arrays", compat: node.CompatArrayKind}
 	poolSectionKind    = sectionKind{kind: naming.KindPool, plural: "pools", flag: "--pools", compat: node.CompatArrayKind, share: true}
+	switchSectionKind  = sectionKind{kind: naming.KindSwitch, plural: "switches", flag: "--switches", compat: node.CompatSwitchKind}
 )
 
 // networkMigrationDoc says what the migration of the cluster configuration
@@ -66,6 +67,15 @@ const poolMigrationDoc = "With --pools, a pool#<name> section of the cluster con
 	"The pool keyword of the volumes, naming a pool by its name, is kept. " +
 	"It waits for every node to run an agent knowing the pool kind: until then, the sections stay where every node reads them. " +
 	"Without --pools, the sections are kept and listed."
+
+// switchMigrationDoc says what the migration of the cluster configuration
+// does of its switches, in the words of the help of the command.
+const switchMigrationDoc = "With --switches, a switch#<name> section of the cluster configuration becomes the switch object " +
+	"system/switch/<name>, its keywords in the DEFAULT section, and the section is deleted. " +
+	"The keywords naming a key of a sec, from <sec> key <key>, and the path of a private key file are kept as written. " +
+	"Its push is then the job of the object, which one node runs. " +
+	"It waits for every node to run an agent knowing the switch kind: until then, the sections stay where every node reads them. " +
+	"Without --switches, the sections are kept and listed."
 
 // objectConfig returns the configuration of the object of the section of
 // the cluster configuration: the options of the section, scopes included,

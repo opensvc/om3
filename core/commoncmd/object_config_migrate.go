@@ -37,6 +37,10 @@ type (
 		// Pools makes pool objects of the pool sections of the
 		// cluster configuration.
 		Pools bool
+
+		// Switches makes switch objects of the switch sections of
+		// the cluster configuration.
+		Switches bool
 	}
 )
 
@@ -87,6 +91,12 @@ func (t *CmdObjectConfigMigrate) Run(kind string) error {
 				return err
 			}
 			if err := t.migrateSections(c, b, poolSectionKind, t.Pools); err != nil {
+				return err
+			}
+			if b, err = configFile(c, p); err != nil {
+				return err
+			}
+			if err := t.migrateSections(c, b, switchSectionKind, t.Switches); err != nil {
 				return err
 			}
 			if b, err = configFile(c, p); err != nil {
@@ -228,7 +238,7 @@ func showMigration(prefix string, m object.Migration) (sets, unsets, deletes []s
 func ObjectConfigMigrateLong(kind string) string {
 	rules := object.MigrationRulesOf(naming.Kind(kind))
 	if naming.Kind(kind) == naming.KindCcfg {
-		rules = append(slices.Clone(rules), object.MigrationRule{Doc: storeMigrationDoc}, object.MigrationRule{Doc: networkMigrationDoc}, object.MigrationRule{Doc: arrayMigrationDoc}, object.MigrationRule{Doc: poolMigrationDoc})
+		rules = append(slices.Clone(rules), object.MigrationRule{Doc: storeMigrationDoc}, object.MigrationRule{Doc: networkMigrationDoc}, object.MigrationRule{Doc: arrayMigrationDoc}, object.MigrationRule{Doc: poolMigrationDoc}, object.MigrationRule{Doc: switchMigrationDoc})
 	}
 	return configMigrateLong(rules)
 }
@@ -236,7 +246,7 @@ func ObjectConfigMigrateLong(kind string) string {
 // NodeConfigMigrateLong is the help of the node config migrate command,
 // listing the rules it applies.
 func NodeConfigMigrateLong() string {
-	return configMigrateLong(object.NodeMigrationRules)
+	return configMigrateLong(append(slices.Clone(object.NodeMigrationRules), object.MigrationRule{Doc: nodeSwitchMigrationDoc}))
 }
 
 // configMigrateLong is the help of a config migrate command, listing the

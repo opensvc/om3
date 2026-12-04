@@ -129,6 +129,8 @@ func NewT(p naming.Path) any {
 		return &arrayObject{}
 	case naming.KindPool:
 		return &poolObject{}
+	case naming.KindSwitch:
+		return &switchObject{}
 	default:
 		return nil
 	}
@@ -161,6 +163,8 @@ func New(p naming.Path, opts ...funcopt.O) (any, error) {
 		return NewArray(p, opts...)
 	case naming.KindPool:
 		return NewPool(p, opts...)
+	case naming.KindSwitch:
+		return NewSwitch(p, opts...)
 	default:
 		return nil, fmt.Errorf("unsupported kind: %s", p.Kind)
 	}

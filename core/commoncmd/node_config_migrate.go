@@ -18,6 +18,10 @@ type (
 	CmdNodeConfigMigrate struct {
 		NodeSelector string
 		DryRun       bool
+
+		// Switches makes switch objects of the switch sections of the
+		// node configuration.
+		Switches bool
 	}
 )
 
@@ -62,9 +66,20 @@ func (t *CmdNodeConfigMigrate) migrate(c *client.T, nodename string, prefixed bo
 	}
 	m := object.MigrateNodeConfig(n.Config())
 	sets, unsets, deletes, ok := showMigration(prefix, m)
-	if !ok || t.DryRun {
-		return nil
+	if ok && !t.DryRun {
+		if err := t.patchNode(c, nodename, prefix, b, sets, unsets, deletes); err != nil {
+			return err
+		}
+		if b, err = nodeConfigFile(c, nodename); err != nil {
+			return err
+		}
 	}
+	return t.migrateNodeSwitches(c, nodename, prefix, b)
+}
+
+// patchNode writes the changes of the migration rules to the configuration
+// b of the node, a copy of b kept first.
+func (t *CmdNodeConfigMigrate) patchNode(c *client.T, nodename, prefix string, b []byte, sets, unsets, deletes []string) error {
 	backup, err := backupConfig("node.conf."+nodename, b)
 	if err != nil {
 		// A change nothing can undo is not one to make: the configuration

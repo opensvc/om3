@@ -17,6 +17,7 @@ import (
 	_ "github.com/opensvc/om3/v3/drivers/poolloop"
 	_ "github.com/opensvc/om3/v3/drivers/poolrados"
 	_ "github.com/opensvc/om3/v3/drivers/poolshm"
+	_ "github.com/opensvc/om3/v3/drivers/switchbrocade"
 	"github.com/opensvc/om3/v3/testhelper"
 	"github.com/opensvc/om3/v3/util/key"
 )
@@ -231,4 +232,60 @@ func TestTheArrayObjectSchedulesItsPush(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []string{"array#a1.schedule"}, keys, "the section a2 is replaced by the object")
+}
+
+// The switches of the node are the switch#<name> sections of the node and
+// cluster configuration, in their order, a switch object of the system
+// namespace replacing the section of its name, then the other switch objects
+// by name. A name alone names the object, or else the section. The push of
+// a switch object is its own job, which one of its nodes runs, the node
+// scheduling the one of a section the object does not replace.
+func TestTheSwitchObjectsAreSwitches(t *testing.T) {
+	env := testhelper.Setup(t)
+	clusterConf := "[cluster]\nname = c1\nsecret = 0123456789abcdef0123456789abcdef\n\n" +
+		"[switch#s1]\ntype = brocade\nname = s1.example\nusername = admin\nschedule = @1d\n\n" +
+		"[switch#s2]\ntype = brocade\nname = section.example\nusername = admin\nschedule = @1d\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(clusterConf), 0o600))
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+	for _, name := range []string{"s2", "s3"} {
+		p := naming.Path{Namespace: naming.NsSys, Kind: naming.KindSwitch, Name: name}
+		o, err := object.NewSwitch(p, object.WithConfigData([]byte("[DEFAULT]\ntype = brocade\nname = "+name+".example\nusername = admin\npassword = from . key password\nschedule = @2d\n")))
+		require.NoError(t, err)
+		require.NoError(t, o.Config().Commit())
+		if name == "s2" {
+			table := o.Schedules()
+			require.Len(t, table, 1)
+			assert.Equal(t, "pushswitch", table[0].Action)
+			assert.Equal(t, "@2d", table[0].Schedule)
+			assert.Equal(t, p, table[0].Path)
+			assert.True(t, table[0].RequireCollector)
+			assert.True(t, table[0].OneInstance)
+		}
+	}
+	n, err := object.NewNode(object.WithVolatile(true))
+	require.NoError(t, err)
+	assert.Equal(t, []object.SwitchItem{
+		{Name: "s1", Type: "brocade"},
+		{Name: "s2", Type: "brocade", Path: "system/switch/s2"},
+		{Name: "s3", Type: "brocade", Path: "system/switch/s3"},
+	}, n.ListSwitches())
+
+	s2 := n.Switch("s2")
+	require.NotNil(t, s2)
+	assert.Equal(t, "system/switch/s2", s2.Path().String())
+	assert.Equal(t, "s2.example", s2.Config().GetString(key.New("DEFAULT", "name")), "the object, not the section")
+	s1 := n.Switch("switch#s1")
+	require.NotNil(t, s1)
+	assert.True(t, s1.Path().IsZero())
+	assert.Equal(t, "switch#s1", s1.Name())
+	assert.Nil(t, n.Switch("nope"))
+
+	keys := make([]string, 0)
+	for _, e := range n.Schedules() {
+		if e.Action == "pushswitch" {
+			keys = append(keys, e.Key)
+		}
+	}
+	assert.Equal(t, []string{"switch#s1.schedule"}, keys, "the section s2 is replaced by the object")
 }

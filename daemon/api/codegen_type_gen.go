@@ -1239,6 +1239,21 @@ func (e StoreSnapshotListKind) Valid() bool {
 	}
 }
 
+// Defines values for SwitchListKind.
+const (
+	SwitchListKindSwitchList SwitchListKind = "SwitchList"
+)
+
+// Valid indicates whether the value is a known member of the SwitchListKind enum.
+func (e SwitchListKind) Valid() bool {
+	switch e {
+	case SwitchListKindSwitchList:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SyncSnapshotItemKind.
 const (
 	SyncSnapshotItemKindSyncSnapshotItem SyncSnapshotItemKind = "SyncSnapshotItem"
@@ -4054,6 +4069,28 @@ type SubsetConfig = instance.SubsetConfig
 
 // SubsetsConfig defines model for SubsetsConfig.
 type SubsetsConfig = []SubsetConfig
+
+// SwitchItem defines model for SwitchItem.
+type SwitchItem struct {
+	Name string `json:"name"`
+
+	// Path the switch object, system/switch/<name>, empty for a
+	// switch#<name> section of the node or cluster configuration
+	Path string `json:"path,omitempty"`
+	Type string `json:"type"`
+}
+
+// SwitchItems defines model for SwitchItems.
+type SwitchItems = []SwitchItem
+
+// SwitchList defines model for SwitchList.
+type SwitchList struct {
+	Items SwitchItems    `json:"items"`
+	Kind  SwitchListKind `json:"kind"`
+}
+
+// SwitchListKind defines model for SwitchList.Kind.
+type SwitchListKind string
 
 // SyncSnapshot defines model for SyncSnapshot.
 type SyncSnapshot struct {

@@ -161,14 +161,14 @@ func (t *T) addr() string {
 // one is set, and tries the key first when both are.
 func (t *T) authMethods() ([]ssh.AuthMethod, error) {
 	var l []ssh.AuthMethod
-	if keyFile := t.keyFile(); keyFile != "" {
-		b, err := os.ReadFile(keyFile)
+	if t.keyFile() != "" {
+		b, err := t.privateKey()
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", t.Key("key"), err)
+			return nil, err
 		}
 		signer, err := ssh.ParsePrivateKey(b)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %s: %w", t.Key("key"), keyFile, err)
+			return nil, fmt.Errorf("%s: %w", t.Key("key"), err)
 		}
 		l = append(l, ssh.PublicKeys(signer))
 	}
@@ -209,15 +209,40 @@ func (t *T) keyFile() string {
 	return t.Config().GetString(t.Key("key"))
 }
 
+// privateKey reads the private key the key keyword names: a key of a sec,
+// "from . key ssh_private_key" naming a key of the switch object itself, or
+// else a file of the node. A key held in the switch object logs in from any
+// of its nodes, where a file has to be on each of them.
+func (t *T) privateKey() ([]byte, error) {
+	s := t.keyFile()
+	if !strings.HasPrefix(s, "from ") {
+		b, err := os.ReadFile(s)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", t.Key("key"), err)
+		}
+		return b, nil
+	}
+	km, err := datarecv.ParseKeyMetaRel(datarecv.SelfRef(s, t.Path()), naming.NsSys)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", t.Key("key"), err)
+	}
+	b, err := km.RootDecode()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", t.Key("key"), err)
+	}
+	return b, nil
+}
+
 // password reads the password from the secret the password keyword names,
-// as the array drivers do: "from system/sec/sansw1 key password", or the
-// secret alone, whose password key is read.
+// as the array drivers do: "from system/sec/sansw1 key password", the
+// secret alone, whose password key is read, or "from . key password", a key
+// of the switch object itself.
 func (t *T) password() (string, error) {
 	s, err := t.Config().GetStringStrict(t.Key("password"))
 	if err != nil {
 		return "", err
 	}
-	km, err := datarecv.ParseKeyMetaRelWithFallback(s, naming.NsSys, "password")
+	km, err := datarecv.ParseKeyMetaRelWithFallback(datarecv.SelfRef(s, t.Path()), naming.NsSys, "password")
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", t.Key("password"), err)
 	}

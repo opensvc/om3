@@ -93,6 +93,7 @@ func TestPushSwitchesToOC3(t *testing.T) {
 	l, err := n.PushSwitches(context.Background(), "")
 	require.NoError(t, err)
 	require.Len(t, l, 1)
+	assert.Equal(t, SwitchPushPushed, l[0].Result)
 	assert.Equal(t, 3, l[0].Commands)
 	require.Len(t, feeder.rest, 1)
 	assert.Equal(t, "sansw1.example.com", feeder.rest[0]["name"])
@@ -115,7 +116,8 @@ func TestPushSwitchesFeedNotServed(t *testing.T) {
 	assert.Contains(t, err.Error(), "POST /api/sanswitch")
 	assert.Contains(t, err.Error(), "404")
 	require.Len(t, l, 1)
-	assert.NotEmpty(t, l[0].Error)
+	assert.Equal(t, SwitchPushFailed, l[0].Result)
+	assert.NotEmpty(t, l[0].Message)
 	assert.Empty(t, feeder.jsonrpc)
 }
 

@@ -2125,7 +2125,7 @@ var (
 		Types:   []string{"brocade"},
 	}
 	kwNodeSwitchKey = keywords.Keyword{
-		Example: "/path/to/key",
+		Example: "from . key ssh_private_key",
 		Option:  "key",
 		Group:   nodeGroupCredentials.ID,
 		Section: "switch",

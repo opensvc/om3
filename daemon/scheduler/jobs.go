@@ -53,6 +53,7 @@ var (
 		"compliance_auto",
 		"info",
 		"pusharray",
+		"pushswitch",
 		"resource_monitor",
 		"run",
 		"status",
@@ -122,8 +123,15 @@ func CmdArgs(e schedule.Entry) ([]string, error) {
 			tail = []string{"push"}
 		}
 	case "pushswitch":
-		// The switch is the section the schedule was read from.
-		tail = []string{"push", "switch", e.RID()}
+		if e.Path.IsZero() {
+			// The switch is the section the schedule was read from,
+			// which om switch selects by its name, as a switch object.
+			head = []string{"switch"}
+			tail = []string{"-s", strings.TrimPrefix(e.RID(), "switch#"), "push"}
+		} else {
+			// The switch object the schedule was read from.
+			tail = []string{"push"}
+		}
 	case "pushdisks":
 		tail = []string{"push", "disk"}
 	case "pushpkg":

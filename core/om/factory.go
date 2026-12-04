@@ -1184,6 +1184,7 @@ func newCmdNodeConfigMigrate() *cobra.Command {
 	flags := cmd.Flags()
 	commoncmd.FlagNodeSelector(flags, &options.NodeSelector)
 	commoncmd.FlagDryRun(flags, &options.DryRun)
+	commoncmd.FlagMigrateSwitches(flags, &options.Switches)
 	return cmd
 }
 
@@ -1404,8 +1405,12 @@ pushed with the collector method exported for its type.`,
 func newCmdNodePushSwitch() *cobra.Command {
 	var options commands.CmdNodePushSwitches
 	cmd := &cobra.Command{
-		Use:   "switch [NAME]",
-		Short: "push the SAN switch configurations to the collector",
+		// Deprecated by "om switch [-s <switch>] push": kept for the
+		// command lines and the schedules written for it, and not
+		// offered.
+		Hidden: true,
+		Use:    "switch [NAME]",
+		Short:  "push the SAN switch configurations to the collector",
 		Long: `The switches are the ones the node and cluster configuration name, in
 "switch#<name>" sections. Each is inventoried with the driver of its type, and
 its configuration reported to the collector, which indexes its ports, zones
@@ -4570,6 +4575,7 @@ func newCmdObjectConfigMigrate(kind string) *cobra.Command {
 		commoncmd.FlagMigrateNetworks(flags, &options.Networks)
 		commoncmd.FlagMigrateArrays(flags, &options.Arrays)
 		commoncmd.FlagMigratePools(flags, &options.Pools)
+		commoncmd.FlagMigrateSwitches(flags, &options.Switches)
 	}
 	return cmd
 }

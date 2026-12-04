@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/testhelper"
@@ -305,5 +306,55 @@ func TestReportName(t *testing.T) {
 		if got := drv.ReportName(); got != tc.want {
 			t.Errorf("name %q: got %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+// A switch object logs in with the private key it holds, from . key <name>,
+// read from the object and not from a file of the node, its keywords read
+// in its DEFAULT section.
+func TestReportWithTheKeyOfTheSwitchObject(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	clientSigner, clientPriv := newSigner(t)
+	s := startFakeSwitch(t, clientSigner.PublicKey())
+	host, port, _ := net.SplitHostPort(s.addr)
+	sshPort = port
+	t.Cleanup(func() { sshPort = "22" })
+	env := testhelper.Setup(t)
+	clusterConf := "[cluster]\nname = c1\nsecret = 0123456789abcdef0123456789abcdef\n"
+	if err := os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(clusterConf), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := object.SetClusterConfig(); err != nil {
+		t.Fatal(err)
+	}
+	p := naming.Path{Namespace: naming.NsSys, Kind: naming.KindSwitch, Name: "sansw1"}
+	conf := "[DEFAULT]\ntype = brocade\nname = " + host + "\nusername = admin\nkey = from . key ssh_private_key\n"
+	o, err := object.NewSwitch(p, object.WithConfigData([]byte(conf)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := o.Config().Commit(); err != nil {
+		t.Fatal(err)
+	}
+	block, err := ssh.MarshalPrivateKey(clientPriv, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := o.AddKey("ssh_private_key", pem.EncodeToMemory(block)); err != nil {
+		t.Fatal(err)
+	}
+	n, err := object.NewNode(object.WithVolatile(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	drv, ok := n.Switch("sansw1").(*T)
+	if !ok {
+		t.Fatalf("no brocade driver for the switch object")
+	}
+	if drv.Path() != p {
+		t.Fatalf("driver path: got %s, want %s", drv.Path(), p)
+	}
+	if _, err := drv.Report(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }

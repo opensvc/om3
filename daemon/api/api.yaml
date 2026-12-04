@@ -34,6 +34,33 @@ paths:
         500:
           $ref: '#/components/responses/500'
 
+  /api/switch:
+    get:
+      operationId: GetSwitch
+      description: |
+        List the SAN switches of the node: the switch#<name> sections of
+        the node and cluster configuration, a switch object of the system
+        namespace replacing the section of its name, then the other switch
+        objects.
+      tags:
+        - switch
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SwitchList'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+
   /api/auth/info:
     get:
       description: |
@@ -9022,6 +9049,41 @@ components:
             - Array
         items:
           $ref: '#/components/schemas/ArrayItems'
+
+    SwitchItem:
+      type: object
+      required:
+        - name
+        - type
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+        path:
+          type: string
+          description: |
+            the switch object, system/switch/<name>, empty for a
+            switch#<name> section of the node or cluster configuration
+          x-go-type-skip-optional-pointer: true
+
+    SwitchItems:
+      type: array
+      items:
+        $ref: '#/components/schemas/SwitchItem'
+
+    SwitchList:
+      type: object
+      required:
+        - items
+        - kind
+      properties:
+        kind:
+          type: string
+          enum:
+            - SwitchList
+        items:
+          $ref: '#/components/schemas/SwitchItems'
 
     AuthAccessToken:
       type: object

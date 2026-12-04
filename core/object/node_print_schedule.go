@@ -74,11 +74,14 @@ func (t *Node) Schedules() schedule.Table {
 	// them. Reading only the node file found no section at all, so a schedule
 	// written for an array was never a schedule entry.
 	//
-	// An array object replaces the section of its name, and schedules its
-	// own push: the section's would push it twice.
+	// An array or a switch object replaces the section of its name, and
+	// schedules its own push: the section's would push it twice.
 	replaced := make(map[string]bool)
 	for _, p := range arrayObjectPaths() {
 		replaced["array#"+p.Name] = true
+	}
+	for _, p := range switchObjectPaths() {
+		replaced["switch#"+p.Name] = true
 	}
 	for _, s := range t.MergedConfig().SectionStrings() {
 		rid, err := resourceid.Parse(s)

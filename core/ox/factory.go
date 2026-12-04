@@ -1113,6 +1113,7 @@ func newCmdNodeConfigMigrate() *cobra.Command {
 	flags := cmd.Flags()
 	commoncmd.FlagNodeSelector(flags, &options.NodeSelector)
 	commoncmd.FlagDryRun(flags, &options.DryRun)
+	commoncmd.FlagMigrateSwitches(flags, &options.Switches)
 	return cmd
 }
 
@@ -1764,6 +1765,7 @@ func newCmdObjectConfigMigrate(kind string) *cobra.Command {
 		commoncmd.FlagMigrateNetworks(flags, &options.Networks)
 		commoncmd.FlagMigrateArrays(flags, &options.Arrays)
 		commoncmd.FlagMigratePools(flags, &options.Pools)
+		commoncmd.FlagMigrateSwitches(flags, &options.Switches)
 	}
 	return cmd
 }
