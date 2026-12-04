@@ -14,6 +14,7 @@ import (
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/core/schedule"
+	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/util/file"
@@ -21,6 +22,7 @@ import (
 	"github.com/opensvc/om3/v3/util/label"
 	"github.com/opensvc/om3/v3/util/pubsub"
 	"github.com/opensvc/om3/v3/util/san"
+	"github.com/opensvc/om3/v3/util/version"
 )
 
 var startedAt = time.Now()
@@ -102,6 +104,10 @@ func newNodeData(localNode string) node.Node {
 		},
 		Stats: node.Stats{},
 		Status: node.Status{
+			// The node status the api serves from the start, before the
+			// node monitor publishes its own.
+			Agent:       version.Version(),
+			APIVersion:  api.Version(),
 			Arbitrators: map[string]node.ArbitratorStatus{},
 			Compat:      node.Compat,
 			FrozenAt:    frozen,

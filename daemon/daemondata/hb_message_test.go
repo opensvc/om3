@@ -15,9 +15,11 @@ import (
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/core/pool"
 	"github.com/opensvc/om3/v3/core/tombstone"
+	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/util/plog"
 	"github.com/opensvc/om3/v3/util/pubsub"
+	"github.com/opensvc/om3/v3/util/version"
 )
 
 type nopPublisher struct{}
@@ -448,4 +450,13 @@ func TestTheHeaderCompatIsTheAgentOne(t *testing.T) {
 	msg, err = d.getHbMessage()
 	require.NoError(t, err)
 	assert.Equal(t, node.Compat, msg.Compat, "whatever the status says")
+}
+
+// The node status says the agent and api versions from the daemon start,
+// before the node monitor publishes its own.
+func TestTheInitialNodeStatusSaysTheVersions(t *testing.T) {
+	status := newNodeData("n1").Status
+	assert.Equal(t, version.Version(), status.Agent)
+	assert.NotEmpty(t, status.APIVersion)
+	assert.Equal(t, api.Version(), status.APIVersion)
 }
