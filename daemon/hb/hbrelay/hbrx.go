@@ -2,7 +2,6 @@ package hbrelay
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"sync"
@@ -229,8 +228,8 @@ func (t *rx) recv(nodename string) {
 		Success:  true,
 	}:
 	}
-	msg := hbtype.Msg{}
-	if err := json.Unmarshal(b, &msg); err != nil {
+	msg, err := hbtype.Decode(b)
+	if err != nil {
 		t.decodeErrors.Failed(t.log, nodename, err)
 		return
 	}

@@ -15,9 +15,11 @@ import (
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/core/pool"
 	"github.com/opensvc/om3/v3/core/tombstone"
+	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/util/plog"
 	"github.com/opensvc/om3/v3/util/pubsub"
+	"github.com/opensvc/om3/v3/util/version"
 )
 
 type nopPublisher struct{}
@@ -413,4 +415,48 @@ func TestPubMsgFromNodeInstanceDiffForNodeScopeChanged(t *testing.T) {
 		}
 	}
 	assert.Equal(t, []string{p.String()}, published, "only the config whose scope changed is published")
+}
+
+// The header of a message says the compat of this agent from the first
+// message on, not the status value, which said a placeholder until the node
+// monitor published its own, and the level of the format of its data.
+func TestTheHeaderCompatIsTheAgentOne(t *testing.T) {
+	nodeData := newNodeData("n1")
+	assert.Equal(t, node.Compat, nodeData.Status.Compat, "the initial status")
+	d := &data{
+		localNode:        "n1",
+		hbMessageType:    "undef",
+		hbMsgType:        map[string]string{},
+		hbMsgPatchLength: map[string]int{},
+		hbGens:           map[string]node.Gen{"n1": {"n1": 0}},
+		clusterNodes:     map[string]struct{}{"n1": {}},
+		clusterData: msgbus.NewClusterData(&clusterdump.Data{Cluster: clusterdump.Cluster{
+			Node: map[string]node.Node{"n1": nodeData},
+		}}),
+		eventQueue: make(eventQueue),
+		log:        plog.NewDefaultLogger(),
+		publisher:  nopPublisher{},
+	}
+
+	msg, err := d.getHbMessage()
+	require.NoError(t, err)
+	assert.Equal(t, "ping", msg.Kind)
+	assert.Equal(t, node.Compat, msg.Compat)
+	assert.Equal(t, node.DataCompat, msg.DataCompat)
+
+	n := d.clusterData.Cluster.Node[d.localNode]
+	n.Status.Compat = 0
+	d.clusterData.Cluster.Node[d.localNode] = n
+	msg, err = d.getHbMessage()
+	require.NoError(t, err)
+	assert.Equal(t, node.Compat, msg.Compat, "whatever the status says")
+}
+
+// The node status says the agent and api versions from the daemon start,
+// before the node monitor publishes its own.
+func TestTheInitialNodeStatusSaysTheVersions(t *testing.T) {
+	status := newNodeData("n1").Status
+	assert.Equal(t, version.Version(), status.Agent)
+	assert.NotEmpty(t, status.APIVersion)
+	assert.Equal(t, api.Version(), status.APIVersion)
 }

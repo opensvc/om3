@@ -1,0 +1,74 @@
+package hbtype
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/opensvc/om3/v3/core/event"
+	"github.com/opensvc/om3/v3/core/node"
+)
+
+// A message decodes as it was marshalled, its header and its body, and says
+// the data format level of its sender.
+func TestDecodeReadsWhatWasMarshalled(t *testing.T) {
+	in := Msg{
+		Kind:       "full",
+		Compat:     node.Compat,
+		DataCompat: node.DataCompat,
+		Gen:        node.Gen{"n1": 4, "n2": 7},
+		UpdatedAt:  time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC),
+		Nodename:   "n1",
+		RunID:      "run1",
+		Events: map[string][]event.Event{
+			"4": {{Kind: "NodeMonitorUpdated", ID: 1, Data: json.RawMessage(`{"node":"n1"}`)}},
+		},
+		NodeData: node.Node{Monitor: node.Monitor{State: node.MonitorStateIdle}},
+	}
+	b, err := json.Marshal(in)
+	require.NoError(t, err)
+
+	out, err := Decode(b)
+	require.NoError(t, err)
+	assert.Equal(t, in.Kind, out.Kind)
+	assert.Equal(t, in.Compat, out.Compat)
+	assert.Equal(t, node.DataCompat, out.DataCompat)
+	assert.Equal(t, in.Gen, out.Gen)
+	assert.True(t, in.UpdatedAt.Equal(out.UpdatedAt))
+	assert.Equal(t, in.Nodename, out.Nodename)
+	assert.Equal(t, in.RunID, out.RunID)
+	require.Len(t, out.Events["4"], 1)
+	assert.Equal(t, "NodeMonitorUpdated", out.Events["4"][0].Kind)
+	assert.JSONEq(t, `{"node":"n1"}`, string(out.Events["4"][0].Data))
+	assert.Equal(t, node.MonitorStateIdle, out.NodeData.Monitor.State)
+}
+
+// A message of an agent before the data format level says none: it is of
+// level 1. A ping, with no body, decodes as well.
+func TestDecodeAMessageWithoutDataCompat(t *testing.T) {
+	out, err := Decode([]byte(`{"kind":"ping","compat":1,"gen":{"n2":3},"updated_at":"2026-12-04T10:00:00Z","nodename":"n2"}`))
+	require.NoError(t, err)
+	assert.Equal(t, uint64(1), out.DataCompat)
+	assert.Equal(t, "ping", out.Kind)
+	assert.Nil(t, out.Events)
+}
+
+// A header that does not decode, or a body, fails the message, which the
+// driver logs and drops, as it did.
+func TestDecodeErrors(t *testing.T) {
+	_, err := Decode([]byte(`{"kind":"ping","gen":"not a gen","nodename":"n2"}`))
+	assert.ErrorContains(t, err, "header")
+
+	_, err = Decode([]byte(`not json`))
+	assert.ErrorContains(t, err, "header")
+
+	msg, err := Decode([]byte(`{"kind":"full","nodename":"n2","node_data":{"monitor":"not a monitor"}}`))
+	assert.ErrorContains(t, err, "node data")
+	assert.Equal(t, "n2", msg.Nodename, "the header decoded")
+
+	_, err = Decode([]byte(`{"kind":"patch","nodename":"n2","events":["not events"]}`))
+	assert.ErrorContains(t, err, "events")
+}

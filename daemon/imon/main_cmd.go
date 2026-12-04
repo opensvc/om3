@@ -1112,11 +1112,13 @@ func (t *Manager) isStartable() (bool, string) {
 	return true, "object is startable"
 }
 
-// isStarted says the object runs all it should.
+// isStarted says the object runs all it should. A flex object whose status
+// holds no flex data runs all it should with one instance up, as a failover
+// object: with no target, none up is not started.
 func (t *Manager) isStarted() bool {
-	target := 0
-	if t.objStatus.Flex != nil {
-		target = t.objStatus.Flex.Target
+	target, ok := t.flexTarget()
+	if !ok {
+		target = 1
 	}
 	return isObjectStarted(t.objStatus.Topology, t.objStatus.Avail, t.objStatus.UpInstancesCount, target)
 }
@@ -1448,8 +1450,8 @@ func (t *Manager) isStartCandidateLeader(isDaemonDecision bool) bool {
 	}
 
 	var maxLeaders int = 1
-	if t.objStatus.Topology == topology.Flex {
-		maxLeaders = t.objStatus.Flex.Target
+	if target, ok := t.flexTarget(); ok {
+		maxLeaders = target
 	}
 
 	i := stringslice.Index(t.localhost, candidates)
@@ -1536,12 +1538,25 @@ func (t *Manager) provisionCandidates() []string {
 	return t.sortBySoftAffinity(candidates)
 }
 
+// flexTarget returns the number of up instances a flex object targets, and
+// false for an object of another topology, or a flex one whose status holds
+// no flex data: it is built from the instance configs, and a peer of another
+// version may publish one without them, as during an upgrade of the cluster.
+// A caller missing the target falls back to what it does for a failover
+// object.
+func (t *Manager) flexTarget() (int, bool) {
+	if t.objStatus.Topology != topology.Flex || t.objStatus.Flex == nil {
+		return 0, false
+	}
+	return t.objStatus.Flex.Target, true
+}
+
 func (t *Manager) newIsLeader() bool {
 	candidates := t.leaderCandidates()
 
 	var maxLeaders int = 1
-	if t.objStatus.Topology == topology.Flex {
-		maxLeaders = t.objStatus.Flex.Target
+	if target, ok := t.flexTarget(); ok {
+		maxLeaders = target
 	}
 
 	i := stringslice.Index(t.localhost, candidates)

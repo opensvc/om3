@@ -2963,8 +2963,11 @@ type NodeMonitor struct {
 
 // NodeStatus defines model for NodeStatus.
 type NodeStatus struct {
-	Agent       string                      `json:"agent"`
-	API         string                      `json:"api"`
+	Agent string `json:"agent"`
+
+	// APIVersion The version of the api the node serves, the info.version of its
+	// spec.
+	APIVersion  string                      `json:"api_version"`
 	Arbitrators map[string]ArbitratorStatus `json:"arbitrators"`
 	Compat      uint64                      `json:"compat"`
 	FrozenAt    time.Time                   `json:"frozen_at"`

@@ -2,7 +2,6 @@ package hbucast
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -32,13 +31,13 @@ type (
 		// decodeErrors logs the peers whose messages decrypt and do not
 		// decode.
 		decodeErrors hbctrl.DecodeErrors
-		ctx     context.Context
-		id      string
-		nodes   map[string]string
-		addr    string
-		port    string
-		intf    string
-		timeout time.Duration
+		ctx          context.Context
+		id           string
+		nodes        map[string]string
+		addr         string
+		port         string
+		intf         string
+		timeout      time.Duration
 
 		name   string
 		log    *plog.Logger
@@ -430,8 +429,8 @@ func (t *rx) handleLoop(conn encryptconn.ConnNoder, peerAddr string) {
 		case t.cmdC <- hbctrl.CmdSetPeerSuccess{Nodename: nodename, HbID: t.id, Success: true}:
 		}
 
-		msg := hbtype.Msg{}
-		if err := json.Unmarshal(b, &msg); err != nil {
+		msg, err := hbtype.Decode(b)
+		if err != nil {
 			t.decodeErrors.Failed(t.log, nodename, err)
 			continue
 		}

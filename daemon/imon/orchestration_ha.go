@@ -8,7 +8,6 @@ import (
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/provisioned"
 	"github.com/opensvc/om3/v3/core/status"
-	"github.com/opensvc/om3/v3/core/topology"
 )
 
 func (t *Manager) orchestrateNone() {
@@ -171,13 +170,14 @@ func (t *Manager) closeBootStart(format string, a ...any) {
 }
 
 func (t *Manager) orchestrateHAStop() {
-	if t.objStatus.Topology != topology.Flex {
+	target, ok := t.flexTarget()
+	if !ok {
 		return
 	}
 
 	if t.nodeStatus[t.localhost].IsFrozen() {
 		return
-	} else if t.objStatus.UpInstancesCount <= t.objStatus.Flex.Target {
+	} else if t.objStatus.UpInstancesCount <= target {
 		return
 	} else if t.state.IsHALeader {
 		return
@@ -343,7 +343,7 @@ func (t *Manager) clearStartFailed() {
 			return
 		}
 	}
-	if t.objStatus.Topology == topology.Flex && t.objStatus.Flex.Target > 0 && t.objStatus.UpInstancesCount < t.objStatus.Flex.Target {
+	if target, ok := t.flexTarget(); ok && target > 0 && t.objStatus.UpInstancesCount < target {
 		// avoid flex instance start loop
 		return
 	}
