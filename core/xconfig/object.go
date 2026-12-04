@@ -23,7 +23,9 @@ func NewObject(p string, sources ...any) (*T, error) {
 	loadOptions := ini.Options{
 		Loose:                      true,
 		AllowPythonMultilineValues: true,
-		SpaceBeforeInlineComment:   true,
+		// A '#' or ';' in a value is part of it, as in v2: a command
+		// as sh -c 'a ; b' is not cut. A comment is a line of its own.
+		IgnoreInlineComment: true,
 	}
 	for i, source := range sources {
 		src, err := toIniSource(source)

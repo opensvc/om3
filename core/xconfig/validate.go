@@ -2,6 +2,7 @@ package xconfig
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -58,6 +59,7 @@ const (
 	alertKindSchedules
 	alertKindNetRule
 	alertKindNetRuleOrder
+	alertKindInlineComment
 )
 
 var (
@@ -93,6 +95,7 @@ var (
 	alertKindIgnoredKeywordStr  = "ignored keyword"
 	alertKindNetRuleStr         = "unresolved network rule"
 	alertKindNetRuleOrderStr    = "ineffective network rules"
+	alertKindInlineCommentStr   = "inline comment"
 	alertKindNames              = map[AlertKind]string{
 		alertKindScoping:         alertKindScopingStr,
 		alertKindUnknown:         alertKindUnknownStr,
@@ -116,6 +119,7 @@ var (
 		alertKindIgnoredKeyword:  alertKindIgnoredKeywordStr,
 		alertKindNetRule:         alertKindNetRuleStr,
 		alertKindNetRuleOrder:    alertKindNetRuleOrderStr,
+		alertKindInlineComment:   alertKindInlineCommentStr,
 	}
 	alertKindFromNames = map[string]AlertKind{
 		alertKindScopingStr:         alertKindScoping,
@@ -140,6 +144,7 @@ var (
 		alertKindIgnoredKeywordStr:  alertKindIgnoredKeyword,
 		alertKindNetRuleStr:         alertKindNetRule,
 		alertKindNetRuleOrderStr:    alertKindNetRuleOrder,
+		alertKindInlineCommentStr:   alertKindInlineComment,
 	}
 )
 
@@ -317,6 +322,45 @@ func (t T) NewAlertEval(k key.T, did driver.ID, comment string) Alert {
 // NewAlertDeprecatedValue says a keyword holds a value om still accepts and no
 // longer recommends, and what to write instead.
 //
+// newAlertInlineComment says a value holds what reads as an inline comment,
+// a '#' after a blank and out of quotes, which is part of the value: a
+// comment is a line of its own.
+func (t T) newAlertInlineComment(k key.T, did driver.ID, comment string) Alert {
+	return Alert{
+		Path:    t.Path,
+		Kind:    alertKindInlineComment,
+		Level:   alertLevelWarn,
+		Key:     k,
+		Driver:  did,
+		Comment: fmt.Sprintf("%q is part of the value, not a comment: write a comment on a line of its own", comment),
+	}
+}
+
+// inlineComment returns the end of the value s from a '#' after a blank and
+// out of quotes, which an ini dialect allowing inline comments cuts, and om
+// keeps in the value. A '#' with no blank before it, as in a resource id or
+// the fragment of an url, or in quotes, as a shell comment in a command
+// string, reads as part of the value anyway. A ';' is not looked for, a
+// command separator in a value as often as a comment.
+func inlineComment(s string) (string, bool) {
+	var quote rune
+	prev := ' '
+	for i, c := range s {
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '\'' || c == '"':
+			quote = c
+		case c == '#' && (prev == ' ' || prev == '\t') && i > 0:
+			return s[i:], true
+		}
+		prev = c
+	}
+	return "", false
+}
+
 // It is not the keyword that is deprecated, which is what the alert beside it
 // says: the keyword is the one to use, and one of the forms it takes is on its
 // way out.
@@ -698,6 +742,15 @@ func (t T) Validate() (Alerts, error) {
 			if err != nil {
 				alerts = append(alerts, t.NewAlertEval(k, did, fmt.Sprint(err)))
 				continue
+			}
+			// The value a resource is configured with: one the
+			// keyword refuses fails the resource.
+			if _, err := t.convert(v, kw); errors.Is(err, ErrRefusedValue) {
+				alerts = append(alerts, t.NewAlertEval(k, did, fmt.Sprint(err)))
+				continue
+			}
+			if comment, ok := inlineComment(raw); ok {
+				alerts = append(alerts, t.newAlertInlineComment(k, did, comment))
 			}
 			refused := false
 			if kw.Validate != nil {

@@ -208,3 +208,21 @@ func TestKeywordWithATypeNamesASection(t *testing.T) {
 		})
 	}
 }
+
+// TestKeywordDefaultIsConverted verifies the converter of every keyword
+// takes its default: a value a converter refuses fails the resource, which a
+// default must not do. A default naming a reference, or an expression, is
+// evaluated before, and checked by its own tests.
+func TestKeywordDefaultIsConverted(t *testing.T) {
+	h := testhelper.Setup(t)
+	h.InstallFile("../../testdata/nodes_info.json", "var/nodes_info.json")
+	for name, store := range allKeywordStores(t) {
+		for _, kw := range store {
+			if kw.Converter == nil || kw.Default == "" || strings.ContainsAny(kw.Default, "{$") {
+				continue
+			}
+			_, err := kw.Converter.Convert(kw.Default)
+			assert.NoErrorf(t, err, "%s: %s default %q", name, kwID(kw), kw.Default)
+		}
+	}
+}

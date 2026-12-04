@@ -21,7 +21,7 @@ const RedactedValue = redacted
 var redactOptions = ini.Options{
 	Loose:                      true,
 	AllowPythonMultilineValues: true,
-	SpaceBeforeInlineComment:   true,
+	IgnoreInlineComment:        true,
 }
 
 // RedactSecrets returns b with the value of every keyword declared with

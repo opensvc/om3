@@ -957,6 +957,23 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
 ### Object Configuration
 
+* **A '#' or ';' in a value is part of it, as in v2:** the configuration
+    files of the objects, the node and the cluster have no inline comments.
+    A ` #` or ` ;` cut the value in v3 until now, quoted or not, so a
+    command as `sh -c 'echo 1 ; echo 2'` ran `sh -c 'echo 1`, a value
+    written by v2 on python 3 read shortened, and a password `ab #cd` read
+    `ab`. A comment is a line of its own. `om <path> config validate` warns
+    of a value holding a `#` after a blank and out of quotes, which read as
+    a comment before.
+
+* **A value its keyword refuses fails the resource:** a value the
+    converter of a keyword refuses, as `vcpus = abc` or a command with a
+    quote left open, was traced and the keyword left to its default, so a
+    container ran with no command, as `sh` for busybox. The resource now
+    has a configuration error, its actions failing, and the validation of
+    the configuration says it as an evaluation error, refusing the write.
+    A keyword left empty still takes its default.
+
 * **A container hostname and an ip `dns_name_suffix` are plain labels:**
     The `hostname` of the containers and of the oci tasks, and the
     `dns_name_suffix` of the `ip.netns` and `ip.cni` resources, take

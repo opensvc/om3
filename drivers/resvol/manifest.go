@@ -97,9 +97,12 @@ var (
 			Text:         keywords.NewText(fs, "text/kw/pool"),
 		},
 		{
+			// Unset is no node, as it always was: the default it had,
+			// "{.nodes}", names no reference, its value was refused,
+			// and the refusal ignored. The nodes converter makes an
+			// unset value the local node.
 			Attr:         "VolNodes",
-			Converter:    xconfig.NodesConverter,
-			Default:      "{.nodes}",
+			Converter:    xconfig.PeersConverter,
 			Option:       "nodes",
 			Group:        GroupVolume.ID,
 			Provisioning: true,

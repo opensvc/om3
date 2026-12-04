@@ -124,6 +124,11 @@ var (
 	// keeps its zero value.
 	ErrNoValue = errors.New("no value")
 
+	// ErrRefusedValue is the error of a value its keyword's converter
+	// refuses, as vcpus=abc, or a command with a quote left open: the
+	// value written is not one the keyword takes.
+	ErrRefusedValue = errors.New("refused value")
+
 	// ErrRefNotAvailable is the error of a strict evaluation naming a
 	// reference its RefJudge refused.
 	ErrRefNotAvailable = errors.New("reference not available")
@@ -1292,11 +1297,25 @@ func (t *T) convert(v string, kw *keywords.Keyword) (any, error) {
 		return v, nil
 	}
 	i, err := kw.Converter.Convert(v)
-	if err != nil && v == "" {
+	switch {
+	case err == nil:
+		return i, nil
+	case v == "":
 		return nil, fmt.Errorf("%w: %w", ErrNoValue, err)
+	default:
+		return nil, refusedValueError{err}
 	}
-	return i, err
 }
+
+// refusedValueError is the error of a converter refusing a value, said as
+// the converter says it, and matching ErrRefusedValue.
+type refusedValueError struct {
+	error
+}
+
+func (t refusedValueError) Unwrap() error { return t.error }
+
+func (t refusedValueError) Is(target error) bool { return target == ErrRefusedValue }
 
 func (t *T) mayDescope(k key.T, kw *keywords.Keyword, impersonate string) (string, error) {
 	var (

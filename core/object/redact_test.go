@@ -41,10 +41,10 @@ func TestRedactSecrets(t *testing.T) {
 			conf: "[cluster]\nsecret    =    old\n",
 			want: "[cluster]\nsecret    =    ********\n",
 		},
-		"an inline comment on the redacted line": {
+		"a '#' in the redacted value, part of it": {
 			kind: "ccfg",
 			conf: "[cluster]\nsecret = old # rotate me\n",
-			want: "[cluster]\nsecret = ******** # rotate me\n",
+			want: "[cluster]\nsecret = ********\n",
 		},
 		"a value holding the comment markers": {
 			kind: "ccfg",
