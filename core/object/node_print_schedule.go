@@ -44,7 +44,7 @@ func (t *Node) newScheduleEntry(action, section, rid, base string) schedule.Entr
 //
 // The action is fixed per driver group, where it used to be "push" followed by
 // the type of the section. One om command pushes every type of a group, "om
-// node push array" pushing a pure array and an hds array alike, so a name
+// array push" pushing a pure array and an hds array alike, so a name
 // carrying the type named a command nobody implements. It also made the entry
 // unrunnable: daemon/scheduler turns an action into an argv through a fixed
 // table, which a name built from configuration can never be in.

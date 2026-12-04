@@ -1358,8 +1358,12 @@ func newCmdNodePushdisk() *cobra.Command {
 func newCmdNodePushArray() *cobra.Command {
 	var options commands.CmdNodePushArrays
 	cmd := &cobra.Command{
-		Use:   "array [NAME]",
-		Short: "push the storage array configurations to the collector",
+		// Deprecated by "om array [-s <array>] push", the command every
+		// array has: kept for the command lines and the schedules written
+		// for it, and not offered.
+		Hidden: true,
+		Use:    "array [NAME]",
+		Short:  "push the storage array configurations to the collector",
 		Long: `The arrays are the ones the node and cluster configuration name. Each is
 pushed with the collector method exported for its type.`,
 		Example: `  om node push array freenas

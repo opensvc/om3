@@ -235,13 +235,15 @@ schedule = @1440
 
 // The array a "pusharray" entry pushes is the section its schedule was read
 // from, and the argv has to name it: without it every array section would push
-// every array, once per section.
+// every array, once per section. It is pushed by om array push, as an array
+// object, om node push array being deprecated.
 func TestPushArrayArgvNamesTheArray(t *testing.T) {
 	args, err := scheduler.CmdArgs(schedule.Entry{
 		Config: schedule.Config{Action: "pusharray", Key: "array#baie1.schedule"},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"node", "push", "array", "array#baie1"}, args)
+	assert.Equal(t, []string{"array", "-s", "baie1", "push"}, args)
+	requireResolves(t, args)
 }
 
 // The switch a "pushswitch" entry pushes is the section its schedule was read

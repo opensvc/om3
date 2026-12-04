@@ -113,8 +113,10 @@ func CmdArgs(e schedule.Entry) ([]string, error) {
 		tail = []string{"push", "asset"}
 	case "pusharray":
 		if e.Path.IsZero() {
-			// The array is the section the schedule was read from.
-			tail = []string{"push", "array", e.RID()}
+			// The array is the section the schedule was read from, which
+			// om array selects by its name, as an array object.
+			head = []string{"array"}
+			tail = []string{"-s", strings.TrimPrefix(e.RID(), "array#"), "push"}
 		} else {
 			// The array object the schedule was read from.
 			tail = []string{"push"}
