@@ -2,7 +2,7 @@ openapi: 3.0.0
 
 info:
   title: opensvc agent api
-  version: 4.7.1
+  version: 4.8.0
   description: |
     A date-time value carries the offset of the time zone of the node that
     produced it: the dates of a response gathering the data of several nodes,
@@ -12297,7 +12297,7 @@ components:
       type: object
       required:
         - agent
-        - api
+        - api_version
         - arbitrators
         - compat
         - frozen_at
@@ -12307,9 +12307,12 @@ components:
       properties:
         agent:
           type: string
-        api:
+        api_version:
           type: string
-          x-go-name: API
+          description: |
+            The version of the api the node serves, the info.version of its
+            spec.
+          x-go-name: APIVersion
         arbitrators:
           type: object
           additionalProperties:

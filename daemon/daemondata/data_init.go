@@ -102,8 +102,6 @@ func newNodeData(localNode string) node.Node {
 		},
 		Stats: node.Stats{},
 		Status: node.Status{
-			// TODO: API fix
-			API:         8,
 			Arbitrators: map[string]node.ArbitratorStatus{},
 			// TODO: Compat fix
 			Compat:   12,

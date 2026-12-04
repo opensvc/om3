@@ -47,6 +47,7 @@ import (
 	"github.com/opensvc/om3/v3/core/pool"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/core/xconfig"
+	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/daemon/daemondata"
 	"github.com/opensvc/om3/v3/daemon/daemonenv"
 	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
@@ -280,8 +281,9 @@ func NewManager(drainDuration time.Duration, subQS pubsub.QueueSizer) *Manager {
 		change:        true,
 		nodeMonitor:   make(map[string]node.Monitor),
 		nodeStatus: node.Status{
-			Agent:  version.Version(),
-			Compat: node.Compat,
+			Agent:      version.Version(),
+			APIVersion: api.Version(),
+			Compat:     node.Compat,
 		},
 		livePeers: map[string]bool{localhost: true},
 

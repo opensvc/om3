@@ -12,8 +12,8 @@ import (
 func Test_TStatus_DeepCopy(t *testing.T) {
 	t1 := time.Now()
 	value := &Status{
-		Agent: "a",
-		API:   12,
+		Agent:      "a",
+		APIVersion: "4.8.0",
 		Arbitrators: map[string]ArbitratorStatus{
 			"node1": {
 				URL:    "foo",
@@ -31,10 +31,10 @@ func Test_TStatus_DeepCopy(t *testing.T) {
 	}
 
 	copyValue := value.DeepCopy()
-	require.Equal(t, copyValue.API, uint64(12))
+	require.Equal(t, "4.8.0", copyValue.APIVersion)
 
-	copyValue.API = 13
-	require.Equal(t, value.API, uint64(12))
+	copyValue.APIVersion = "4.9.0"
+	require.Equal(t, "4.8.0", value.APIVersion)
 	copyValue.Arbitrators["node1"] = ArbitratorStatus{
 		URL:    "foo",
 		Status: status.Warn,

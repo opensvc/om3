@@ -31,7 +31,7 @@ const (
 type (
 	Status struct {
 		Agent        string                      `json:"agent"`
-		API          uint64                      `json:"api"`
+		APIVersion   string                      `json:"api_version"`
 		Arbitrators  map[string]ArbitratorStatus `json:"arbitrators"`
 		Compat       uint64                      `json:"compat"`
 		FrozenAt     time.Time                   `json:"frozen_at"`

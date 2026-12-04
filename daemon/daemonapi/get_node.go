@@ -1,7 +1,6 @@
 package daemonapi
 
 import (
-	"fmt"
 	"net/http"
 
 	"github.com/labstack/echo/v4"
@@ -80,7 +79,7 @@ func (a *DaemonAPI) GetNodes(ctx echo.Context, params api.GetNodesParams) error 
 		if status != nil {
 			d.Data.Status = &api.NodeStatus{
 				Agent:        status.Agent,
-				API:          fmt.Sprint(status.API),
+				APIVersion:   status.APIVersion,
 				Arbitrators:  make(map[string]api.ArbitratorStatus),
 				Compat:       status.Compat,
 				FrozenAt:     status.FrozenAt,
