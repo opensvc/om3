@@ -2,6 +2,7 @@ package imon
 
 import (
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -92,4 +93,74 @@ func TestTheBootStartOfAPausedObjectIsClosed(t *testing.T) {
 	assert.False(t, m.isBootStartPending)
 	assert.Equal(t, instance.MonitorStateIdle, m.state.State, "nothing started")
 	assert.Contains(t, m.bootStartNoopReason(), "runs another data format level")
+}
+
+// newPausedWithFrozenPeerManager returns the manager of node1 that accepted
+// the abort of an orchestration node2 ran as node2 became ignored: the
+// instance monitor of node2 is the last applied, frozen, in that
+// orchestration and stamped before the abort.
+func newPausedWithFrozenPeerManager() (*Manager, uuid.UUID) {
+	m := newTestManager(&pubSpy{})
+	m.waitConvergedOrchestrationMsg = make(map[string]string)
+	m.scopeNodes = []string{"node1", "node2"}
+	m.instConfig.Scope = m.scopeNodes
+	ignorePeer(m, "node2", true)
+	running := uuid.New()
+	m.instMonitor["node2"] = instance.Monitor{
+		State:                 instance.MonitorStateStartProgress,
+		GlobalExpect:          instance.MonitorGlobalExpectStarted,
+		GlobalExpectUpdatedAt: dataCompatT0,
+		OrchestrationID:       running,
+	}
+	m.state.GlobalExpect = instance.MonitorGlobalExpectAborted
+	m.state.GlobalExpectUpdatedAt = dataCompatT0.Add(time.Second)
+	m.state.OrchestrationID = uuid.New()
+	m.state.OrchestrationIsDone = true
+	return m, running
+}
+
+// The abort of an orchestration, the one left to a paused object, ends
+// without the peer ignored: its frozen monitor is not waited for, to see
+// the abort propagated, done, or cleared.
+func TestTheAbortOfAPausedObjectDoesNotWaitForTheIgnoredPeer(t *testing.T) {
+	m, running := newPausedWithFrozenPeerManager()
+	assert.True(t, m.isConvergedGlobalExpect(), "the abort is not waited to propagate to node2")
+	assert.True(t, m.orchestrationIsDoneOnAll(), "node2 is not waited to be done")
+	assert.Empty(t, m.peersHolding(running.String()), "node2 is not waited to clear")
+
+	ignorePeer(m, "node2", false)
+	assert.False(t, m.isConvergedGlobalExpect(), "node2 back is waited for again")
+	assert.False(t, m.orchestrationIsDoneOnAll())
+	assert.Equal(t, []string{"node2"}, m.peersHolding(running.String()))
+}
+
+// The global expect of a peer ignored is not adopted, however recent: its
+// monitor is frozen, and the request it holds is no request of now.
+func TestTheGlobalExpectOfAnIgnoredPeerIsNotAdopted(t *testing.T) {
+	m, _ := newPausedWithFrozenPeerManager()
+	m.state.GlobalExpect = instance.MonitorGlobalExpectNone
+	m.state.GlobalExpectUpdatedAt = time.Time{}
+	m.state.OrchestrationID = uuid.Nil
+	m.convergeGlobalExpectFromRemote()
+	assert.Equal(t, instance.MonitorGlobalExpectNone, m.state.GlobalExpect)
+
+	ignorePeer(m, "node2", false)
+	m.convergeGlobalExpectFromRemote()
+	assert.Equal(t, instance.MonitorGlobalExpectStarted, m.state.GlobalExpect, "node2 back is read again")
+}
+
+var dataCompatT0 = time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+
+// A peer ignored whose instance monitor this node never held, as a node
+// restarted at another level holds none of its peers, is not waited for
+// either: none is to come.
+func TestTheAbortDoesNotWaitForTheMonitorOfAnIgnoredPeer(t *testing.T) {
+	m, _ := newPausedWithFrozenPeerManager()
+	delete(m.instMonitor, "node2")
+	m.state.GlobalExpect = instance.MonitorGlobalExpectStarted
+	m.nodeMonitor = map[string]node.Monitor{"node2": {State: node.MonitorStateIdle}}
+	assert.True(t, m.isConvergedGlobalExpect())
+
+	ignorePeer(m, "node2", false)
+	assert.False(t, m.isConvergedGlobalExpect(), "node2 back is waited for again")
 }

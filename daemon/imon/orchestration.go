@@ -347,6 +347,11 @@ func (t *Manager) orchestrationIsDoneOnAll() bool {
 		}
 	}
 	for nodename, oImon := range t.AllInstanceMonitors() {
+		if t.ignoredPeers[nodename] {
+			// Its monitor is the last applied, frozen: it would never
+			// be seen done.
+			continue
+		}
 		if !oImon.OrchestrationIsDone && oImon.OrchestrationID != uuid.Nil {
 			msg := fmt.Sprintf("state:%s orchestrationID:%s", oImon.State, oImon.OrchestrationID)
 			if t.waitConvergedOrchestrationMsg[nodename] != msg {

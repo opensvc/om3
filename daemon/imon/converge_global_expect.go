@@ -17,6 +17,11 @@ func (t *Manager) convergeGlobalExpectFromRemote() {
 		if instMon.GlobalExpect == instance.MonitorGlobalExpectInit {
 			continue
 		}
+		// The monitor of a peer ignored is the last applied, frozen: its
+		// global expect is no request of now.
+		if t.ignoredPeers[node] {
+			continue
+		}
 		// A global expect of a later version is one this agent can not
 		// orchestrate. Adopting it, it would never end its part of the
 		// orchestration, and the peers running it would wait for it for
@@ -93,6 +98,15 @@ func (t *Manager) isConvergedGlobalExpect() bool {
 			t.log.Errorf("isConvergedGlobalExpect: %s", err)
 			panic(err)
 		}
+		if t.ignoredPeers[s] {
+			// The monitor of a peer ignored is the last applied,
+			// frozen, and that peer applies nothing of this node: the
+			// global expect propagates to it no more. Waited for, it
+			// held the abort, the one orchestration left to a paused
+			// object, for good.
+			delete(expectedInstanceMonitor, s)
+			continue
+		}
 		if expectstamp.Newer(localUpdated, t.state.OrchestrationID, v.GlobalExpectUpdatedAt, v.OrchestrationID) {
 			t.log.Tracef("wait GlobalExpect propagation on %s", s)
 			return false
@@ -111,6 +125,10 @@ func (t *Manager) isConvergedGlobalExpect() bool {
 			// monitors would never end the abort.
 		default:
 			for n := range expectedInstanceMonitor {
+				if t.ignoredPeers[n] {
+					// No instance monitor of it is to come.
+					continue
+				}
 				// A node in maintenance or shutting down runs no
 				// orchestration: waited for, it held a forced
 				// unprovision until it came back. A node starting
