@@ -408,3 +408,49 @@ func TestReload(t *testing.T) {
 		t.Errorf("reload did not restore the source bytes")
 	}
 }
+
+// A line of blanks after a key ends its value, as v2 (python configparser)
+// read it: "1m", not "1m\n    ", a duration its keyword refuses.
+const blankLines = "[container#1]\nstart_timeout = 1m\n              \n" +
+	"[container#2]\nshared = false\n \t\nimage = busybox\n" +
+	"[app#2]\nempty =\n  \nx = 1\n  \n"
+
+func TestBlankLinesEndAValue(t *testing.T) {
+	f := load(t, blankLines)
+	for _, tc := range []struct {
+		section string
+		key     string
+		want    string
+	}{
+		{"container#1", "start_timeout", "1m"},
+		{"container#2", "shared", "false"},
+		{"container#2", "image", "busybox"},
+		{"app#2", "empty", ""},
+		{"app#2", "x", "1"},
+	} {
+		if got := f.Section(tc.section).Key(tc.key).Value(); got != tc.want {
+			t.Errorf("[%s]%s = %q, want %q", tc.section, tc.key, got, tc.want)
+		}
+	}
+	if got := f.String(); got != blankLines {
+		t.Errorf("write back differs from source:\n--- got ---\n%q\n--- want ---\n%q", got, blankLines)
+	}
+	f.Section("container#1").Key("start_timeout").SetValue("2m")
+	want := strings.Replace(blankLines, "= 1m\n", "= 2m\n", 1)
+	if got := f.String(); got != want {
+		t.Errorf("unrelated bytes changed:\n--- got ---\n%q\n--- want ---\n%q", got, want)
+	}
+}
+
+// A line of blanks between two lines of a continued value stays in it, only
+// the ones after its last line of text are left out.
+func TestBlankLinesInsideAContinuedValue(t *testing.T) {
+	src := "[app#1]\nscript = one\n\ttwo\n  \n\tthree\n \n[app#2]\n"
+	f := load(t, src)
+	if got, want := f.Section("app#1").Key("script").Value(), "one\n\ttwo\n  \n\tthree"; got != want {
+		t.Errorf("script = %q, want %q", got, want)
+	}
+	if got := f.String(); got != src {
+		t.Errorf("write back differs from source:\n--- got ---\n%q\n--- want ---\n%q", got, src)
+	}
+}
