@@ -1,6 +1,7 @@
 package imon
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/node"
+	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 )
 
@@ -205,4 +207,41 @@ func TestAnOrchestrationAnIgnoredPeerDidNotEndFails(t *testing.T) {
 	m.orchestrationPending.Failed = false
 	m.setOrchestrationVerdict()
 	assert.True(t, m.orchestrationPending.Failed, "no monitor of node2 held")
+}
+
+// The monitor action switch of a resource down, its restarts used, is held
+// while the orchestration of the object is paused, no peer taking the
+// object over: the instance is left as it is, nothing announced. It is
+// planned once the pause is over, the resource still down.
+func TestTheMonitorSwitchHeldInAPauseIsPlannedAfter(t *testing.T) {
+	m, restartedAt := newRestartedTestManager()
+	m.instStatus["node1"] = localStatusWithIP0(status.Down, restartedAt.Add(time.Second))
+	m.initialMonitorAction = instance.MonitorActionSwitch
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	m.ctx = ctx
+	m.scopeNodes = []string{"node1", "node2"}
+	m.instConfig.Scope = m.scopeNodes
+	var states []instance.MonitorState
+	testQueueAction = func(newState, successState, errorState instance.MonitorState) {
+		states = []instance.MonitorState{newState, successState, errorState}
+	}
+	t.Cleanup(func() { testQueueAction = nil })
+	publisher := m.publisher.(*pubSpy)
+
+	ignorePeer(m, "node2", true)
+	publisher.msgs = nil
+	m.orchestrateResourceRestart()
+	m.orchestrateResourceRestart()
+	assert.Nil(t, states, "nothing queued")
+	assert.Equal(t, instance.MonitorLocalExpectStarted, m.state.LocalExpect, "not evicted")
+	for _, msg := range publisher.msgs {
+		_, ok := msg.(*msgbus.InstanceMonitorAction)
+		assert.False(t, ok, "no monitor action announced")
+	}
+
+	ignorePeer(m, "node2", false)
+	m.orchestrateResourceRestart()
+	assert.Equal(t, []instance.MonitorState{instance.MonitorStateStopProgress, instance.MonitorStateEvicted, instance.MonitorStateStopFailure}, states, "the switch")
+	assert.Equal(t, instance.MonitorLocalExpectNone, m.state.LocalExpect, "its monitor disabled by the switch")
 }

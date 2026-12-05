@@ -321,6 +321,10 @@ type (
 		// Its Value is created/refreshed during func initResourceMonitor.
 		initialMonitorAction instance.MonitorAction
 
+		// monitorSwitchPaused says a monitor action switch was held for
+		// the pause of the orchestration, to plan again once it is over.
+		monitorSwitchPaused bool
+
 		// standbyResourceOrchestrate is the orchestrationResource for standby resources
 		standbyResourceOrchestrate orchestrationResource
 
