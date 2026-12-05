@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/opensvc/om3/v3/core/client"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/output"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/daemon/api"
@@ -43,7 +44,7 @@ type (
 )
 
 func (t *CmdPoolList) Run() error {
-	cols := "NAME:name,TYPE:type,CAPABILITIES:capabilities[*],HEAD:head,VOLUME_COUNT:volume_count,BIN_SIZE:bin_size,BIN_USED:bin_used,BIN_FREE:bin_free"
+	cols := "POOL:name|ref,OBJECT:path,TYPE:type,CAPABILITIES:capabilities[*],HEAD:head,VOLUME_COUNT:volume_count,BIN_SIZE:bin_size,BIN_USED:bin_used,BIN_FREE:bin_free"
 
 	c, err := client.New()
 	if err != nil {
@@ -93,6 +94,13 @@ func (t *CmdPoolList) Run() error {
 		}.Print()
 	}
 
+	// The pools the selector names, as the path form "om
+	// system/pool/default ls" does: a pool of the system namespace is
+	// named by its name, one of another by its path.
+	l, err = SelectOfKind(l, naming.KindPool, func(item api.Pool) naming.Path { return KindPath(naming.KindPool, item.Name) }, t.ObjectSelector)
+	if err != nil {
+		return err
+	}
 	return render(l)
 }
 

@@ -19,11 +19,7 @@ type (
 )
 
 func (t *CmdObjectList) Run(kind string) error {
-	defaultSelector := ""
-	if kind != "" {
-		defaultSelector = fmt.Sprintf("*/%s/*", kind)
-	}
-	mergedSelector := commoncmd.MergeSelector("", t.ObjectSelector, kind, defaultSelector)
+	mergedSelector, selected := commoncmd.ObjectListSelector(kind, t.ObjectSelector)
 
 	c, err := client.New()
 	if err != nil {
@@ -36,7 +32,10 @@ func (t *CmdObjectList) Run(kind string) error {
 	}
 	switch resp.StatusCode() {
 	case 200:
-		if len(resp.JSON200.Items) == 0 {
+		// No object is no error for the listing of all the objects,
+		// as on a cluster with none of the kind: a selector the user
+		// wrote matching none is.
+		if len(resp.JSON200.Items) == 0 && selected {
 			if t.IgnoreNotFound {
 				return nil
 			}

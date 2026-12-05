@@ -55,9 +55,9 @@ func TestColorizeINISectionHeaderCarriesNoCommentAttribute(t *testing.T) {
 	}
 }
 
-// A '#' is a comment only where the parser reads one, after a space: the one
-// of a resource id is part of the value, and a reference holding it is drawn
-// as a reference, each one on its own.
+// A '#' in a value is part of it, as the parser reads it: the one of a
+// resource id, and a reference holding it is drawn as a reference, each one
+// on its own, and one after a space, which is no inline comment.
 func TestColorizeINIDrawsTheReferencesOfAResourceID(t *testing.T) {
 	const (
 		reference = "\x1b[32;1m"
@@ -68,6 +68,7 @@ func TestColorizeINIDrawsTheReferencesOfAResourceID(t *testing.T) {
 	assert.Contains(t, rendered, reference+"{container#1.gid.101}\x1b[0m")
 	assert.NotContains(t, rendered, comment, "nothing of the line is a comment")
 
-	rendered, _ = colorized(t, "[fs#1]\ntype = flag # why\n")
-	assert.Contains(t, rendered, comment+" # why\x1b[0m", "a '#' after a space is still a comment")
+	rendered, _ = colorized(t, "[app#1]\nstart = sh -c 'a ; b' # why\n")
+	assert.Contains(t, rendered, "sh -c 'a ; b' # why\n", "a '#' or ';' after a space is part of the value")
+	assert.NotContains(t, rendered, comment)
 }

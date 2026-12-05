@@ -9,12 +9,17 @@ import "github.com/opensvc/om3/v3/core/naming"
 // their size, their share, and the server of a registry.
 func ObjectListOutput(kind string) string {
 	switch naming.Kind(kind) {
-	case naming.KindCfg, naming.KindSec, naming.KindUsr:
+	case naming.KindUsr:
+		// A usr of the system namespace is named by its name alone, as
+		// the secrets keyword names it usr/<name>.
+		return "tab=USR:meta.object|ref,OBJECT:meta.object,KEYS:data.datastore.keys,SIZE:data.datastore.size|size,SHARE:data.datastore.share[*]"
+	case naming.KindCfg, naming.KindSec:
 		return "tab=OBJECT:meta.object,KEYS:data.datastore.keys,SIZE:data.datastore.size|size,SHARE:data.datastore.share[*]"
 	case naming.KindVol:
-		return "tab=OBJECT:meta.object,AVAIL:data.avail,OVERALL:data.overall,TOPOLOGY:data.topology,POOL:data.pool,SIZE:data.size|size,USED:data.used|size"
+		return "tab=OBJECT:meta.object,AVAIL:data.avail,OVERALL:data.overall,TOPOLOGY:data.topology,POOL:data.pool|ref,SIZE:data.size|size,USED:data.used|size"
 	case naming.KindRegistry:
-		return "tab=OBJECT:meta.object,SERVER:data.registry.server,USERNAME:data.registry.username,KEYS:data.datastore.keys,SHARE:data.datastore.share[*]"
+		// A registry of the system namespace is named by its name alone.
+		return "tab=REGISTRY:meta.object|ref,OBJECT:meta.object,SERVER:data.registry.server,USERNAME:data.registry.username,KEYS:data.datastore.keys,SHARE:data.datastore.share[*]"
 	default:
 		return "tab=OBJECT:meta.object,AVAIL:data.avail,OVERALL:data.overall"
 	}

@@ -1113,6 +1113,7 @@ func newCmdNodeConfigMigrate() *cobra.Command {
 	flags := cmd.Flags()
 	commoncmd.FlagNodeSelector(flags, &options.NodeSelector)
 	commoncmd.FlagDryRun(flags, &options.DryRun)
+	commoncmd.FlagMigrateSwitches(flags, &options.Switches)
 	return cmd
 }
 
@@ -1764,6 +1765,7 @@ func newCmdObjectConfigMigrate(kind string) *cobra.Command {
 		commoncmd.FlagMigrateNetworks(flags, &options.Networks)
 		commoncmd.FlagMigrateArrays(flags, &options.Arrays)
 		commoncmd.FlagMigratePools(flags, &options.Pools)
+		commoncmd.FlagMigrateSwitches(flags, &options.Switches)
 	}
 	return cmd
 }
@@ -4341,6 +4343,7 @@ With --node, each pool shows one line per node, and the sizes are that node's.`,
 	commoncmd.FlagOutput(flags, &options.Output)
 	commoncmd.FlagSort(flags, &options.Sort)
 	commoncmd.FlagPoolName(flags, &options.Name)
+	commoncmd.FlagObjectSelector(flags, &options.ObjectSelector)
 	commoncmd.FlagPoolPhysical(flags, &options.Physical)
 	commoncmd.FlagNodeSelector(flags, &options.NodeSelector)
 	return cmd

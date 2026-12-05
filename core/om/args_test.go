@@ -44,12 +44,18 @@ func requireResolves(t *testing.T, args []string) {
 func TestSchedulerCmdArgsResolve(t *testing.T) {
 	objectPath, err := naming.ParsePath("test/svc/s1")
 	require.NoError(t, err)
+	arrayPath, err := naming.ParsePath("system/array/a1")
+	require.NoError(t, err)
+	switchPath, err := naming.ParsePath("system/switch/sw1")
+	require.NoError(t, err)
 
 	for _, test := range []struct {
 		actions []string
 		path    naming.Path
 	}{
-		{actions: scheduler.ObjectActions, path: objectPath},
+		{actions: slices.DeleteFunc(slices.Clone(scheduler.ObjectActions), func(s string) bool { return s == "pusharray" || s == "pushswitch" }), path: objectPath},
+		{actions: []string{"pusharray"}, path: arrayPath},
+		{actions: []string{"pushswitch"}, path: switchPath},
 		{actions: scheduler.NodeActions},
 	} {
 		for _, action := range test.actions {
@@ -232,23 +238,26 @@ schedule = @1440
 
 // The array a "pusharray" entry pushes is the section its schedule was read
 // from, and the argv has to name it: without it every array section would push
-// every array, once per section.
+// every array, once per section. It is pushed by om array push, as an array
+// object, om node push array being deprecated.
 func TestPushArrayArgvNamesTheArray(t *testing.T) {
 	args, err := scheduler.CmdArgs(schedule.Entry{
 		Config: schedule.Config{Action: "pusharray", Key: "array#baie1.schedule"},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"node", "push", "array", "array#baie1"}, args)
+	assert.Equal(t, []string{"array", "-s", "baie1", "push"}, args)
+	requireResolves(t, args)
 }
 
 // The switch a "pushswitch" entry pushes is the section its schedule was read
-// from, as for an array.
+// from, as for an array. It is pushed by om switch push, as a switch object,
+// om node push switch being deprecated.
 func TestPushSwitchArgvNamesTheSwitch(t *testing.T) {
 	args, err := scheduler.CmdArgs(schedule.Entry{
 		Config: schedule.Config{Action: "pushswitch", Key: "switch#sansw1.schedule"},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"node", "push", "switch", "switch#sansw1"}, args)
+	assert.Equal(t, []string{"switch", "-s", "sansw1", "push"}, args)
 	requireResolves(t, args)
 }
 

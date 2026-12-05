@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/opensvc/om3/v3/core/client"
+	"github.com/opensvc/om3/v3/core/commoncmd"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/output"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/daemon/api"
@@ -33,12 +35,19 @@ func (t *CmdNetworkList) Run() error {
 	var pb api.Problem
 	switch resp.StatusCode() {
 	case 200:
+		// The networks the selector names, as the path form "ox
+		// system/network/default ls" does.
+		items, err := commoncmd.SelectOfKind(resp.JSON200.Items, naming.KindNetwork, func(item api.Network) naming.Path { return commoncmd.KindPath(naming.KindNetwork, item.Name) }, t.ObjectSelector)
+		if err != nil {
+			return err
+		}
+		resp.JSON200.Items = items
 		return output.Renderer{
-			DefaultOutput: "tab=NAME:name,TYPE:type,NETWORK:network,SIZE:size,USED:used,FREE:free,ERRORS:errors[*]",
+			DefaultOutput: commoncmd.NetworkListOutput,
 			Output:        t.Output,
 			Sort:          t.Sort,
 			Color:         t.Color,
-			Data:          resp.JSON200,
+			Data:          commoncmd.ListingData(t.Output, *resp.JSON200, func() any { return commoncmd.NetworkViews(resp.JSON200.Items) }),
 			Colorize:      rawconfig.Colorize,
 		}.Print()
 	case 401:

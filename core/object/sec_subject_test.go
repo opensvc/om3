@@ -1,9 +1,11 @@
 package object
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/pem"
 	"math/big"
 	"testing"
 	"time"
@@ -125,4 +127,58 @@ func TestRenewALegacyCAWithNoSerialNumber(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, r.Renewed, r.Reason)
 	assert.Equal(t, legacy, certOf(t, o).RawSubject, "and keeps its subject")
+}
+
+// The email keyword is the emailAddress attribute ending the subject, an
+// IA5String, as v2 and openssl issued it, in the certificate and in the
+// signing request. A ca issued before keeps its subject without it, the
+// issuer of the certificates it signed, and a leaf takes it at its renewal.
+func TestSubjectEmailAddress(t *testing.T) {
+	setupSubjectTest(t)
+	ca, err := NewSec(naming.Path{Name: "ca", Kind: naming.KindSec, Namespace: "ns1"}, WithConfigData([]byte("[DEFAULT]\ncn = cluster1 CA\no = OpenSVC\nbits = 2048\n")))
+	require.NoError(t, err)
+	require.NoError(t, ca.GenCert())
+	web, err := NewSec(naming.Path{Name: "web", Kind: naming.KindSec, Namespace: "ns1"}, WithConfigData([]byte("[DEFAULT]\nca = ns1/sec/ca\ncn = web.example.com\nc = FR\nemail = admin@example.com\nbits = 2048\n")))
+	require.NoError(t, err)
+	require.NoError(t, web.GenCert())
+	cert := certOf(t, web)
+	// String() encodes an attribute it does not name from its value
+	// parsed, as an UTF8String, and out of order: the raw subject says
+	// both.
+	assert.True(t, bytes.HasSuffix(cert.RawSubject, append([]byte{0x16, 0x11}, "admin@example.com"...)), "an IA5String, ending the subject: %x", cert.RawSubject)
+	names := cert.Subject.Names
+	require.NotEmpty(t, names)
+	assert.Equal(t, oidEmailAddress, names[len(names)-1].Type)
+	assert.Equal(t, "admin@example.com", names[len(names)-1].Value)
+	b, err := web.DecodeKey("certificate")
+	require.NoError(t, err)
+	issued, err := web.issuedCertificate(b)
+	require.NoError(t, err)
+	assert.True(t, issued)
+
+	csr, err := web.GenCertificateSigningRequest()
+	require.NoError(t, err)
+	req, err := x509.ParseCertificateRequest(pemBytes(t, csr))
+	require.NoError(t, err)
+	assert.Equal(t, cert.RawSubject, req.RawSubject, "the request has the subject of the certificate")
+
+	// A ca and a leaf issued before the email was in the subject.
+	before := certOf(t, ca).RawSubject
+	require.NoError(t, ca.config.Set(*keyop.Parse("email=pki@example.com")))
+	require.NoError(t, ca.GenCert())
+	assert.Equal(t, before, certOf(t, ca).RawSubject, "a ca keeps its subject")
+	leaf, err := NewSec(naming.Path{Name: "leaf", Kind: naming.KindSec, Namespace: "ns1"}, WithConfigData([]byte("[DEFAULT]\nca = ns1/sec/ca\ncn = leaf.example.com\nbits = 2048\n")))
+	require.NoError(t, err)
+	require.NoError(t, leaf.GenCert())
+	assert.Equal(t, before, certOf(t, leaf).RawIssuer, "and the certificates it signs name it as they did")
+	require.NoError(t, leaf.config.Set(*keyop.Parse("email=leaf@example.com")))
+	require.NoError(t, leaf.GenCert())
+	assert.Contains(t, certOf(t, leaf).Subject.String(), "1.2.840.113549.1.9.1=", "a leaf takes the email")
+}
+
+func pemBytes(t *testing.T, b []byte) []byte {
+	t.Helper()
+	block, _ := pem.Decode(b)
+	require.NotNil(t, block)
+	return block.Bytes
 }

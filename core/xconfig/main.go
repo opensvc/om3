@@ -88,6 +88,13 @@ type (
 		// deferred, set by a deferring evaluation, names the references
 		// not to resolve now.
 		deferred RefDeferrer
+
+		// unresolved is set by the evaluation leaving in the value a
+		// reference it knows and can not resolve now, as the capacity
+		// of a resource not built or not provisioned yet, directly or
+		// through the keywords the value references. It is shared by
+		// the clones of the trace, for the caller to read.
+		unresolved *bool
 	}
 
 	// RefJudge judges a reference a strict evaluation resolved: ref is the
@@ -123,6 +130,11 @@ var (
 	// converter refuses, as an integer unset with no default: the caller
 	// keeps its zero value.
 	ErrNoValue = errors.New("no value")
+
+	// ErrRefusedValue is the error of a value its keyword's converter
+	// refuses, as vcpus=abc, or a command with a quote left open: the
+	// value written is not one the keyword takes.
+	ErrRefusedValue = errors.New("refused value")
 
 	// ErrRefNotAvailable is the error of a strict evaluation naming a
 	// reference its RefJudge refused.
@@ -1089,15 +1101,16 @@ func (t *T) EvalStrictAs(k key.T, impersonate string, judge RefJudge) (interface
 	if err != nil {
 		return nil, err
 	}
-	return t.convert(v, kw)
+	return t.convertEvaluated(v, kw, trace)
 }
 
 func (t *T) EvalKeywordAs(k key.T, kw *keywords.Keyword, impersonate string) (interface{}, error) {
-	v, err := t.evalStringAs(k, kw, impersonate, false, newDereferenceTrace())
+	trace := newDereferenceTrace()
+	v, err := t.evalStringAs(k, kw, impersonate, false, trace)
 	if err != nil {
 		return nil, err
 	}
-	return t.convert(v, kw)
+	return t.convertEvaluated(v, kw, trace)
 }
 
 // EvalDeferring returns the value of the key k as EvalKeywordDeferringAs
@@ -1124,7 +1137,7 @@ func (t *T) EvalKeywordDeferringAs(k key.T, kw *keywords.Keyword, impersonate st
 	if err != nil {
 		return nil, err
 	}
-	return t.convert(v, kw)
+	return t.convertEvaluated(v, kw, trace)
 }
 
 func getKeyword(k key.T, sectionType string, referrer Referrer) (*keywords.Keyword, error) {
@@ -1292,11 +1305,39 @@ func (t *T) convert(v string, kw *keywords.Keyword) (any, error) {
 		return v, nil
 	}
 	i, err := kw.Converter.Convert(v)
-	if err != nil && v == "" {
+	switch {
+	case err == nil:
+		return i, nil
+	case v == "":
 		return nil, fmt.Errorf("%w: %w", ErrNoValue, err)
+	default:
+		return nil, refusedValueError{err}
+	}
+}
+
+// convertEvaluated converts the value v the evaluation traced by trace
+// returned. A value its converter refuses while it holds a reference not
+// resolved yet is not a refused value: the converter read the reference as
+// written, as {disk#1.capacity} for a size, not what it resolves to once the
+// resource it names is provisioned. The error is the one of the converter,
+// for the caller to leave the keyword unset until then.
+func (t *T) convertEvaluated(v string, kw *keywords.Keyword, trace *dereferenceTrace) (any, error) {
+	i, err := t.convert(v, kw)
+	if errors.Is(err, ErrRefusedValue) && *trace.unresolved {
+		return nil, errors.Unwrap(err)
 	}
 	return i, err
 }
+
+// refusedValueError is the error of a converter refusing a value, said as
+// the converter says it, and matching ErrRefusedValue.
+type refusedValueError struct {
+	error
+}
+
+func (t refusedValueError) Unwrap() error { return t.error }
+
+func (t refusedValueError) Is(target error) bool { return target == ErrRefusedValue }
 
 func (t *T) mayDescope(k key.T, kw *keywords.Keyword, impersonate string) (string, error) {
 	var (
@@ -1336,6 +1377,13 @@ func (t *T) replaceReferences(v string, section string, impersonate string, coun
 		s, err := t.dereference(ref, section, impersonate, count, trace.Clone())
 		if err == nil {
 			return s
+		}
+		if !errors.Is(err, ErrUnknownReference) {
+			// A reference known and not resolved, left as written:
+			// what the value converts to is not known yet. A word in
+			// braces that is no reference, as the ${VAR} of a
+			// command, is part of the value.
+			*trace.unresolved = true
 		}
 		if errors.Is(err, ErrInfiniteDeferenceRecursion) {
 			errs = errors.Join(errs, err)
@@ -1658,7 +1706,8 @@ func (t T) dereferenceNodeKey(ref string, impersonate string, count bool) (strin
 
 func newDereferenceTrace() *dereferenceTrace {
 	return &dereferenceTrace{
-		m: make(map[string]any),
+		m:          make(map[string]any),
+		unresolved: new(bool),
 	}
 }
 
@@ -1676,7 +1725,7 @@ func (t *dereferenceTrace) Unset(doneKey string) {
 }
 
 func (t *dereferenceTrace) Clone() *dereferenceTrace {
-	trace := dereferenceTrace{m: make(map[string]any), judge: t.judge, deferred: t.deferred}
+	trace := dereferenceTrace{m: make(map[string]any), judge: t.judge, deferred: t.deferred, unresolved: t.unresolved}
 	for k := range t.m {
 		trace.m[k] = nil
 	}

@@ -224,11 +224,17 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
     `om cluster config migrate` makes the `system/store/<name>` object of each `store#<name>` section of the cluster configuration, its keywords in the DEFAULT section and `share = *` added, and deletes the section. The `store` of the sync resources and the `restore_from` naming it bare are kept as written: a name alone in a `store` keyword is the store the cluster offers, the `system/store/<name>` object, or the `store#<name>` section of the cluster configuration while no such object exists, so the name keeps naming the same store across the migration, judged on the share of the object once it exists. A `store#<name>` section of a sec becomes the store object `<namespace>/store/<name>` of the namespace of the sec, its keywords in the DEFAULT section, the share of the sec, and the keys of the sec its keywords read `from . key <key>` copied into it, the references `from <sec> store#<name>` written `./store/<name>`. It waits for every node to run an agent knowing the store kind, which the nodes say in the `compat` of their status, 1 from this version: until then, the sections stay where every node reads them, and the status board says the nodes are not compatible. A section making a store object that exists with other keywords, or the same one as another section, is reported and kept.
 
-    `om store list` and `om store snapshot list` take the selector and the `-n/--namespace` of the store commands, `om store snapshot list -s 'pl*'`: a store of a sec is selected as the store object of its namespace it migrates to, one of the cluster configuration as one of the system namespace.
+    `om store list` and `om store snapshot list` take the selector of the store commands, `om store snapshot list -s 'pl*'`: a store of a sec is selected as the store object of its namespace it migrates to, one of the cluster configuration as one of the system namespace. `om store snapshot list|rm` name the store with `-s` alone, `om store snapshot rm -s tar1 --snapshot 7c0e41d2` or `om system/store/tar1 snapshot rm --snapshot 7c0e41d2`, the removal taking the one store the selector names: their `--store`, and its `from <sec> store#<name>` form, are gone. An array is selected the same way, `om array -s freenas` or `om system/array/freenas`: the commands every array has are under `om array`, `push` among them, `om array -s freenas push` reporting nothing for a driver that reports nothing to the collector, and the commands of its driver, which differ from one driver to the other, under `native`, `om array -s freenas native add disk --name d1 --size 1g`. The array named as the first word, `om array freenas add disk`, is gone; `-a`, as the collector queues `om node array add disk -a <array>`, still reaches the commands of the driver, not offered. `om node push array` no longer fails on an array whose driver reports nothing, as freenas or ceph: the array is skipped. The push prints a row per array, its result, pushed, skipped or failed, the sections of its configuration pushed, and why it was skipped or failed, an `ArrayPushList` in the machine formats, `{"kind", "items"}` as every list, `-o json` of `om node push array` no longer wrapping the list in the result of the node, and exits 1 when an array failed. `om array ls` prints in the machine formats what `ox array ls` prints, the `ArrayList` the api answers, where it printed a bare array. An array object has the `pusharray` job of a section, on its `schedule` keyword, run by one node: the first of its `nodes`, in their order, that is up and reaches the collector, the next one when that node is gone, the schedule listings of the other nodes saying `runs on <node>` in their `REASON` column, which says why any job a scheduler leaves unplanned has no next run, which `om system/array/<name> schedule list` shows: an array object no longer loses the push its section was scheduled for, and a section an array object replaces is no longer pushed by the node schedule. The `schedules` of an instance configuration are said for any object having jobs, an array object as an actor. `om node push array` is deprecated by `om array [-s <array>] push`, and hidden: it still runs, and the node schedule of an `array#<name>` section runs `om array -s <name> push`.
+
+* **`om any ls` lists every object**: with no selector, `om any ls` and `ox any ls` list the objects of every kind, as `om <kind> ls` lists every object of its kind, where they listed none. A listing with no selector nor namespace finding no object prints an empty list and exits 0, as on a cluster with no vol; a selector matching no object is still an error.
+
+* **The listings of the kinds the system namespace offers name each object twice**: `om store|array|pool|network|registry|usr ls`, and their `ox` counterparts, show first the name a keyword names it by, in a column of the kind, `STORE`, `ARRAY`, `POOL`, `NETWORK`, `REGISTRY` or `USR`: its name alone for an object of the system namespace, `tar1` for `system/store/tar1`, `<namespace>//<name>` otherwise, `test//tar1` for `test/store/tar1`, and the name of a section of the cluster configuration; then its path, in an `OBJECT` column, empty for a section. The range of a network moves to a `CIDR` column, and `ox network ls` shows its sizes in the units `om network ls` does. The store, pool and network items of the api say their `path`, and a tab output may format an object path as a keyword names it, with `|ref`.
 
 * **Lists of the objects holding keys**: `om sec|cfg|usr ls` show the keys of each object, their size as stored and its share, and `om registry ls` its server and username, in place of an availability these objects do not have. `om vol ls` shows the topology, the pool, the size and what each volume holds, the most an instance measured, which `GET /api/object` serves as the `used` of the volumes. The daemon publishes this summary with the instance configuration, never the names nor the values of the keys, and `GET /api/object` serves it in a block per subject: the `datastore` of each object holding keys, its keys, their size and its share, the `registry` of a registry, its server and username, and the `store` of a store, its type and url.
 
 * **Names alone in the selector of a kind command**: `om vol -s 'tb*' ls` selects the volumes named `tb*` of every namespace, a name alone in the selector of a kind command being a name of the kind, where it selected nothing. `-n/--namespace` names the namespace of those names, `om vol -n tbk -s 'c2*' ls`, and alone selects the objects of the kind of the namespace, `om vol -n tbk ls`. A path, a filter and the `,`, `+` and `!` operators are kept as written. A name alone of a svc stays the svc of the root namespace, as `om <name>` reads it, unless a namespace is named. The logs commands take their number of lines with `--lines`, no longer `-n`, which is the namespace in every command of a kind.
+
+    A name alone of a kind the system namespace offers, an array, a network, a pool, a registry, a store, a switch or a usr, is the object of the system namespace, as a keyword naming one reads it: `om store -s tar1 ls` selects `system/store/tar1` alone, `om usr -s bob` `system/usr/bob`, and `om array -s ceph push` no longer pushes the arrays named `ceph` of the other namespaces. Their commands have no `-n/--namespace`. `<namespace>//<name>` names an object of a namespace with its kind implied, in the selector of every kind command, `om store -s test//tar1 ls`, `om store -s '*//tar1' ls` for the stores `tar1` of every namespace, `om vol -s 'tbk//c2*' ls`, and in the keywords naming a pool, an array, a store, a switch or a registry, `pool = test//rados1`, `.//<name>` for one of the namespace of the object. No path holds a `//`, so the form names nothing else.
 
 * **The master reaches a kvm guest through vsock**:
 
@@ -249,6 +255,8 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     of its own in the guest, so restarting the agent from it does not end it.
 
 ### Configuration & Operations
+
+* **The email of a sec or usr is in the subject of its certificates**: the `email` keyword was left out of the subject of the certificates and of the signing requests, which v2 ended with it. It is now their `emailAddress` attribute, after the `cn`, an IA5String, as v2 and openssl encode it. A leaf takes it at its next certificate. A ca issued without it keeps its subject at its renewal, the issuer name of the certificates it signed, as one with the empty attributes of the subject did: remove its `certificate` key and generate it again for a subject with the email.
 
 * **An optional resource failing does not fail the action again**: in a subset not parallel, the default, an optional resource failing failed the action, the resources after it not run, since v3.0.0-beta15, where a parallel subset ignored the error. Its error is now ignored in both, as in v2, with a warning, and the next resources run, for every action: a `run` of an optional task failing exits 0. A resource linked to an optional one, as an ip in the netns of an optional container, is not optional for that: its failure fails the action, and it is acted on even when the optional resource it is linked to failed, failing on its own when it can not do without it. The end of an action, its timeout or its cancel, met on an optional resource, fails it too.
 
@@ -699,7 +707,13 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
 * **The key commands act on the registries, the stores and the arrays**: `om` and `ox` `key add`, `change`, `remove` and `rename`, and `ox` `key list` and `decode`, skipped the registry and store objects, a selector naming one doing nothing; they act on every object holding keys.
 
-* **Arrays and pools are objects of the system namespace**: an array is an `array#<name>` section of the cluster configuration, or an array object `system/array/<name>`, and a pool a `pool#<name>` section or a pool object `system/pool/<name>`, their keywords, the ones of a section, in the DEFAULT section, `om system/pool/fast config edit`. An array object holds the keys its keywords name `from . key <key>`, encrypted as the keys of a sec, `om system/array/san1 key add --name password --value ...`; a pool object holds no key. Root alone writes them, and but for a ceph array and its rados pools, see below, they live in the system namespace alone: the nodes set up the disks of a pool and of its array as root. An object replaces a section of the same name, the arrays and the pools keeping the order of the sections of the cluster configuration, then the other objects by name; a pool object named `shm` or `default` replaces the implicit pool. A name alone names the object, or else the section: the `array` keyword of a pool or of an hp3par disk, `om array <name> <command>`, and the `pool` keyword of a volume, which also takes the path `system/pool/<name>`, counted as the same pool by the claims. `om array list` shows the path of an array object. An array the `name` keyword names, as v2 named them, is found among the objects too: the collector queues its array actions as `array add disk -a <name>`, naming a symmetrix by its serial and a pure or an xtremio array by the name it answers to on its api, which a section migrated to an object keeps as its `name` keyword; two arrays of that name are refused. A pool object a vol takes its storage from is one of the uses of the vol. So is the array object a disk names, as the ceph array a vol of a rados pool maps its image with, one of another namespace only when its share admits the namespace of the vol: its purge or its delete is refused while a vol with unprovision=false uses it, unless forced with `--force`, the vol then failing to map its disk until the array is made again. `om cluster config migrate --arrays` and `--pools` make the objects of the sections and delete them, the keywords naming a key of a sec kept as written; without the flags, it lists the sections it keeps. They wait for every node to say the compatibility level 2, the agent knowing the network, array and pool kinds.
+* **Switches are objects of the system namespace**: a SAN switch is a `switch#<name>` section of the node or cluster configuration, or a switch object `system/switch/<name>`, its keywords, the ones of a section, in the DEFAULT section, which root alone writes. A switch object replaces a section of the same name, and holds the keys its `password` and `key` keywords name `from . key <key>`, encrypted as the keys of a sec: the brocade `key` also takes a key reference, where it took the path of a file of the node alone, so the push logs in from any node of the object.
+
+    `om switch list`, `om switch [-s <name>] push` and the commands of the objects, the key commands included, in `om`, the listing printing the `SwitchList` the api answers in the machine formats, and the push a `SwitchPushList`, a row per switch, as `om node push switch` does; the listing and the object commands in `ox`, from a new `GET /api/switch`. `om node push switch` is deprecated by `om switch push`, hidden and kept. The push of a switch object is its job, on its `schedule` keyword, which one node runs: the first of its `nodes` that is up and reaches the collector, as for an array object. The push of a section, which each node reading it ran with `om node push switch`, runs `om switch -s <name> push`.
+
+    `om cluster config migrate --switches` makes the objects of the sections of the cluster configuration and deletes them. `om node config migrate --switches` makes the ones of the sections of a node configuration, with `nodes = <node>`, or adds the node to the nodes of the object of that name another node's section made with the same keywords, a section saying other keywords being kept. Both wait for every node to say the compatibility level 3, the agent knowing the switch kind.
+
+* **Arrays and pools are objects of the system namespace**: an array is an `array#<name>` section of the cluster configuration, or an array object `system/array/<name>`, and a pool a `pool#<name>` section or a pool object `system/pool/<name>`, their keywords, the ones of a section, in the DEFAULT section, `om system/pool/fast config edit`. An array object holds the keys its keywords name `from . key <key>`, encrypted as the keys of a sec, `om system/array/san1 key add --name password --value ...`; a pool object holds no key. Root alone writes them, and but for a ceph array and its rados pools, see below, they live in the system namespace alone: the nodes set up the disks of a pool and of its array as root. An object replaces a section of the same name, the arrays and the pools keeping the order of the sections of the cluster configuration, then the other objects by name; a pool object named `shm` or `default` replaces the implicit pool. A name alone names the object, or else the section: the `array` keyword of a pool or of an hp3par disk, the `-a` of `om array` and `om node array`, and the `pool` keyword of a volume, which also takes the path `system/pool/<name>`, counted as the same pool by the claims. `om array list` shows the path of an array object. An array the `name` keyword names, as v2 named them, is found among the objects too: the collector queues its array actions as `array add disk -a <name>`, naming a symmetrix by its serial and a pure or an xtremio array by the name it answers to on its api, which a section migrated to an object keeps as its `name` keyword; two arrays of that name are refused. A pool object a vol takes its storage from is one of the uses of the vol. So is the array object a disk names, as the ceph array a vol of a rados pool maps its image with, one of another namespace only when its share admits the namespace of the vol: its purge or its delete is refused while a vol with unprovision=false uses it, unless forced with `--force`, the vol then failing to map its disk until the array is made again. `om cluster config migrate --arrays` and `--pools` make the objects of the sections and delete them, the keywords naming a key of a sec kept as written; without the flags, it lists the sections it keeps. They wait for every node to say the compatibility level 2, the agent knowing the network, array and pool kinds.
 
 * **Modern firewall management**: Configuration now uses nftables exclusively, with better support for large subnets including IPv6 via the new `mask_per_node` keyword.
 
@@ -711,7 +725,7 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
 * **The event kinds documented**: `om|ox daemon events doc` lists the event kinds of the daemon, each with a summary, and `daemon events doc <NAME> ...` says for each named when it is published, by what, and what it means, with the keys of its data and their types, as an event of the stream carries them.
 
-* **What the network setup made on each node**: each node records what the last setup of each network made on it: its device, the host device of a `lan`, the part of the network the node hands out, the ports a `l2_bridge` enslaved, how it reaches each other node, by a named tunnel of its mode, a route or a vxlan, from which address to which, and what failed, the failure of one peer no longer stopping the setup of the others. The nodes publish it in the cluster data, with the `NodeNetworkStatusUpdated` and `NodeNetworkStatusDeleted` events, and `GET /api/network/node` serves it, for the root and the new `inspector` grants. The cluster status and the events leave it out for the other roles: a guest reads the objects, not the addresses the nodes reach each other at. `om|ox network node list` lists a row per network and node, and `om|ox network peer list` a row per network, node and peer: each node says its own side, as a tunnel `auto` decides on what the node alone knows.
+* **What the network setup made on each node**: each node records what the last setup of each network made on it: its device, the host device of a `lan`, the part of the network the node hands out, the ports a `l2_bridge` enslaved, how it reaches each other node, by a named tunnel of its mode, a route or a vxlan, from which address to which, and what failed, the failure of one peer no longer stopping the setup of the others. The nodes publish it in the cluster data, with the `NodeNetworkStatusUpdated` and `NodeNetworkStatusDeleted` events, and `GET /api/network/node` serves it, for the root and the new `inspector` grants. The cluster status and the events leave it out for the other roles: a guest reads the objects, not the addresses the nodes reach each other at. `om|ox network node list` lists a row per network and node, and `om|ox network peer list` a row per network, node and peer, a `NetworkPeerList` in the machine formats: each node says its own side, as a tunnel `auto` decides on what the node alone knows.
 
 * **The `inspector` role**: reads how the networks are set up on the nodes, and nothing else of the api: `GET /api/network`, `GET /api/network/ip` and `GET /api/network/node`, root only until now. Pair it with `guest` to read the objects too, with the network setup status in the cluster status and the events, as the web app needs.
 
@@ -870,7 +884,7 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     The `compobj` binary and the compliance modules it installed in `share/opensvc/compliance` are gone from the om packages. The compliance modules come from the archive of the collector, which `om node compliance update` installs in the same place.
 
 * **SAN switches:**
-    A switch is inventoried by `om node push switch [<name>]`, and on the `schedule` of its `switch#<name>` section, with the `pushswitch` scheduler action: the v2 `om node pushbrocade` command and the `[brocade] schedule` keyword are gone.
+    A switch is inventoried by `om switch [-s <name>] push`, and on the `schedule` of its `switch#<name>` section or of its switch object, with the `pushswitch` scheduler action: the v2 `om node pushbrocade` command and the `[brocade] schedule` keyword are gone.
     The `telnet` method of a brocade switch is refused, as telnet sends the password in clear: set `method = ssh`, with a `key` or a `password` secret.
     The switch key is trusted on the first connection and recorded in the root known hosts, where v2 connected with `StrictHostKeyChecking=no`: a switch presenting another key later is refused.
     The report goes to the oc3 switch feed.
@@ -946,6 +960,23 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     * `dequeue_actions.schedule`
 
 ### Object Configuration
+
+* **A '#' or ';' in a value is part of it, as in v2:** the configuration
+    files of the objects, the node and the cluster have no inline comments.
+    A ` #` or ` ;` cut the value in v3 until now, quoted or not, so a
+    command as `sh -c 'echo 1 ; echo 2'` ran `sh -c 'echo 1`, a value
+    written by v2 on python 3 read shortened, and a password `ab #cd` read
+    `ab`. A comment is a line of its own. `om <path> config validate` warns
+    of a value holding a `#` after a blank and out of quotes, which read as
+    a comment before.
+
+* **A value its keyword refuses fails the resource:** a value the
+    converter of a keyword refuses, as `vcpus = abc` or a command with a
+    quote left open, was traced and the keyword left to its default, so a
+    container ran with no command, as `sh` for busybox. The resource now
+    has a configuration error, its actions failing, and the validation of
+    the configuration says it as an evaluation error, refusing the write.
+    A keyword left empty still takes its default.
 
 * **A container hostname and an ip `dns_name_suffix` are plain labels:**
     The `hostname` of the containers and of the oci tasks, and the
@@ -1078,6 +1109,15 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
     its holds for an object restored under another name, or in place of a
     receiver of its replicated data. Enabling it is refused while another
     holds them.
+
+    A resource tagged `noaction` on a node holds nothing there, the object
+    never starting nor stopping it: a noaction ip naming an address the node
+    or another object configures is written, as v2 did. Removing the tag, or
+    scoping it away from a node, is a write adding the holds, refused while
+    another object holds them. `standby = true` alone still holds, a standby
+    resource being started on every node. Adding the tag to a resource up on
+    a node is refused while it holds a value there no other object holds,
+    as disabling it is: stop it before, or force the write as root.
 
     A volume is used by one object, unless every object using it says
     `exclusive = false` on its volume resource. v2 let any object use a
@@ -1461,7 +1501,7 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 * **`om <selector> config unset`:**
     Now accepts `--section <name>` to remove a cluster, node or object configuration section.
 
-* **Array disk commands (`om array <name> ...`, and `om node array ... -a <name>` as the collector queues them):**
+* **Array disk commands (`om array -s <name> native ...`, and `om node array ... -a <name>` as the collector queues them):**
     The commands the collector disk forms queue on an array proxy behave as in v2, with these differences, all made to
     refuse what v2 did to the wrong disk or reported done when it was not:
 
@@ -2017,6 +2057,23 @@ which share the same executor.
 * **Changed default:**
     The `alias` keyword default value is now `true`, activating the ip stacking behaviour.
     Setting `dev=eth0:0` still forces the address labelling mode.
+
+* **An address with no netmask is not started:** an `ip.host` with no
+    `netmask` takes the one of the first address of its family on the
+    interface, `eth0` for a `dev` of `eth0:1`, as v2. With none, the start
+    is refused, where the release candidates added the address in /0, as
+    for every labelled `dev`. A `netmask` is a prefix length of the family
+    of the address, or a contiguous dotted ipv4 mask: another value is
+    refused by the validation of the configuration, or, too long for the
+    address, by the start.
+
+    The start records the address it added, with its prefix length, and
+    the stop removes that one, a netmask changed since included. The status
+    warns of an address up with another prefix length than its netmask
+    says, which a restart fixes. An address on the interface with another
+    prefix length than the resource added is not removed by the stop, which
+    fails saying so: one added in /0 by a release candidate is removed by
+    hand, `ip addr del <ip>/0 dev <dev>`.
 
 * **`ip.host` draws its address from an om network:**
     The `network` keyword names the om network the address is drawn from when `name` is not set, as it does on

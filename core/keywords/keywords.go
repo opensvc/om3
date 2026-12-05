@@ -764,10 +764,15 @@ func docSection(driver, asked string, kw *Keyword) string {
 // driver of its group and types, as "driver `task.acme`", or the section of a
 // keyword of no driver, as "section `DEFAULT`".
 func (t *Keyword) docOwner() string {
+	types := slices.DeleteFunc(slices.Clone(t.Types), func(s string) bool { return s == "" })
 	if driver.NewGroup(t.Section) == driver.GroupUnknown {
+		// The DEFAULT section of a pool or an array takes the keywords
+		// of its type, the same option of another type told apart.
+		if len(types) > 0 {
+			return fmt.Sprintf("section `%s` of type `%s`", t.Section, strings.Join(types, "|"))
+		}
 		return fmt.Sprintf("section `%s`", t.Section)
 	}
-	types := slices.DeleteFunc(slices.Clone(t.Types), func(s string) bool { return s == "" })
 	if len(types) == 0 {
 		return fmt.Sprintf("driver `%s`", t.Section)
 	}

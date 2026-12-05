@@ -64,6 +64,12 @@ const (
 	// cluster offers, the keywords of a pool#<name> section of the cluster
 	// configuration in its DEFAULT section. It holds no key.
 	KindPool Kind = "pool"
+
+	// KindSwitch is the kind of objects describing a SAN switch the nodes
+	// inventory for the collector, the keywords of a switch#<name> section
+	// of the node or cluster configuration in its DEFAULT section, the keys
+	// logging in it encrypted as the ones of a sec.
+	KindSwitch Kind = "switch"
 )
 
 var (
@@ -80,6 +86,7 @@ var (
 		string(KindNetwork):  nil,
 		string(KindArray):    nil,
 		string(KindPool):     nil,
+		string(KindSwitch):   nil,
 	}
 
 	KindDataStore = []Kind{
@@ -96,6 +103,7 @@ var (
 		KindRegistry,
 		KindStore,
 		KindArray,
+		KindSwitch,
 	}
 
 	KindAll = []Kind{
@@ -111,6 +119,7 @@ var (
 		KindNetwork,
 		KindArray,
 		KindPool,
+		KindSwitch,
 	}
 
 	KindStrings = []string{
@@ -126,6 +135,7 @@ var (
 		string(KindNetwork),
 		string(KindArray),
 		string(KindPool),
+		string(KindSwitch),
 	}
 )
 

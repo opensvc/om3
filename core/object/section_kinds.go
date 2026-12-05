@@ -1,6 +1,7 @@
 package object
 
 import (
+	"strings"
 	"sync"
 
 	"github.com/opensvc/om3/v3/core/keywords"
@@ -10,11 +11,13 @@ import (
 
 // sectionKinds are the kinds of the objects holding, in their DEFAULT
 // section, the keywords of a section of the node configuration: a network,
-// an array or a pool of the cluster configuration made an object.
+// an array, a pool or a switch of the node or cluster configuration made an
+// object.
 var sectionKinds = map[naming.Kind]string{
 	naming.KindNetwork: "network",
 	naming.KindArray:   "array",
 	naming.KindPool:    "pool",
+	naming.KindSwitch:  "switch",
 }
 
 var (
@@ -74,4 +77,22 @@ func sectionKindOrigin(kw *keywords.Keyword) (*keywords.Keyword, bool) {
 	defer sectionKindKeywordsMu.Unlock()
 	o, ok := sectionKindOrigins[kw]
 	return o, ok
+}
+
+// KindObjectPath returns the path of the object of the kind name designates,
+// as the listings name a pool or a network: system/<kind>/<name> for a name
+// alone, the path itself for an object of another namespace, and "" when no
+// such object is installed, as for a section of the cluster configuration.
+func KindObjectPath(kind naming.Kind, name string) string {
+	p := naming.Path{Namespace: naming.NsSys, Kind: kind, Name: name}
+	if strings.Contains(name, "/") {
+		var err error
+		if p, err = naming.ParsePath(name); err != nil || p.Kind != kind {
+			return ""
+		}
+	}
+	if !p.Exists() {
+		return ""
+	}
+	return p.String()
 }

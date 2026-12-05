@@ -83,8 +83,8 @@ func configRbacRefusals(ctx echo.Context, p naming.Path, body []byte) []error {
 	return slices.DeleteFunc(l, func(err error) bool { return err == nil })
 }
 
-// systemRegistryRbac refuses a write of a registry, a store, an array or a
-// pool of the system namespace to whoever is not root, an administrator of
+// systemRegistryRbac refuses a write of a registry, a store, an array, a
+// pool or a switch of the system namespace to whoever is not root, an administrator of
 // that namespace included: the ones offered to every namespace from there
 // are root's, their keys read as root, and their endpoints not held to the
 // node.endpoint_rules, as the ones of a namespace are. A network is root's
@@ -93,7 +93,7 @@ func systemRegistryRbac(p naming.Path) error {
 	switch p.Kind {
 	case naming.KindNetwork:
 		return fmt.Errorf("%w: %s: a %s requires the root grant", ErrDenied, p, p.Kind)
-	case naming.KindRegistry, naming.KindStore, naming.KindArray, naming.KindPool:
+	case naming.KindRegistry, naming.KindStore, naming.KindArray, naming.KindPool, naming.KindSwitch:
 	default:
 		return nil
 	}
@@ -121,6 +121,10 @@ func networkNamespaceRbac(p naming.Path, cfg *xconfig.T) error {
 		group = driver.GroupArray
 	case naming.KindPool:
 		group = driver.GroupPool
+	case naming.KindSwitch:
+		// No switch driver is namespaced: the push logs in the switch
+		// with root's keys, from the nodes.
+		group = driver.GroupSwitch
 	default:
 		return nil
 	}
@@ -297,7 +301,7 @@ func stopToChange(ctx echo.Context, p naming.Path, body []byte, force bool) erro
 		return fmt.Errorf("new object: %s", err)
 	}
 	to := o.(object.Configurer).Config()
-	if err := object.CheckStopToChange(p.Kind, from, to, instanceStatusesOf(p)); err != nil {
+	if err := object.CheckStopToChangeOf(p, from, to, instanceStatusesOf(p), heldByOthersOf(p)); err != nil {
 		return fmt.Errorf("%w: %w", ErrDenied, err)
 	}
 	return nil
@@ -1314,7 +1318,7 @@ func assertSecReader(ctx echo.Context, namespace string) (bool, error) {
 // secretKeyKinds are the kinds whose keys are read as the ones of a sec: by
 // the administrators and the secret readers of the namespace, each read
 // audited.
-var secretKeyKinds = naming.NewKinds(naming.KindSec, naming.KindRegistry, naming.KindStore, naming.KindArray)
+var secretKeyKinds = naming.NewKinds(naming.KindSec, naming.KindRegistry, naming.KindStore, naming.KindArray, naming.KindSwitch)
 
 // auditSecRead logs, at the debug level, the read of the key values names of
 // the sec, registry, store or array p by the authenticated user, never the
@@ -1511,10 +1515,10 @@ func hasRoleAdminOn(grants rbac.Grants, namespace string) bool {
 // It reads the user configuration of this node, so it is asked on the node
 // that writes the key.
 //
-// A key of a registry, a store or an array of the system namespace is
+// A key of a registry, a store, an array or a switch of the system namespace is
 // root's to write, as the object is: see systemRegistryRbac.
 func assertUsrKeyWrite(ctx echo.Context, p naming.Path) (bool, error) {
-	if (p.Kind == naming.KindRegistry || p.Kind == naming.KindStore || p.Kind == naming.KindArray) && p.Namespace == naming.NsSys {
+	if (p.Kind == naming.KindRegistry || p.Kind == naming.KindStore || p.Kind == naming.KindArray || p.Kind == naming.KindSwitch) && p.Namespace == naming.NsSys {
 		return assertRoot(ctx)
 	}
 	if p.Kind != naming.KindUsr {

@@ -49,6 +49,12 @@ func TestRegistryReferences(t *testing.T) {
 		assert.ErrorContains(t, errs[0], "the registry prod/registry/corp does not share with the test namespace")
 	}
 	assert.Empty(t, check(conf("prod/registry/corp"), conf("prod/registry/corp")), "written before")
+	assert.Empty(t, check("", conf(".//corp")))
+	assert.Empty(t, check("", conf("system//mirror")))
+	errs = check("", conf("prod//corp"))
+	if assert.Len(t, errs, 1, "the kind implied, judged as the path") {
+		assert.ErrorContains(t, errs[0], "the registry prod/registry/corp does not share with the test namespace")
+	}
 
 	// The store object of a sync is judged the same way.
 	registryShared = func(p naming.Path, namespace string) bool {
@@ -62,6 +68,11 @@ func TestRegistryReferences(t *testing.T) {
 	assert.Empty(t, check("", sync("from ./sec/stores store#remote")), "a store of a sec is judged by the datastore rules")
 	errs = check("", sync("prod/store/remote"))
 	if assert.Len(t, errs, 1) {
+		assert.ErrorContains(t, errs[0], "the store prod/store/remote does not share with the test namespace")
+	}
+	assert.Empty(t, check("", sync("system//main")))
+	errs = check("", sync("prod//remote"))
+	if assert.Len(t, errs, 1, "the kind implied, judged as the path") {
 		assert.ErrorContains(t, errs[0], "the store prod/store/remote does not share with the test namespace")
 	}
 
@@ -120,4 +131,11 @@ func TestRegistryReferences(t *testing.T) {
 	assert.ErrorContains(t, networkNamespaceRbac(ns1(naming.KindPool), objectCfg(ns1(naming.KindPool), "[DEFAULT]\ntype = directory\n")), "a directory pool is an object of the system namespace")
 	assert.ErrorContains(t, networkNamespaceRbac(ns1(naming.KindPool), objectCfg(ns1(naming.KindPool), "[DEFAULT]\ntype = rados\nrbd_pool = rbd\n")), "a rados pool of a namespace rests on a ceph array")
 	assert.NoError(t, networkNamespaceRbac(ns1(naming.KindPool), objectCfg(ns1(naming.KindPool), "[DEFAULT]\ntype = rados\nrbd_pool = rbd\narray = ./array/ceph1\n")))
+
+	// A switch is root's, in the system namespace alone: no switch driver
+	// is one of a namespace.
+	sw := naming.Path{Namespace: "system", Kind: naming.KindSwitch, Name: "sansw1"}
+	assert.Error(t, systemRegistryRbac(sw), "a switch of the system namespace is root's")
+	assert.NoError(t, networkNamespaceRbac(sw, objectCfg(sw, "[DEFAULT]\ntype = brocade\n")))
+	assert.ErrorContains(t, networkNamespaceRbac(ns1(naming.KindSwitch), objectCfg(ns1(naming.KindSwitch), "[DEFAULT]\ntype = brocade\n")), "a brocade switch is an object of the system namespace, as system/switch/san1: no type is one of a namespace")
 }

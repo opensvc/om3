@@ -62,8 +62,18 @@ func addKindObjectCommands(cmd *cobra.Command, kind string) {
 		newCmdObjectPurge(kind),
 		newCmdTUI(kind),
 	)
-	if kind == "array" {
-		cmd.AddCommand(newCmdRegistryKey(kind))
+	if kind == "array" || kind == "switch" {
+		// The push of an array or a switch to the collector is a job
+		// of the object, on its schedule keyword, and the object holds
+		// the keys logging in it.
+		cmdObjectSchedule := newCmdObjectSchedule(kind)
+		cmdObjectSchedule.AddCommand(
+			newCmdObjectScheduleList(kind),
+		)
+		cmd.AddCommand(
+			newCmdRegistryKey(kind),
+			cmdObjectSchedule,
+		)
 	}
 	cmdObjectConfig.AddCommand(
 		commoncmd.NewCmdObjectConfigDoc(kind),

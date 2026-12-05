@@ -3,6 +3,7 @@ package object
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -216,4 +217,50 @@ func TestCheckStopToChangeSync(t *testing.T) {
 	err = CheckStopToChange(p.Kind, from, removed, running)
 	assert.ErrorIs(t, err, ErrStopToChange)
 	assert.ErrorContains(t, err, "delete sync#0: running on node1")
+}
+
+// The noaction tag added to a resource up is refused when it holds a value
+// there no other object holds, as the object would no longer stop it nor
+// hold its value. A value another object holds stays held: the tag is not
+// refused, as on a resource monitoring what another object set up.
+func TestCheckStopToChangeNoAction(t *testing.T) {
+	env := testhelper.Setup(t)
+	env.InstallFile("../../testdata/nodes_info.json", "var/nodes_info.json")
+	env.InstallFile("../../testdata/cluster.conf", "etc/cluster.conf")
+	_, err := SetClusterConfig()
+	require.NoError(t, err)
+
+	p, err := naming.ParsePath("test/svc/foo")
+	require.NoError(t, err)
+	cfgOf := func(s string) *xconfig.T {
+		t.Helper()
+		o, err := NewSvc(p, WithConfigData([]byte(s)), WithVolatile(true))
+		require.NoError(t, err)
+		return o.Config()
+	}
+	statuses := func(st status.T) map[string]*instance.Status {
+		return map[string]*instance.Status{"node1": {Resources: instance.ResourceStatuses{"fs#1": resource.Status{Status: st}}}}
+	}
+	from := cfgOf("[DEFAULT]\nnodes = node1\n[fs#1]\ntype = ext4\ndev = /dev/sdb\nmnt = /srv/a\n")
+	tagged := cfgOf("[DEFAULT]\nnodes = node1\n[fs#1]\ntype = ext4\ndev = /dev/sdb\nmnt = /srv/a\ntags = noaction\n")
+	taggedOnPeer := cfgOf("[DEFAULT]\nnodes = node1\n[fs#1]\ntype = ext4\ndev = /dev/sdb\nmnt = /srv/a\ntags@node2 = noaction\n")
+	heldByOthers := func(held ...string) HeldByOthers {
+		return func(h resource.ObjectHold, node string) bool {
+			return node == "node1" && slices.Contains(held, h.Value)
+		}
+	}
+
+	err = CheckStopToChangeOf(p, from, tagged, statuses(status.Up), nil)
+	require.ErrorIs(t, err, ErrStopToChange, "no other object known holding its values")
+	assert.Contains(t, err.Error(), "tag fs#1 noaction: up on node1, holding ")
+	assert.Contains(t, err.Error(), "/srv/a")
+
+	err = CheckStopToChangeOf(p, from, tagged, statuses(status.Up), heldByOthers("/srv/a"))
+	require.ErrorIs(t, err, ErrStopToChange, "the device still held by none other")
+	assert.NotContains(t, err.Error(), "/srv/a", "the mount point another object holds is not said")
+
+	assert.NoError(t, CheckStopToChangeOf(p, from, tagged, statuses(status.Up), heldByOthers("/srv/a", "/dev/sdb")), "every value held by another object")
+	assert.NoError(t, CheckStopToChangeOf(p, from, tagged, statuses(status.Down), nil), "a resource down")
+	assert.NoError(t, CheckStopToChangeOf(p, from, taggedOnPeer, statuses(status.Up), nil), "the tag on another node")
+	assert.NoError(t, CheckStopToChangeOf(p, tagged, from, statuses(status.Up), nil), "the tag removed: the hold conflicts judge it")
 }

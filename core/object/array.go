@@ -1,9 +1,12 @@
 package object
 
 import (
+	"github.com/opensvc/om3/v3/core/array"
 	"github.com/opensvc/om3/v3/core/keywords"
 	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/core/schedule"
 	"github.com/opensvc/om3/v3/util/funcopt"
+	"github.com/opensvc/om3/v3/util/hostname"
 	"github.com/opensvc/om3/v3/util/key"
 )
 
@@ -46,4 +49,33 @@ func NewArray(path naming.Path, opts ...funcopt.O) (*arrayObject, error) {
 
 func (t *arrayObject) KeywordLookup(k key.T, sectionType string) *keywords.Keyword {
 	return sectionKindKeywordLookup(k, naming.KindArray, sectionType)
+}
+
+// Schedules returns the jobs of the array: the push of its configuration to
+// the collector, on the schedule its schedule keyword says, as the node
+// pushes an array#<name> section of the cluster configuration. One node
+// runs it, the first of the nodes keyword that is up and reaches the
+// collector, another one when it is gone: the nodes keyword says which
+// nodes reach the array, and in which order they push it. An array whose
+// driver reports nothing, as ceph or freenas, has no job.
+func (t *arrayObject) Schedules() schedule.Table {
+	if !array.IsReporter(t.config.GetString(key.New("DEFAULT", "type"))) {
+		return schedule.NewTable()
+	}
+	k := key.New("DEFAULT", "schedule")
+	entry := schedule.Entry{
+		Config: schedule.Config{
+			Action:           "pusharray",
+			Key:              k.String(),
+			MaxParallel:      1,
+			RequireCollector: true,
+			OneInstance:      true,
+			Schedule:         t.config.GetString(k),
+			StatefileKey:     "last_push",
+		},
+		Node: hostname.Hostname(),
+		Path: t.path,
+	}
+	entry.LastRunAt = entry.LoadLast()
+	return schedule.NewTable(entry)
 }

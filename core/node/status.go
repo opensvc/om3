@@ -12,7 +12,7 @@ import (
 // in their status: a cluster whose nodes say different ones runs agents
 // that do not read the same configurations. om cluster config migrate waits
 // for every node to say the level of a kind before it writes objects of it.
-const Compat uint64 = CompatNetworkKind
+const Compat uint64 = CompatSwitchKind
 
 const (
 	// CompatStoreKind is the level of the agent knowing the registry and
@@ -26,6 +26,10 @@ const (
 	// CompatArrayKind is the level of the agent knowing the array and
 	// the pool object kinds, which came with the network one.
 	CompatArrayKind uint64 = 2
+
+	// CompatSwitchKind is the level of the agent knowing the switch
+	// object kind.
+	CompatSwitchKind uint64 = 3
 )
 
 // DataCompat is the level of the format of the data the nodes exchange in

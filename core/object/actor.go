@@ -589,6 +589,14 @@ func (t *actor) configureResource(r resource.Driver, rid string) error {
 				if o.Required {
 					return err
 				}
+				if errors.Is(err, xconfig.ErrRefusedValue) {
+					// A value written the keyword does not take is
+					// not the keyword unset: running the resource
+					// with its default, as a container with no
+					// command for a command with a quote left
+					// open, is not what the configuration says.
+					return fmt.Errorf("%s: %w", k, err)
+				}
 				if !errors.Is(err, xconfig.ErrNoValue) {
 					// An empty value is the keyword unset: the
 					// zero value of the attribute is meant.

@@ -12,11 +12,14 @@ import (
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/pool"
+	_ "github.com/opensvc/om3/v3/drivers/arrayceph"
 	"github.com/opensvc/om3/v3/drivers/arrayfreenas"
+	_ "github.com/opensvc/om3/v3/drivers/arraypure"
 	_ "github.com/opensvc/om3/v3/drivers/pooldirectory"
 	_ "github.com/opensvc/om3/v3/drivers/poolloop"
 	_ "github.com/opensvc/om3/v3/drivers/poolrados"
 	_ "github.com/opensvc/om3/v3/drivers/poolshm"
+	_ "github.com/opensvc/om3/v3/drivers/switchbrocade"
 	"github.com/opensvc/om3/v3/testhelper"
 	"github.com/opensvc/om3/v3/util/key"
 )
@@ -65,6 +68,38 @@ func TestTheArrayObjectsAreArrays(t *testing.T) {
 	bound = arrayfreenas.New()
 	array.Bind(bound, "a1", n.MergedConfig())
 	assert.Equal(t, "https://a1.example/api/v2.0", bound.Config().GetString(bound.Key("api")))
+}
+
+// The arrays a command lists or selects among are the arrays of the node,
+// then the array objects of the other namespaces by path, those of a driver
+// serving a namespace: a ceph array of a namespace is, a freenas one is not.
+// The arrays of the node, which the push reads by name, are the system ones.
+func TestListAllArraysHasTheArraysOfTheNamespaces(t *testing.T) {
+	env := testhelper.Setup(t)
+	clusterConf := "[cluster]\nname = c1\nsecret = 0123456789abcdef0123456789abcdef\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(clusterConf), 0o600))
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+	for p, conf := range map[string]string{
+		"system/array/ceph": "[DEFAULT]\ntype = ceph\nmon_host = 10.0.0.22\nclient_id = admin\n",
+		"test/array/ceph":   "[DEFAULT]\ntype = ceph\nmon_host = 10.0.0.22\nclient_id = test\n",
+		"test/array/fn":     "[DEFAULT]\ntype = freenas\napi = https://fn.example/api/v2.0\nusername = om\n",
+	} {
+		path, err := naming.ParsePath(p)
+		require.NoError(t, err)
+		o, err := object.NewArray(path, object.WithConfigData([]byte(conf)))
+		require.NoError(t, err)
+		require.NoError(t, o.Config().Commit())
+	}
+	n, err := object.NewNode(object.WithVolatile(true))
+	require.NoError(t, err)
+	assert.Equal(t, []object.ArrayItem{
+		{Name: "ceph", Type: "ceph", Path: "system/array/ceph"},
+	}, n.ListArrays())
+	assert.Equal(t, []object.ArrayItem{
+		{Name: "ceph", Type: "ceph", Path: "system/array/ceph"},
+		{Name: "ceph", Type: "ceph", Path: "test/array/ceph"},
+	}, n.ListAllArrays())
 }
 
 // The pools of the node are the pool#<name> sections of the cluster
@@ -197,4 +232,100 @@ func TestArrayObjectsNamed(t *testing.T) {
 	assert.Equal(t, []string{"system/array/vmax"}, object.ArrayObjectsNamed("000297600001").StrSlice())
 	assert.Empty(t, object.ArrayObjectsNamed("x2"), "the object name is not its name keyword")
 	assert.Empty(t, object.ArrayObjectsNamed(""))
+}
+
+// The push of an array is a job of the array object, on its schedule
+// keyword: the node schedules the one of an array#<name> section only, an
+// array object replacing the section of its name pushing it itself. An array
+// whose driver reports nothing, as freenas, has no job.
+func TestTheArrayObjectSchedulesItsPush(t *testing.T) {
+	env := testhelper.Setup(t)
+	clusterConf := "[cluster]\nname = c1\nsecret = 0123456789abcdef0123456789abcdef\n\n" +
+		"[array#a1]\ntype = pure\nclient_id = om\nschedule = @1d\n\n" +
+		"[array#a2]\ntype = pure\nclient_id = section\nschedule = @1d\n\n" +
+		"[array#f1]\ntype = freenas\napi = https://f1.example/api/v2.0\nusername = om\nschedule = @1d\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(clusterConf), 0o600))
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+	p := naming.Path{Namespace: naming.NsSys, Kind: naming.KindArray, Name: "a2"}
+	o, err := object.NewArray(p, object.WithConfigData([]byte("[DEFAULT]\ntype = pure\nclient_id = om\nschedule = @2d\n")))
+	require.NoError(t, err)
+	require.NoError(t, o.Config().Commit())
+	f2, err := object.NewArray(naming.Path{Namespace: naming.NsSys, Kind: naming.KindArray, Name: "f2"}, object.WithConfigData([]byte("[DEFAULT]\ntype = freenas\napi = https://f2.example/api/v2.0\nusername = om\nschedule = @2d\n")))
+	require.NoError(t, err)
+	require.NoError(t, f2.Config().Commit())
+	assert.Empty(t, f2.Schedules(), "freenas reports nothing: no push job")
+
+	table := o.Schedules()
+	require.Len(t, table, 1)
+	assert.Equal(t, "pusharray", table[0].Action)
+	assert.Equal(t, "@2d", table[0].Schedule)
+	assert.Equal(t, p, table[0].Path)
+	assert.True(t, table[0].RequireCollector)
+
+	n, err := object.NewNode(object.WithVolatile(true))
+	require.NoError(t, err)
+	keys := make([]string, 0)
+	for _, e := range n.Schedules() {
+		if e.Action == "pusharray" {
+			keys = append(keys, e.Key)
+		}
+	}
+	assert.Equal(t, []string{"array#a1.schedule"}, keys, "the section a2 is replaced by the object, f1 reports nothing")
+}
+
+// The switches of the node are the switch#<name> sections of the node and
+// cluster configuration, in their order, a switch object of the system
+// namespace replacing the section of its name, then the other switch objects
+// by name. A name alone names the object, or else the section. The push of
+// a switch object is its own job, which one of its nodes runs, the node
+// scheduling the one of a section the object does not replace.
+func TestTheSwitchObjectsAreSwitches(t *testing.T) {
+	env := testhelper.Setup(t)
+	clusterConf := "[cluster]\nname = c1\nsecret = 0123456789abcdef0123456789abcdef\n\n" +
+		"[switch#s1]\ntype = brocade\nname = s1.example\nusername = admin\nschedule = @1d\n\n" +
+		"[switch#s2]\ntype = brocade\nname = section.example\nusername = admin\nschedule = @1d\n"
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(clusterConf), 0o600))
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+	for _, name := range []string{"s2", "s3"} {
+		p := naming.Path{Namespace: naming.NsSys, Kind: naming.KindSwitch, Name: name}
+		o, err := object.NewSwitch(p, object.WithConfigData([]byte("[DEFAULT]\ntype = brocade\nname = "+name+".example\nusername = admin\npassword = from . key password\nschedule = @2d\n")))
+		require.NoError(t, err)
+		require.NoError(t, o.Config().Commit())
+		if name == "s2" {
+			table := o.Schedules()
+			require.Len(t, table, 1)
+			assert.Equal(t, "pushswitch", table[0].Action)
+			assert.Equal(t, "@2d", table[0].Schedule)
+			assert.Equal(t, p, table[0].Path)
+			assert.True(t, table[0].RequireCollector)
+			assert.True(t, table[0].OneInstance)
+		}
+	}
+	n, err := object.NewNode(object.WithVolatile(true))
+	require.NoError(t, err)
+	assert.Equal(t, []object.SwitchItem{
+		{Name: "s1", Type: "brocade"},
+		{Name: "s2", Type: "brocade", Path: "system/switch/s2"},
+		{Name: "s3", Type: "brocade", Path: "system/switch/s3"},
+	}, n.ListSwitches())
+
+	s2 := n.Switch("s2")
+	require.NotNil(t, s2)
+	assert.Equal(t, "system/switch/s2", s2.Path().String())
+	assert.Equal(t, "s2.example", s2.Config().GetString(key.New("DEFAULT", "name")), "the object, not the section")
+	s1 := n.Switch("switch#s1")
+	require.NotNil(t, s1)
+	assert.True(t, s1.Path().IsZero())
+	assert.Equal(t, "switch#s1", s1.Name())
+	assert.Nil(t, n.Switch("nope"))
+
+	keys := make([]string, 0)
+	for _, e := range n.Schedules() {
+		if e.Action == "pushswitch" {
+			keys = append(keys, e.Key)
+		}
+	}
+	assert.Equal(t, []string{"switch#s1.schedule"}, keys, "the section s2 is replaced by the object")
 }

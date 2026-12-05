@@ -74,6 +74,27 @@ var publishedHolds = func(p naming.Path) []publishedHold {
 	return l
 }
 
+// heldByOthersOf says whether an object other than p holds a hold of p on
+// a node, as the nodes published: a resource of p tagged noaction then
+// leaves it held.
+func heldByOthersOf(p naming.Path) object.HeldByOthers {
+	var others []publishedHold
+	return func(h resource.ObjectHold, node string) bool {
+		if others == nil {
+			others = publishedHolds(p)
+		}
+		for _, o := range others {
+			if !o.HeldOn(node) {
+				continue
+			}
+			if h.Excludes(o.Hold) || h.Hold == o.Hold {
+				return true
+			}
+		}
+		return false
+	}
+}
+
 // refuseHoldConflicts refuses the configuration body of the object at p when
 // its resources would hold, on the nodes of scope, a value another object's
 // resources hold there: a mount point, a block device, a volume group name,

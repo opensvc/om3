@@ -52,6 +52,8 @@ var (
 	ObjectActions = []string{
 		"compliance_auto",
 		"info",
+		"pusharray",
+		"pushswitch",
 		"resource_monitor",
 		"run",
 		"status",
@@ -111,11 +113,25 @@ func CmdArgs(e schedule.Entry) ([]string, error) {
 	case "pushasset":
 		tail = []string{"push", "asset"}
 	case "pusharray":
-		// The array is the section the schedule was read from.
-		tail = []string{"push", "array", e.RID()}
+		if e.Path.IsZero() {
+			// The array is the section the schedule was read from, which
+			// om array selects by its name, as an array object.
+			head = []string{"array"}
+			tail = []string{"-s", strings.TrimPrefix(e.RID(), "array#"), "push"}
+		} else {
+			// The array object the schedule was read from.
+			tail = []string{"push"}
+		}
 	case "pushswitch":
-		// The switch is the section the schedule was read from.
-		tail = []string{"push", "switch", e.RID()}
+		if e.Path.IsZero() {
+			// The switch is the section the schedule was read from,
+			// which om switch selects by its name, as a switch object.
+			head = []string{"switch"}
+			tail = []string{"-s", strings.TrimPrefix(e.RID(), "switch#"), "push"}
+		} else {
+			// The switch object the schedule was read from.
+			tail = []string{"push"}
+		}
 	case "pushdisks":
 		tail = []string{"push", "disk"}
 	case "pushpkg":

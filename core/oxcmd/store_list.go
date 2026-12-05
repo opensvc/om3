@@ -34,7 +34,7 @@ func (t *CmdStoreList) Run() error {
 		}
 		resp.JSON200.Items = items
 		return output.Renderer{
-			DefaultOutput: "tab=STORE:store,TYPE:type,URL:url,SHARE:share[*]",
+			DefaultOutput: "tab=STORE:store|ref,OBJECT:path,TYPE:type,URL:url,SHARE:share[*]",
 			Output:        t.Output,
 			Sort:          t.Sort,
 			Color:         t.Color,

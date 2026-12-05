@@ -15,7 +15,6 @@ import (
 type (
 	CmdStoreSnapshotList struct {
 		OptsGlobal
-		Store   string
 		Path    string
 		Cluster string
 	}
@@ -27,8 +26,20 @@ func (t *CmdStoreSnapshotList) Run() error {
 		return err
 	}
 	params := api.GetStoreSnapshotsParams{}
-	if t.Store != "" {
-		params.Store = &t.Store
+	if t.ObjectSelector != "" {
+		// The api reads the stores it is asked for: one store
+		// selected is read alone, rather than every store read and
+		// the others left out of the listing.
+		refs, err := storeRefs(context.Background(), c)
+		if err != nil {
+			return err
+		}
+		if refs, err = commoncmd.SelectStores(refs, func(s string) string { return s }, t.ObjectSelector); err != nil {
+			return err
+		}
+		if len(refs) == 1 {
+			params.Store = &refs[0]
+		}
 	}
 	if t.Path != "" {
 		params.Path = &t.Path
@@ -54,7 +65,7 @@ func (t *CmdStoreSnapshotList) Run() error {
 		resp.JSON200.Items = items
 		commoncmd.LocalStoreSnapshots(resp.JSON200.Items)
 		return output.Renderer{
-			DefaultOutput: "tab=STORE:store,PATH:path,CREATED_AT:created_at,SNAPSHOT:id,CLUSTER:cluster_name,NODE:node,MEMBERS:members[*],PROTECTED:protected,NOTE:note",
+			DefaultOutput: "tab=STORE:store|ref,PATH:path,CREATED_AT:created_at,SNAPSHOT:id,CLUSTER:cluster_name,NODE:node,MEMBERS:members[*],PROTECTED:protected,NOTE:note",
 			Output:        t.Output,
 			Sort:          t.Sort,
 			Color:         t.Color,

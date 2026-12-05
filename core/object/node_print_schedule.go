@@ -3,6 +3,7 @@ package object
 import (
 	"fmt"
 
+	"github.com/opensvc/om3/v3/core/array"
 	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/resourceid"
 	"github.com/opensvc/om3/v3/core/schedule"
@@ -44,7 +45,7 @@ func (t *Node) newScheduleEntry(action, section, rid, base string) schedule.Entr
 //
 // The action is fixed per driver group, where it used to be "push" followed by
 // the type of the section. One om command pushes every type of a group, "om
-// node push array" pushing a pure array and an hds array alike, so a name
+// array push" pushing a pure array and an hds array alike, so a name
 // carrying the type named a command nobody implements. It also made the entry
 // unrunnable: daemon/scheduler turns an action into an argv through a fixed
 // table, which a name built from configuration can never be in.
@@ -73,6 +74,16 @@ func (t *Node) Schedules() schedule.Table {
 	// rather than belonging to one, and the node configuration holds none of
 	// them. Reading only the node file found no section at all, so a schedule
 	// written for an array was never a schedule entry.
+	//
+	// An array or a switch object replaces the section of its name, and
+	// schedules its own push: the section's would push it twice.
+	replaced := make(map[string]bool)
+	for _, p := range arrayObjectPaths() {
+		replaced["array#"+p.Name] = true
+	}
+	for _, p := range switchObjectPaths() {
+		replaced["switch#"+p.Name] = true
+	}
 	for _, s := range t.MergedConfig().SectionStrings() {
 		rid, err := resourceid.Parse(s)
 		if err != nil {
@@ -83,7 +94,14 @@ func (t *Node) Schedules() schedule.Table {
 			// no schedule
 			continue
 		}
+		if replaced[s] {
+			continue
+		}
 		drvType := t.MergedConfig().GetString(key.T{Section: s, Option: "type"})
+		if rid.DriverGroup() == driver.GroupArray && !array.IsReporter(drvType) {
+			// Nothing to push.
+			continue
+		}
 		base := fmt.Sprintf("%s_%s_push", s, drvType)
 		e := t.newScheduleEntry(action, s, rid.String(), base)
 		table = table.Add(e)

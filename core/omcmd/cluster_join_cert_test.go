@@ -131,16 +131,17 @@ func TestCertFileNamesWithTheSecretOfTheClusterJoined(t *testing.T) {
 }
 
 // The cluster name and secret are read as the configurations are: ":" as
-// "=", and inline comments.
+// "=", and a '#' or ';' as part of the value.
 func TestClusterNameAndSecretSyntax(t *testing.T) {
 	for _, conf := range []string{
 		"[cluster]\nname = c1\nsecret = s3cr3t\n",
 		"[cluster]\nname: c1\nsecret: s3cr3t\n",
-		"[cluster]\nname = c1 ; the name\nsecret = s3cr3t # the secret\n",
 	} {
 		name, secret := clusterNameAndSecret([]byte(conf))
 		assert.Equal(t, "c1", name, conf)
 		assert.Equal(t, "s3cr3t", secret, conf)
 	}
+	_, secret := clusterNameAndSecret([]byte("[cluster]\nname = c1\nsecret = s3cr3t #;x\n"))
+	assert.Equal(t, "s3cr3t #;x", secret)
 	assert.True(t, certIssuedForClusterNodes(writeSecConf(t, "[DEFAULT]\nalt_names: {clusternodes}\n")))
 }

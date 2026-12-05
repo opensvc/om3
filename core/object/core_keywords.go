@@ -438,7 +438,7 @@ var keywordStore = keywords.Store{
 		Converter: xconfig.NodesConverter,
 		Default:   "*",
 		Inherit:   keywords.InheritHead,
-		Kind:      naming.NewKinds(naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindNscfg, naming.KindRegistry, naming.KindStore, naming.KindNetwork, naming.KindArray, naming.KindPool),
+		Kind:      naming.NewKinds(naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindNscfg, naming.KindRegistry, naming.KindStore, naming.KindNetwork, naming.KindArray, naming.KindPool, naming.KindSwitch),
 		Option:    "nodes",
 		Group:     objectGroupNodes.ID,
 		Scopable:  true,

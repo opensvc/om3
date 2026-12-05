@@ -260,6 +260,12 @@ func FlagMigratePools(flags *pflag.FlagSet, p *bool) {
 	flags.BoolVar(p, "pools", false, "make system/pool objects of the pool sections")
 }
 
+// FlagMigrateSwitches adds the --switches of the migration of the cluster
+// or node configuration, making switch objects of its switch sections.
+func FlagMigrateSwitches(flags *pflag.FlagSet, p *bool) {
+	flags.BoolVar(p, "switches", false, "make system/switch objects of the switch sections")
+}
+
 // FlagMigrateArrays adds the --arrays of the migration of the cluster
 // configuration, making array objects of its array sections.
 func FlagMigrateArrays(flags *pflag.FlagSet, p *bool) {

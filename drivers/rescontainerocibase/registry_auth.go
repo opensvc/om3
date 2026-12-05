@@ -162,12 +162,18 @@ func (t *BT) checkImageEndpoint() error {
 // names for an object of the namespace ns: ./registry/<name> for one of its
 // namespace, <namespace>/registry/<name> for another.
 func registryPath(s, ns string) (naming.Path, error) {
+	if namespace, name, ok := naming.CutKindRef(s); ok {
+		if namespace == "." {
+			namespace = ns
+		}
+		return naming.NewPath(namespace, naming.KindRegistry, name)
+	}
 	p, err := naming.ParsePathRel(s, ns)
 	if err != nil {
 		return p, err
 	}
 	if p.Kind != naming.KindRegistry {
-		return p, fmt.Errorf("%s is no registry, as ./registry/corp or system/registry/mirror", s)
+		return p, fmt.Errorf("%s is no registry, as .//corp, system//mirror or system/registry/mirror", s)
 	}
 	return p, nil
 }
@@ -175,8 +181,8 @@ func registryPath(s, ns string) (naming.Path, error) {
 // ValidRegistryRef refuses a registry keyword value naming no registry
 // object.
 func ValidRegistryRef(s string) error {
-	if strings.Count(s, naming.Separator) != 2 {
-		return fmt.Errorf("%s is no registry path, as ./registry/corp or system/registry/mirror", s)
+	if _, _, ok := naming.CutKindRef(s); !ok && strings.Count(s, naming.Separator) != 2 {
+		return fmt.Errorf("%s is no registry path, as .//corp, system//mirror or system/registry/mirror", s)
 	}
 	_, err := registryPath(s, "ns")
 	return err

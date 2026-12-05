@@ -254,8 +254,9 @@ func ParsePathOf(s, ns string) (Path, error) {
 // ParseRef returns the path of the object of kind a keyword referencing that
 // kind names for an object of the namespace ns. A name alone is the one the
 // cluster offers, system/<kind>/<name>, as it named a section of the cluster
-// configuration before the kind; ./<kind>/<name> is one of ns, and
-// <namespace>/<kind>/<name> one of another namespace.
+// configuration before the kind; <namespace>//<name> is one of the
+// namespace, the kind implied, .//<name> one of ns, and ./<kind>/<name> and
+// <namespace>/<kind>/<name> are the same written as paths.
 //
 // The object selectors mix kinds, so a name alone there is still a svc of
 // the root namespace: only a keyword fixing the kind defaults to system.
@@ -263,14 +264,73 @@ func ParseRef(s string, kind Kind, ns string) (Path, error) {
 	if !strings.Contains(s, Separator) {
 		return NewPath(NsSys, kind, s)
 	}
+	if namespace, name, ok := CutKindRef(s); ok {
+		if namespace == "." {
+			namespace = ns
+		}
+		return NewPath(namespace, kind, name)
+	}
 	p, err := ParsePathRel(s, ns)
 	if err != nil {
 		return p, err
 	}
 	if p.Kind != kind {
-		return p, fmt.Errorf("%s is no %s, as <name>, ./%s/<name> or system/%s/<name>", s, kind, kind, kind)
+		return p, fmt.Errorf("%s is no %s, as <name>, <namespace>//<name> or <namespace>/%s/<name>", s, kind, kind)
 	}
 	return p, nil
+}
+
+// KindRefSeparator separates the namespace and the name of an object whose
+// kind is implied, as by a keyword or a command of the kind: test//tar1 is
+// the store tar1 of the namespace test for a store keyword. No path holds
+// it, no element of a path being empty.
+const KindRefSeparator = Separator + Separator
+
+// CutKindRef returns the namespace and the name of s written
+// <namespace>//<name>, false when it is not.
+func CutKindRef(s string) (namespace, name string, ok bool) {
+	namespace, name, ok = strings.Cut(s, KindRefSeparator)
+	if !ok || namespace == "" || name == "" || strings.Contains(name, Separator) || strings.Contains(namespace, Separator) {
+		return "", "", false
+	}
+	return namespace, name, true
+}
+
+// KindRef returns the name a keyword names the object at p by, its kind
+// implied: its name alone in the system namespace, <namespace>//<name> in
+// another.
+func KindRef(p Path) string {
+	if p.Namespace == NsSys {
+		return p.Name
+	}
+	return p.Namespace + KindRefSeparator + p.Name
+}
+
+// KindRefOf returns the name a keyword names the object at the path s by,
+// as KindRef says, false for a value naming no object path, as a name alone,
+// which a path would read as a svc of the root namespace, or a network
+// address. The root namespace is named, root//corp, the path form
+// registry/corp being no name of a registry.
+func KindRefOf(s string) (string, bool) {
+	if !strings.Contains(s, Separator) {
+		return "", false
+	}
+	p, err := ParsePath(s)
+	if err != nil || p.Kind == KindNscfg {
+		return "", false
+	}
+	return KindRef(p), true
+}
+
+// IsOfferedBySystem says a name alone of an object of the kind, in a
+// keyword or a command of the kind, is the one of the system namespace,
+// which the cluster offers its namespaces.
+func (t Kind) IsOfferedBySystem() bool {
+	switch t {
+	case KindArray, KindNetwork, KindPool, KindRegistry, KindStore, KindSwitch, KindUsr:
+		return true
+	}
+	return false
 }
 
 func splitPath(s string) (namespace, kind, name string) {

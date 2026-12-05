@@ -260,10 +260,42 @@ func getBaseKeyUsage(priv interface{}) x509.KeyUsage {
 	return keyUsage
 }
 
+// oidEmailAddress is the emailAddress attribute of a subject (PKCS #9),
+// which openssl shows as emailAddress, and v2 set from the email keyword.
+var oidEmailAddress = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 9, 1}
+
 // subject is the subject of the certificates the sec issues, as its c, st,
-// l, o, ou and cn keywords say it. An attribute is at least a character long
-// (X.520): a keyword not set leaves its attribute out, rather than empty.
+// l, o, ou, cn and email keywords say it, in that order, as v2. An attribute
+// is at least a character long (X.520): a keyword not set leaves its
+// attribute out, rather than empty.
 func (t *sec) subject() pkix.Name {
+	name := t.subjectWithoutEmail()
+	if s := t.CertInfo("email"); s != "" {
+		name.ExtraNames = append(name.ExtraNames, emailAddressAttribute(s))
+	}
+	return name
+}
+
+// emailAddressAttribute is the emailAddress attribute of the address s, an
+// IA5String as PKCS #9 and RFC 5280 say, and openssl encodes it: Go would
+// encode a string holding a '@' as an UTF8String. An address not in ascii,
+// which an IA5String can not hold, is an UTF8String.
+func emailAddressAttribute(s string) pkix.AttributeTypeAndValue {
+	for _, c := range s {
+		if c > 127 {
+			return pkix.AttributeTypeAndValue{Type: oidEmailAddress, Value: s}
+		}
+	}
+	return pkix.AttributeTypeAndValue{
+		Type:  oidEmailAddress,
+		Value: asn1.RawValue{Class: asn1.ClassUniversal, Tag: asn1.TagIA5String, Bytes: []byte(s)},
+	}
+}
+
+// subjectWithoutEmail is the subject the sec issued its certificates with
+// before the email keyword was in it, the one of the c, st, l, o, ou and cn
+// keywords.
+func (t *sec) subjectWithoutEmail() pkix.Name {
 	var name pkix.Name
 	for _, attr := range []struct {
 		option string
@@ -298,12 +330,13 @@ func (t *sec) legacySubject() pkix.Name {
 }
 
 // isSubjectOf says cert has the subject the keywords of the sec say, in
-// either encoding the sec issued with: with the attributes not set left out,
-// or with them empty, as before. A self-signed certificate issued before the
-// sec recorded its serial numbers, as a ca migrated from v2, is told its own
-// by its subject, and one of them is the legacy one.
+// any form the sec issued with: with the attributes not set left out, the
+// email included or not, as before, or with them empty, as before that. A
+// self-signed certificate issued before the sec recorded its serial numbers,
+// as a ca migrated from v2, is told its own by its subject, and one of them
+// is the legacy one.
 func (t *sec) isSubjectOf(cert *x509.Certificate) bool {
-	for _, name := range []pkix.Name{t.subject(), t.legacySubject()} {
+	for _, name := range []pkix.Name{t.subject(), t.subjectWithoutEmail(), t.legacySubject()} {
 		if b, err := asn1.Marshal(name.ToRDNSequence()); err == nil && bytes.Equal(b, cert.RawSubject) {
 			return true
 		}
@@ -312,11 +345,13 @@ func (t *sec) isSubjectOf(cert *x509.Certificate) bool {
 }
 
 // keptRawSubject returns the subject of the certificate the sec holds when
-// it is the legacy one of its keywords, as they are: the next certificate is
-// issued with it, so a renewal changes no name. The subject of a ca is the
-// issuer of the certificates it signed, which a client matching the issuer
-// by name, as openssl does, would no longer chain to it. A keyword changed
-// since gives the certificate the subject it says.
+// it is a former one of its keywords, as they are: the one with the empty
+// attributes, or, for a ca, the one without the email. The next certificate
+// is issued with it, so a renewal changes no name. The subject of a ca is
+// the issuer of the certificates it signed, which a client matching the
+// issuer by name, as openssl does, would no longer chain to it. A keyword
+// changed since gives the certificate the subject it says, and a leaf takes
+// the email at its next issue.
 func (t *sec) keptRawSubject() []byte {
 	b, err := t.decode("certificate")
 	if err != nil || len(b) == 0 {
@@ -330,11 +365,16 @@ func (t *sec) keptRawSubject() []byte {
 	if err != nil {
 		return nil
 	}
-	legacy, err := asn1.Marshal(t.legacySubject().ToRDNSequence())
-	if err != nil || !bytes.Equal(cert.RawSubject, legacy) {
-		return nil
+	names := []pkix.Name{t.legacySubject()}
+	if cert.IsCA {
+		names = append(names, t.subjectWithoutEmail())
 	}
-	return cert.RawSubject
+	for _, name := range names {
+		if b, err := asn1.Marshal(name.ToRDNSequence()); err == nil && bytes.Equal(cert.RawSubject, b) {
+			return cert.RawSubject
+		}
+	}
+	return nil
 }
 
 // "cn", "c", "st", "l", "o", "ou", "email", "alt_names", "bits", "validity", "ca"

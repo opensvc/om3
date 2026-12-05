@@ -356,6 +356,11 @@ func tabColumns(outputs ...string) map[string]string {
 			if !ok || header == "" || expr == "" {
 				continue
 			}
+			// The column orders on its field, not on the format it is
+			// shown in, a size as a number of bytes.
+			if base, f, ok := strings.Cut(expr, "|"); ok && cellFormats[f] {
+				expr = base
+			}
 			if _, done := columns[strings.ToUpper(header)]; !done {
 				columns[strings.ToUpper(header)] = expr
 			}

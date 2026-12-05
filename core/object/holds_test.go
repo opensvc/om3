@@ -117,3 +117,39 @@ func TestHoldsDirectory(t *testing.T) {
 	}
 	assert.Equal(t, []string{"fs#1 mount point /srv/web/logs"}, got)
 }
+
+// A noaction resource holds nothing, never started nor stopped by the
+// object, as a noaction ip naming the node address: on the nodes it is
+// tagged noaction on, by its own tags or the ones of DEFAULT. A standby
+// resource is started on every node, and holds.
+func TestHoldsOfNoActionResources(t *testing.T) {
+	p, err := naming.ParsePath("ns1/svc/web")
+	require.NoError(t, err)
+	ips := func(conf string) map[string][]string {
+		m := make(map[string][]string)
+		for _, h := range holdsOf(t, p, conf, "n1", "n2") {
+			if h.Class == "ip address" {
+				m[h.RID] = h.Nodes
+			}
+		}
+		return m
+	}
+	assert.Equal(t, map[string][]string{"ip#2": {"n1", "n2"}, "ip#3": {"n1", "n2"}}, ips(`[DEFAULT]
+nodes = n1 n2
+[ip#1]
+type = host
+name = 10.0.0.5
+tags = noaction
+standby = true
+[ip#2]
+type = host
+name = 10.0.0.6
+standby = true
+[ip#3]
+type = host
+name = 10.0.0.7
+tags = foo
+`))
+	assert.Equal(t, map[string][]string{"ip#1": {"n2"}}, ips("[DEFAULT]\nnodes = n1 n2\n[ip#1]\ntype = host\nname = 10.0.0.5\ntags@n1 = noaction\n"), "noaction on n1 alone")
+	assert.Empty(t, ips("[DEFAULT]\nnodes = n1 n2\ntags = noaction\n[ip#1]\ntype = host\nname = 10.0.0.5\n"), "the tags of DEFAULT")
+}

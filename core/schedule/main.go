@@ -49,6 +49,13 @@ type (
 		// and say nothing anyone reads, so their runs are not logged
 		// unless the daemon runs with --debug or --trace.
 		Log bool `json:"log,omitempty"`
+
+		// OneInstance runs the action on one instance of the object, of
+		// the ones of its scope able to run it, rather than on each: the
+		// first node of the scope, in the order the nodes keyword says,
+		// up and reaching the collector when the action requires it.
+		// Another one runs it when that node is gone.
+		OneInstance bool `json:"one_instance,omitempty"`
 	}
 
 	Entry struct {
@@ -57,6 +64,11 @@ type (
 		NextRunAt time.Time   `json:"next_run_at"`
 		Node      string      `json:"node"`
 		Path      naming.Path `json:"path"`
+
+		// Reason says why the scheduler leaves the job unplanned, as on
+		// a node not running a job one instance runs: "runs on n1".
+		// It is empty for a job planned, or one no scheduler evaluated.
+		Reason string `json:"reason,omitempty"`
 	}
 )
 
@@ -74,7 +86,8 @@ func (c Config) Equal(other Config) bool {
 		c.StatefileKey == other.StatefileKey &&
 		slices.Equal(c.On, other.On) &&
 		c.Pace == other.Pace &&
-		c.Log == other.Log
+		c.Log == other.Log &&
+		c.OneInstance == other.OneInstance
 }
 
 func NewTable(entries ...Entry) Table {

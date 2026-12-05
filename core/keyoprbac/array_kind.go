@@ -34,5 +34,7 @@ func init() {
 		"rbd_namespace": {},
 	}
 	def.KindDefaults[naming.KindPool] = &rootRule
+	// A switch is an object of the system namespace alone, root's whole.
+	def.KindDefaults[naming.KindSwitch] = &rootRule
 	rules["DEFAULT"] = def
 }

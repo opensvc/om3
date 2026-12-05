@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -368,6 +371,28 @@ func (t *T) statusOfAddr(ctx context.Context, dev string) status.T {
 		t.Log().Tracef("ip not found on intf")
 		return status.Down
 	}
+	return t.statusOfMask(ip, dev)
+}
+
+// statusOfMask warns when the address up has no prefix length of the mask
+// its netmask says, or when it has none, as v2: a restart adds it with the
+// one expected.
+func (t *T) statusOfMask(ip net.IP, dev string) status.T {
+	m, err := t.ipmaskE()
+	if err != nil {
+		t.StatusLog().Warn("%s", err)
+		return status.Warn
+	}
+	expected, _ := m.Size()
+	found, err := prefixLensOf(ip, dev)
+	if err != nil {
+		t.StatusLog().Warn("%s", err)
+		return status.Warn
+	}
+	if !slices.Contains(found, expected) {
+		t.StatusLog().Warn("%s is on %s as %s, expected %s/%d", ip, dev, prefixesString(ip, found), ip, expected)
+		return status.Warn
+	}
 	return status.Up
 }
 
@@ -425,7 +450,7 @@ func (t *T) dropPrevious(previous net.IP) error {
 		return nil
 	}
 	t.Log().Infof("remove %s from %s, the address given up for %s", previous, dev, t._ipaddr)
-	return t.addrDel(fmt.Sprintf("%s/%d", previous, t.ipmaskOnes()), dev)
+	return t.removeOwn(previous, dev)
 }
 
 func (t *T) Provisioned(ctx context.Context) (provisioned.T, error) {
@@ -518,14 +543,26 @@ func (t *T) ipaddr() net.IP {
 // address is known: the mask of no address is not the mask of the address a
 // start draws, and a status read before the draw would leave it cached.
 func (t *T) ipmask() net.IPMask {
+	m, _ := t.ipmaskE()
+	return m
+}
+
+// ipmaskE returns the mask of the address, or why it has none: no address
+// yet, a netmask keyword that is no mask of the address, or no netmask set
+// and no address of its family on the interface to take the mask from.
+func (t *T) ipmaskE() (net.IPMask, error) {
 	if t._ipmask != nil {
-		return t._ipmask
+		return t._ipmask, nil
 	}
 	if t.ipaddr() == nil {
-		return nil
+		return nil, fmt.Errorf("no address")
 	}
-	t._ipmask = t.getIPMask()
-	return t._ipmask
+	m, err := t.getIPMask()
+	if err != nil {
+		return nil, err
+	}
+	t._ipmask = m
+	return m, nil
 }
 
 func (t *T) getIPNet() *net.IPNet {
@@ -535,29 +572,26 @@ func (t *T) getIPNet() *net.IPNet {
 	}
 }
 
-func (t *T) getIPMask() net.IPMask {
-	ip := t.ipaddr()
-	bits := getIPBits(ip)
-	if m, err := parseCIDRMask(t.Netmask, bits); err == nil {
-		return m
+// getIPMask returns the mask the netmask keyword says, or, unset, the mask
+// of the first address of the family of the address on the interface, as v2.
+// A netmask set and refused is not replaced by the one of the interface.
+func (t *T) getIPMask() (net.IPMask, error) {
+	bits := getIPBits(t.ipaddr())
+	if t.Netmask != "" {
+		return parseMask(t.Netmask, bits)
 	}
-	if m, err := parseDottedMask(t.Netmask); err == nil {
-		return m
-	}
-	// fallback to the mask of the first found ip on the intf
-	if m, err := t.defaultMask(bits); err == nil {
-		return m
-	}
-	return nil
+	return t.defaultMask(bits)
 }
 
 // defaultMask returns the mask of the first address of the interface in the
 // family of the address, of bits bits: the mask of an ipv4 address of the
-// interface is no mask for an ipv6 one.
+// interface is no mask for an ipv6 one. The interface is the one of the dev
+// keyword without its label: eth0 for eth0:1.
 func (t *T) defaultMask(bits int) (net.IPMask, error) {
-	intf, err := net.InterfaceByName(t.Dev)
+	dev, _ := resip.SplitDevLabel(t.Dev)
+	intf, err := net.InterfaceByName(dev)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("netmask not set, and %w to take it from", err)
 	}
 	addrs, err := intf.Addrs()
 	if err != nil {
@@ -570,9 +604,8 @@ func (t *T) defaultMask(bits int) (net.IPMask, error) {
 		}
 		return ipnet.Mask, nil
 	}
-	return nil, fmt.Errorf("no addr to guess mask from")
+	return nil, fmt.Errorf("netmask not set, and no ipv%d address on %s to take it from", ipVersion(bits), dev)
 }
-
 func (t Addrs) Has(ip net.IP) bool {
 	for _, addr := range t {
 		listIP, _, _ := net.ParseCIDR(addr.String())
@@ -583,39 +616,55 @@ func (t Addrs) Has(ip net.IP) bool {
 	return false
 }
 
-func parseCIDRMask(s string, bits int) (net.IPMask, error) {
-	if bits == 0 {
-		return nil, errors.New("invalid bits: 0")
+// parseMask returns the mask s says for an address of bits bits: a prefix
+// length, of 1 to bits, or, for an ipv4 address, a contiguous dotted mask.
+func parseMask(s string, bits int) (net.IPMask, error) {
+	if i, err := strconv.Atoi(s); err == nil {
+		if i < 1 || i > bits {
+			return nil, fmt.Errorf("netmask %s is no prefix length of an ipv%d address: 1 to %d", s, ipVersion(bits), bits)
+		}
+		return net.CIDRMask(i, bits), nil
 	}
-	i, err := strconv.Atoi(s)
-	if err != nil {
-		return nil, fmt.Errorf("invalid element in dotted mask: %s", err)
+	if bits != 32 {
+		return nil, fmt.Errorf("netmask %s is no prefix length of an ipv%d address: 1 to %d", s, ipVersion(bits), bits)
 	}
-	return net.CIDRMask(i, bits), nil
+	return parseDottedMask(s)
 }
 
+// parseDottedMask returns the ipv4 mask s says in dotted form, refusing one
+// that is not contiguous, as 255.0.255.0, or empty, as 0.0.0.0.
 func parseDottedMask(s string) (net.IPMask, error) {
-	m := []byte{}
-	l := strings.Split(s, ".")
-	if len(l) != 4 {
-		return nil, errors.New("invalid number of elements in dotted mask")
+	ip := net.ParseIP(s).To4()
+	if ip == nil || strings.Count(s, ".") != 3 {
+		return nil, fmt.Errorf("netmask %s is no prefix length, nor a dotted ipv4 mask", s)
 	}
-	for _, e := range l {
-		i, err := strconv.Atoi(e)
-		if err != nil {
-			return nil, fmt.Errorf("invalid element in dotted mask: %s", err)
-		}
-		m = append(m, byte(i))
+	m := net.IPMask(ip)
+	if ones, bits := m.Size(); bits == 0 || ones == 0 {
+		return nil, fmt.Errorf("netmask %s is no contiguous ipv4 mask", s)
 	}
 	return m, nil
 }
 
-func ipv4MaskString(m []byte) string {
-	if len(m) != 4 {
-		panic("ipv4Mask: len must be 4 bytes")
+// validateNetmask refuses a netmask keyword value no address takes: a
+// prefix length of 1 to 128, or a contiguous dotted ipv4 mask. Whether a
+// prefix length fits the family of the address is known once the address
+// is, at the start.
+func validateNetmask(s string) error {
+	if i, err := strconv.Atoi(s); err == nil {
+		if i < 1 || i > 128 {
+			return fmt.Errorf("netmask %s is no prefix length: 1 to 32 for an ipv4 address, 1 to 128 for an ipv6 one", s)
+		}
+		return nil
 	}
+	_, err := parseDottedMask(s)
+	return err
+}
 
-	return fmt.Sprintf("%d.%d.%d.%d", m[0], m[1], m[2], m[3])
+func ipVersion(bits int) int {
+	if bits == 32 {
+		return 4
+	}
+	return 6
 }
 
 func getIPBits(ip net.IP) (bits int) {
@@ -643,16 +692,142 @@ func (t *T) ipmaskOnes() int {
 	return ones
 }
 
+// start adds the address to the interface with the prefix length of its
+// mask, refusing to without one, as v2: an address added in /0 answers for
+// no network, and its stop never finds it again. The address added is
+// recorded, the one the stop removes.
 func (t *T) start(dev, label string) error {
-	addr := fmt.Sprintf("%s/%d", t.ipaddr(), t.ipmaskOnes())
-	return t.addrAdd(addr, dev, label)
+	m, err := t.ipmaskE()
+	if err != nil {
+		return err
+	}
+	ones, _ := m.Size()
+	addr := fmt.Sprintf("%s/%d", t.ipaddr(), ones)
+	if err := t.addrAdd(addr, dev, label); err != nil {
+		return err
+	}
+	if err := t.recordAdded(addr); err != nil {
+		t.Log().Warnf("record the address added, %s: %s: its stop removes the address with the prefix length its netmask says then", addr, err)
+	}
+	return nil
 }
 
 func (t *T) stopAddr(ctx context.Context, dev string) error {
 	if t.statusOfAddr(ctx, dev) == status.Down {
-		t.Log().Infof("%s is already down on %s", t.addrName(), t.Dev)
+		t.Log().Infof("%s is already down on %s", t.addrName(), dev)
+		t.forgetAdded()
 		return nil
 	}
-	addr := fmt.Sprintf("%s/%d", t.ipaddr(), t.ipmaskOnes())
-	return t.addrDel(addr, t.Dev)
+	return t.removeOwn(t.ipaddr(), dev)
+}
+
+// removeOwn removes the address ip from the interface dev with the prefix
+// length the resource added it with: the one recorded at its start, or, for
+// an address added by an agent recording none, the one its netmask says.
+// The address on the interface with another prefix length is not the one
+// the resource added, and is left there.
+func (t *T) removeOwn(ip net.IP, dev string) error {
+	if ip == nil {
+		return fmt.Errorf("no address to remove from %s", dev)
+	}
+	ones, err := t.ownPrefixLen(ip)
+	if err != nil {
+		return fmt.Errorf("%s is on %s, with no record of the prefix length it was added with: %w", ip, dev, err)
+	}
+	found, err := prefixLensOf(ip, dev)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(found, ones) {
+		return fmt.Errorf("%s is on %s as %s, not as the %s/%d this resource added: it is left there", ip, dev, prefixesString(ip, found), ip, ones)
+	}
+	if err := t.addrDel(fmt.Sprintf("%s/%d", ip, ones), dev); err != nil {
+		return err
+	}
+	t.forgetAdded()
+	return nil
+}
+
+// ownPrefixLen returns the prefix length the resource added ip with: the
+// one recorded, or the one of its mask.
+func (t *T) ownPrefixLen(ip net.IP) (int, error) {
+	if ones, ok := t.addedPrefixLen(ip); ok {
+		return ones, nil
+	}
+	m, err := t.ipmaskE()
+	if err != nil {
+		return 0, err
+	}
+	ones, _ := m.Size()
+	return ones, nil
+}
+
+// prefixLensOf returns the prefix lengths the address ip has on the
+// interface dev, none when it is not there.
+func prefixLensOf(ip net.IP, dev string) ([]int, error) {
+	i, err := net.InterfaceByName(dev)
+	if err != nil {
+		return nil, err
+	}
+	addrs, err := i.Addrs()
+	if err != nil {
+		return nil, err
+	}
+	l := make([]int, 0)
+	for _, addr := range addrs {
+		ipnet, ok := addr.(*net.IPNet)
+		if !ok || !ipnet.IP.Equal(ip) {
+			continue
+		}
+		ones, _ := ipnet.Mask.Size()
+		l = append(l, ones)
+	}
+	return l, nil
+}
+
+func prefixesString(ip net.IP, l []int) string {
+	s := make([]string, len(l))
+	for i, ones := range l {
+		s[i] = fmt.Sprintf("%s/%d", ip, ones)
+	}
+	return strings.Join(s, ", ")
+}
+
+// addedFile is the record of the address the start added, as ip/prefix
+// length, the one the stop removes.
+func (t *T) addedFile() string {
+	return filepath.Join(t.VarDir(), "added")
+}
+
+func (t *T) recordAdded(addr string) error {
+	p := t.addedFile()
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(p, []byte(addr+"\n"), 0o644)
+}
+
+// addedPrefixLen returns the prefix length recorded for ip, if the address
+// recorded is ip.
+func (t *T) addedPrefixLen(ip net.IP) (int, bool) {
+	b, err := os.ReadFile(t.addedFile())
+	if err != nil {
+		return 0, false
+	}
+	return parseAdded(string(b), ip)
+}
+
+func parseAdded(s string, ip net.IP) (int, bool) {
+	recorded, ipnet, err := net.ParseCIDR(strings.TrimSpace(s))
+	if err != nil || !recorded.Equal(ip) {
+		return 0, false
+	}
+	ones, _ := ipnet.Mask.Size()
+	return ones, true
+}
+
+func (t *T) forgetAdded() {
+	if err := os.Remove(t.addedFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Log().Warnf("forget the address added: %s", err)
+	}
 }

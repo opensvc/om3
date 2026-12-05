@@ -1,1 +1,8 @@
-Certificate Signing Request Email.
+The email address of the subject of the certificates the object issues and of
+its certificate signing requests, as their emailAddress attribute, after the
+`cn`. An acme sec also gives it to the acme directory as the contact of its
+account.
+
+A ca issued without it keeps its subject at its renewal, the issuer name of
+the certificates it signed: remove its `certificate` key and generate it again
+for a subject with the email.

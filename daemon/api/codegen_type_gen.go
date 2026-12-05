@@ -1239,6 +1239,21 @@ func (e StoreSnapshotListKind) Valid() bool {
 	}
 }
 
+// Defines values for SwitchListKind.
+const (
+	SwitchListKindSwitchList SwitchListKind = "SwitchList"
+)
+
+// Valid indicates whether the value is a known member of the SwitchListKind enum.
+func (e SwitchListKind) Valid() bool {
+	switch e {
+	case SwitchListKindSwitchList:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SyncSnapshotItemKind.
 const (
 	SyncSnapshotItemKindSyncSnapshotItem SyncSnapshotItemKind = "SyncSnapshotItem"
@@ -2624,9 +2639,13 @@ type Network struct {
 	Free    big.Int   `json:"free"`
 	Name    string    `json:"name"`
 	Network string    `json:"network"`
-	Size    big.Int   `json:"size"`
-	Type    string    `json:"type"`
-	Used    big.Int   `json:"used"`
+
+	// Path the network object, system/network/<name>, empty for a
+	// network#<name> section of the cluster configuration
+	Path string  `json:"path,omitempty"`
+	Size big.Int `json:"size"`
+	Type string  `json:"type"`
+	Used big.Int `json:"used"`
 }
 
 // NetworkAddress The addresses the resources of an object publish, the instances of
@@ -3327,6 +3346,11 @@ type Pool struct {
 	Name        string `json:"name"`
 	Node        string `json:"node"`
 
+	// Path the pool object, system/pool/<name> for a pool named by its name,
+	// empty for a pool#<name> section of the cluster configuration and
+	// the pools every node has
+	Path string `json:"path,omitempty"`
+
 	// Shared whether every node sees the same storage, as the nodes of an array
 	// pool do, so that what the cluster holds of it is what one node
 	// reports and not the sum of what they all report
@@ -3826,17 +3850,22 @@ type SANPathTarget struct {
 
 // Schedule defines model for Schedule.
 type Schedule struct {
-	Action             string     `json:"action"`
-	Key                string     `json:"key"`
-	LastRunAt          *time.Time `json:"last_run_at"`
-	MaxParallel        int        `json:"max_parallel"`
-	NextRunAt          *time.Time `json:"next_run_at"`
-	On                 []string   `json:"on"`
-	Pace               string     `json:"pace"`
-	Require            string     `json:"require"`
-	RequireCollector   bool       `json:"require_collector"`
-	RequireProvisioned bool       `json:"require_provisioned"`
-	Schedule           string     `json:"schedule"`
+	Action      string     `json:"action"`
+	Key         string     `json:"key"`
+	LastRunAt   *time.Time `json:"last_run_at"`
+	MaxParallel int        `json:"max_parallel"`
+	NextRunAt   *time.Time `json:"next_run_at"`
+	On          []string   `json:"on"`
+	Pace        string     `json:"pace"`
+
+	// Reason why the scheduler leaves the job unplanned, as on a node not
+	// running a job one instance of the object runs: "runs on n1".
+	// Empty for a job planned.
+	Reason             string `json:"reason,omitempty"`
+	Require            string `json:"require"`
+	RequireCollector   bool   `json:"require_collector"`
+	RequireProvisioned bool   `json:"require_provisioned"`
+	Schedule           string `json:"schedule"`
 }
 
 // ScheduleConfig defines model for ScheduleConfig.
@@ -3902,6 +3931,9 @@ type StoreConfig struct {
 type StoreItem struct {
 	// NodeStats The stats of the directory of each node, by node name, for a store keeping its runs in a directory of each node.
 	NodeStats *map[string]StoreStats `json:"node_stats,omitempty"`
+
+	// Path The store object, empty for a store#<name> section of the cluster configuration or of a sec.
+	Path string `json:"path,omitempty"`
 
 	// Share The namespaces whose objects may use the store, * for every one.
 	Share []string `json:"share"`
@@ -4037,6 +4069,28 @@ type SubsetConfig = instance.SubsetConfig
 
 // SubsetsConfig defines model for SubsetsConfig.
 type SubsetsConfig = []SubsetConfig
+
+// SwitchItem defines model for SwitchItem.
+type SwitchItem struct {
+	Name string `json:"name"`
+
+	// Path the switch object, system/switch/<name>, empty for a
+	// switch#<name> section of the node or cluster configuration
+	Path string `json:"path,omitempty"`
+	Type string `json:"type"`
+}
+
+// SwitchItems defines model for SwitchItems.
+type SwitchItems = []SwitchItem
+
+// SwitchList defines model for SwitchList.
+type SwitchList struct {
+	Items SwitchItems    `json:"items"`
+	Kind  SwitchListKind `json:"kind"`
+}
+
+// SwitchListKind defines model for SwitchList.Kind.
+type SwitchListKind string
 
 // SyncSnapshot defines model for SyncSnapshot.
 type SyncSnapshot struct {

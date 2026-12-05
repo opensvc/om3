@@ -34,6 +34,33 @@ paths:
         500:
           $ref: '#/components/responses/500'
 
+  /api/switch:
+    get:
+      operationId: GetSwitch
+      description: |
+        List the SAN switches of the node: the switch#<name> sections of
+        the node and cluster configuration, a switch object of the system
+        namespace replacing the section of its name, then the other switch
+        objects.
+      tags:
+        - switch
+      security:
+        - basicAuth: []
+        - bearerAuth: []
+      responses:
+        200:
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SwitchList'
+        401:
+          $ref: '#/components/responses/401'
+        403:
+          $ref: '#/components/responses/403'
+        500:
+          $ref: '#/components/responses/500'
+
   /api/auth/info:
     get:
       description: |
@@ -9023,6 +9050,41 @@ components:
         items:
           $ref: '#/components/schemas/ArrayItems'
 
+    SwitchItem:
+      type: object
+      required:
+        - name
+        - type
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+        path:
+          type: string
+          description: |
+            the switch object, system/switch/<name>, empty for a
+            switch#<name> section of the node or cluster configuration
+          x-go-type-skip-optional-pointer: true
+
+    SwitchItems:
+      type: array
+      items:
+        $ref: '#/components/schemas/SwitchItem'
+
+    SwitchList:
+      type: object
+      required:
+        - items
+        - kind
+      properties:
+        kind:
+          type: string
+          enum:
+            - SwitchList
+        items:
+          $ref: '#/components/schemas/SwitchItems'
+
     AuthAccessToken:
       type: object
       required:
@@ -10854,6 +10916,9 @@ components:
           additionalProperties:
             $ref: '#/components/schemas/ResourceConfig'
         schedules:
+          description: |
+            the jobs the scheduler runs for the instance: the ones of an
+            actor, and the push of an array object to the collector
           type: array
           items:
             $ref: '#/components/schemas/ScheduleConfig'
@@ -11610,6 +11675,12 @@ components:
       properties:
         name:
           type: string
+        path:
+          type: string
+          description: |
+            the network object, system/network/<name>, empty for a
+            network#<name> section of the cluster configuration
+          x-go-type-skip-optional-pointer: true
         type:
           type: string
         network:
@@ -12836,6 +12907,13 @@ components:
       properties:
         name:
           type: string
+        path:
+          type: string
+          description: |
+            the pool object, system/pool/<name> for a pool named by its name,
+            empty for a pool#<name> section of the cluster configuration and
+            the pools every node has
+          x-go-type-skip-optional-pointer: true
         node:
           type: string
         type:
@@ -14110,6 +14188,13 @@ components:
             type: string
         pace:
           type: string
+        reason:
+          description: |
+            why the scheduler leaves the job unplanned, as on a node not
+            running a job one instance of the object runs: "runs on n1".
+            Empty for a job planned.
+          type: string
+          x-go-type-skip-optional-pointer: true
 
     ScheduleConfig:
       type: object
@@ -14271,6 +14356,10 @@ components:
         store:
           type: string
           description: The reference to the store, as the store keyword of a sync.store resource and the store parameter of the store snapshot requests name it.
+        path:
+          type: string
+          description: The store object, empty for a store#<name> section of the cluster configuration or of a sec.
+          x-go-type-skip-optional-pointer: true
         type:
           type: string
         url:

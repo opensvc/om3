@@ -874,6 +874,9 @@ type ClientInterface interface {
 
 	// GetStoreSnapshots request
 	GetStoreSnapshots(ctx context.Context, params *GetStoreSnapshotsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetSwitch request
+	GetSwitch(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 }
 
 func (c *Client) GetArray(ctx context.Context, params *GetArrayParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -4106,6 +4109,18 @@ func (c *Client) DeleteStoreSnapshot(ctx context.Context, params *DeleteStoreSna
 
 func (c *Client) GetStoreSnapshots(ctx context.Context, params *GetStoreSnapshotsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetStoreSnapshotsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetSwitch(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetSwitchRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -22278,6 +22293,33 @@ func NewGetStoreSnapshotsRequest(server string, params *GetStoreSnapshotsParams)
 	return req, nil
 }
 
+// NewGetSwitchRequest generates requests for GetSwitch
+func NewGetSwitchRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/switch")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 func (c *Client) applyEditors(ctx context.Context, req *http.Request, additionalEditors []RequestEditorFn) error {
 	for _, r := range c.RequestEditors {
 		if err := r(ctx, req); err != nil {
@@ -23106,6 +23148,9 @@ type ClientWithResponsesInterface interface {
 
 	// GetStoreSnapshotsWithResponse request
 	GetStoreSnapshotsWithResponse(ctx context.Context, params *GetStoreSnapshotsParams, reqEditors ...RequestEditorFn) (*GetStoreSnapshotsResponse, error)
+
+	// GetSwitchWithResponse request
+	GetSwitchWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetSwitchResponse, error)
 }
 
 type GetArrayResponse struct {
@@ -31584,6 +31629,39 @@ func (r GetStoreSnapshotsResponse) ContentType() string {
 	return ""
 }
 
+type GetSwitchResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *SwitchList
+	JSON401      *N401
+	JSON403      *N403
+	JSON500      *N500
+}
+
+// Status returns HTTPResponse.Status
+func (r GetSwitchResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetSwitchResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetSwitchResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // GetArrayWithResponse request returning *GetArrayResponse
 func (c *ClientWithResponses) GetArrayWithResponse(ctx context.Context, params *GetArrayParams, reqEditors ...RequestEditorFn) (*GetArrayResponse, error) {
 	rsp, err := c.GetArray(ctx, params, reqEditors...)
@@ -33988,6 +34066,15 @@ func (c *ClientWithResponses) GetStoreSnapshotsWithResponse(ctx context.Context,
 		return nil, err
 	}
 	return ParseGetStoreSnapshotsResponse(rsp)
+}
+
+// GetSwitchWithResponse request returning *GetSwitchResponse
+func (c *ClientWithResponses) GetSwitchWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetSwitchResponse, error) {
+	rsp, err := c.GetSwitch(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetSwitchResponse(rsp)
 }
 
 // ParseGetArrayResponse parses an HTTP response from a GetArrayWithResponse call
@@ -48031,6 +48118,53 @@ func ParseGetStoreSnapshotsResponse(rsp *http.Response) (*GetStoreSnapshotsRespo
 			return nil, err
 		}
 		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest N401
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest N403
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest N500
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetSwitchResponse parses an HTTP response from a GetSwitchWithResponse call
+func ParseGetSwitchResponse(rsp *http.Response) (*GetSwitchResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetSwitchResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SwitchList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
 		var dest N401

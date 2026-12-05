@@ -134,11 +134,11 @@ func NewCommand(actions []Action, w io.Writer) (*cobra.Command, error) {
 // NewCommandAs is NewCommand, showing use as the words that reach these
 // actions.
 //
-// The tree of a driver is reached as "om array <name>", which is three words
-// and the name of nothing cobra knows. Use holds one word, because cobra reads
+// The tree of a driver is reached as "om array -s <name> native", which is
+// several words and the name of nothing cobra knows. Use holds one word, because cobra reads
 // the name of the command from it and substitutes that name in the usage line;
 // the display name annotation is what it builds the path of this command and
-// of every command under it from, and it takes all three words.
+// of every command under it from, and it takes all the words.
 func NewCommandAs(use string, actions []Action, w io.Writer) (*cobra.Command, error) {
 	root := &cobra.Command{
 		Use:           "array",
@@ -154,8 +154,8 @@ func NewCommandAs(use string, actions []Action, w io.Writer) (*cobra.Command, er
 
 	// This tree is a branch of om, not a program: "om completion" already
 	// writes the completion of the whole command line, and the one written
-	// here would be of a program named after an array. "om array <name>
-	// --help" says what the help command would say. Both entries only pad the
+	// here would be of a program named after an array. "om array -s
+	// <name> native --help" says what the help command would say. Both entries only pad the
 	// list of what an array answers to, so neither is offered.
 	//
 	// The help command is replaced rather than removed, which is the only way

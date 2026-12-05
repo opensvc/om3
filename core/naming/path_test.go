@@ -726,6 +726,9 @@ func TestARefNameAloneIsTheObjectOfTheSystemNamespace(t *testing.T) {
 		"system/store/fast": "system/store/fast",
 		"test/store/fast":   "test/store/fast",
 		"store/fast":        "store/fast",
+		"test//fast":        "test/store/fast",
+		".//fast":           "prod/store/fast",
+		"system//fast":      "system/store/fast",
 	} {
 		p, err := ParseRef(ref, KindStore, "prod")
 		require.NoError(t, err, ref)
@@ -733,4 +736,45 @@ func TestARefNameAloneIsTheObjectOfTheSystemNamespace(t *testing.T) {
 	}
 	_, err := ParseRef("./sec/fast", KindStore, "prod")
 	assert.ErrorContains(t, err, "no store")
+	for _, ref := range []string{"test//", "//fast", "a//b/c"} {
+		_, err := ParseRef(ref, KindStore, "prod")
+		assert.Error(t, err, ref)
+	}
+}
+
+// The listings of a kind name an object as a keyword does, the kind
+// implied: by its name in the system namespace, <namespace>//<name> in
+// another, which ParseRef reads back.
+func TestKindRef(t *testing.T) {
+	for _, p := range []Path{
+		{Namespace: NsSys, Kind: KindStore, Name: "tar1"},
+		{Namespace: "test", Kind: KindStore, Name: "tar1"},
+		{Namespace: NsRoot, Kind: KindArray, Name: "a1"},
+	} {
+		ref := KindRef(p)
+		got, err := ParseRef(ref, p.Kind, "prod")
+		require.NoError(t, err, ref)
+		assert.Equal(t, p, got, ref)
+	}
+	assert.Equal(t, "tar1", KindRef(Path{Namespace: NsSys, Kind: KindStore, Name: "tar1"}))
+	assert.Equal(t, "test//tar1", KindRef(Path{Namespace: "test", Kind: KindStore, Name: "tar1"}))
+}
+
+// A value naming an object path is named as a keyword names it, the root
+// namespace named; a name alone, which a path would read as a svc, and a
+// value naming no object path are not.
+func TestKindRefOf(t *testing.T) {
+	for s, want := range map[string]string{
+		"system/store/tar1": "tar1",
+		"test/store/tar1":   "test//tar1",
+		"registry/corp":     "root//corp",
+	} {
+		got, ok := KindRefOf(s)
+		assert.True(t, ok, s)
+		assert.Equal(t, want, got, s)
+	}
+	for _, s := range []string{"tar3", "10.0.0.0/24", "ns1/", "from ns1/sec/s1 store#x", "a/b/c/d"} {
+		_, ok := KindRefOf(s)
+		assert.False(t, ok, s)
+	}
 }

@@ -12,7 +12,8 @@ import (
 // GetArray lists the arrays of the cluster: the array#<name> sections of
 // the cluster configuration, in their order, an array object of the system
 // namespace replacing the section of its name, then the other array objects
-// by name.
+// by name, then the array objects of the other namespaces by path: the api
+// answers root alone, who sees them all.
 func (a *DaemonAPI) GetArray(ctx echo.Context, params api.GetArrayParams) error {
 	if v, err := assertRoot(ctx); !v {
 		return err
@@ -22,7 +23,7 @@ func (a *DaemonAPI) GetArray(ctx echo.Context, params api.GetArrayParams) error 
 		return JSONProblemf(ctx, http.StatusInternalServerError, "Internal Server Error", "get node object: %s", err)
 	}
 	items := make(api.ArrayItems, 0)
-	for _, arr := range n.ListArrays() {
+	for _, arr := range n.ListAllArrays() {
 		item := api.ArrayItem{
 			Name: arr.Name,
 			Type: arr.Type,

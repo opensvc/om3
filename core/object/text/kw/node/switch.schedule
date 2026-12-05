@@ -1,4 +1,15 @@
-Schedule parameter for the `pushswitch` node action, which inventories the
-switch and reports its configuration to the collector.
+The schedule of the push of the switch configuration to the collector, the
+`pushswitch` job.
+
+For a `switch#<name>` section, the job is the node's: each node reading the
+section runs it.
+
+For a switch object, the job is the object's, and one node runs it: the
+first node of its `nodes`, in the order they are written, that is up and
+reaches the collector, and the next one when that node is gone. The `nodes`
+keyword says which nodes reach the switch, and which one pushes it.
+
+`om node schedule list`, or `om system/switch/<name> schedule list` for a
+switch object, shows the job.
 
 See `usr/share/doc/schedule` for the schedule syntax.

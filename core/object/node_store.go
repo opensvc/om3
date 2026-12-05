@@ -48,6 +48,10 @@ type StoreItem struct {
 	Type  string `json:"type"`
 	URL   string `json:"url"`
 
+	// Path is the store object, empty for a store section of the
+	// cluster configuration or of a sec.
+	Path string `json:"path,omitempty"`
+
 	// Share are the namespaces whose objects may use the store: every
 	// one for a store of the cluster configuration, the namespace of the
 	// sec and the ones it shares with otherwise.
@@ -107,7 +111,8 @@ func (t *Node) Store(ref string, reader naming.Path) (backup.Driver, error) {
 // objectStore returns the driver of the store object ref names, a path, as
 // the object at reader uses it, zero for a node command: ./store/<name> for
 // a store of the namespace of reader, <namespace>/store/<name> for one of
-// another namespace, whose share admits the namespace of reader.
+// another namespace, whose share admits the namespace of reader, or the
+// same with the kind implied, .//<name> and <namespace>//<name>.
 //
 // A store object of a namespace is reached over the network, its address
 // held to the node.endpoint_rules for its scheme: the namespace chose it,
@@ -117,7 +122,11 @@ func (t *Node) Store(ref string, reader naming.Path) (backup.Driver, error) {
 func (t *Node) objectStore(ref string, reader naming.Path) (backup.Driver, error) {
 	var p naming.Path
 	var err error
-	if reader.IsZero() {
+	if _, _, ok := naming.CutKindRef(ref); ok {
+		// <namespace>//<name>, or .//<name> for one of the namespace
+		// of reader.
+		p, err = naming.ParseRef(ref, naming.KindStore, reader.Namespace)
+	} else if reader.IsZero() {
 		p, err = naming.ParsePath(ref)
 	} else {
 		p, err = naming.ParsePathRel(ref, reader.Namespace)
@@ -361,6 +370,7 @@ func (t *Node) ListStores() []StoreItem {
 			}
 			l = append(l, StoreItem{
 				Store: p.String(),
+				Path:  p.String(),
 				Type:  config.GetString(key.New(backup.ObjectSection, "type")),
 				URL:   config.GetString(key.New(backup.ObjectSection, "url")),
 				Share: share,

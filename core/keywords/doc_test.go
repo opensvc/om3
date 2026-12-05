@@ -78,3 +78,16 @@ func TestDriverKeywordsOfADriverOfEmptyTypeTheBinaryLacks(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []string{"name", "comment"}, options)
 }
+
+// The DEFAULT section of a pool takes the keywords of its type: the same
+// option of several types is told apart by its type.
+func TestDocHeadingsSayTheTypeOfTheDefaultKeywordsOfSeveralTypes(t *testing.T) {
+	store := Store{
+		{Section: "DEFAULT", Option: "fs_type", Types: []string{"rados", "vg"}},
+		{Section: "DEFAULT", Option: "fs_type", Types: []string{"loop"}},
+	}
+	assert.Equal(t, []string{
+		"## Keyword `fs_type` of section `DEFAULT` of type `rados|vg`",
+		"## Keyword `fs_type` of section `DEFAULT` of type `loop`",
+	}, docHeadings(t, store, "", "fs_type"))
+}

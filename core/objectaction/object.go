@@ -70,10 +70,22 @@ type (
 func New(opts ...funcopt.O) *T {
 	t := &T{}
 	_ = funcopt.Apply(t, opts...)
-	if t.NodeSelector != "" && t.DefaultOutput == "" && !t.defaultOutputSet {
-		t.DefaultOutput = "tab=OBJECT:path,NODE:nodename,SESSION_ID:data.session_id,EXEC_ID:data.exec_id"
+	if t.NodeSelector != "" {
+		t.setRemoteDefaultOutput()
 	}
 	return t
+}
+
+// remoteDefaultOutput is the default output of an action submitted to
+// nodes: the ids of the execs started, for their logs to be followed.
+const remoteDefaultOutput = "tab=OBJECT:path,NODE:nodename,SESSION_ID:data.session_id,EXEC_ID:data.exec_id"
+
+// setRemoteDefaultOutput makes the ids of the execs started the default
+// output, unless the command chose its own, an empty one included.
+func (t *T) setRemoteDefaultOutput() {
+	if t.DefaultOutput == "" && !t.defaultOutputSet {
+		t.DefaultOutput = remoteDefaultOutput
+	}
 }
 
 // WithObjectSelector expands into a selection of objects to execute
@@ -817,6 +829,11 @@ func (t T) DoRemote() error {
 			return fmt.Errorf("remote execution requires a node selector expression")
 		}
 		t.NodeSelector = hostname.Hostname()
+		// The action is submitted to that node as to one named: its
+		// results are the ids of the execs started, rendered so, and
+		// not as the structs they are, as ox <path> stop rendered
+		// them with no --node.
+		t.setRemoteDefaultOutput()
 	}
 
 	c, err := client.New(client.WithTimeout(0))

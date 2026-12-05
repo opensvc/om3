@@ -4,8 +4,6 @@ import (
 	"context"
 
 	"github.com/opensvc/om3/v3/core/object"
-	"github.com/opensvc/om3/v3/core/output"
-	"github.com/opensvc/om3/v3/core/rawconfig"
 )
 
 type (
@@ -25,20 +23,9 @@ func (t *CmdNodePushSwitches) Run() error {
 		return err
 	}
 	l, err := n.PushSwitches(context.Background(), t.Switch)
+	err = renderSwitchPushes(l, err, t.OptsGlobal)
 	if err != nil && t.IgnoreNoCollectorConfigured && isNoCollectorError(err) {
 		return nil
-	}
-	if len(l) > 0 {
-		if renderErr := (output.Renderer{
-			DefaultOutput: "tab=NAME:name,TYPE:type,COMMANDS:commands,VIA:via,ERROR:error",
-			Output:        t.Output,
-			Sort:          t.Sort,
-			Color:         t.Color,
-			Data:          l,
-			Colorize:      rawconfig.Colorize,
-		}).Print(); renderErr != nil {
-			return renderErr
-		}
 	}
 	return err
 }

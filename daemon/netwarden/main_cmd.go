@@ -204,7 +204,7 @@ func (e *entry) keepsOf(p naming.Path, published []netip.Addr) bool {
 // written anew.
 func (t *Manager) scan(p naming.Path) bool {
 	switch p.Kind {
-	case naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindCcfg, naming.KindNscfg, naming.KindRegistry, naming.KindStore, naming.KindNetwork, naming.KindArray, naming.KindPool:
+	case naming.KindCfg, naming.KindSec, naming.KindUsr, naming.KindCcfg, naming.KindNscfg, naming.KindRegistry, naming.KindStore, naming.KindNetwork, naming.KindArray, naming.KindPool, naming.KindSwitch:
 		// No resource, so no record: a node holds as many of them
 		// as of the others, and each tells its configuration and its
 		// status as the daemon starts.
