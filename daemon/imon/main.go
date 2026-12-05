@@ -102,6 +102,13 @@ type (
 		// was last seen carrying, see recordTombstone.
 		seenCarrying map[string]uuid.UUID
 
+		// seenDone is the last orchestration id the monitor of each peer
+		// was seen done with: a peer clears its monitor once every node
+		// is done, maybe before this node, the one accepting the
+		// orchestration, makes its verdict, and the cleared monitor of
+		// a peer ignored since then is held as is.
+		seenDone map[string]uuid.UUID
+
 		// killers are the tombstone records killing the local config,
 		// see refreshTombstones.
 		killers []tombstone.Killer

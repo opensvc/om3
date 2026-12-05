@@ -245,3 +245,34 @@ func TestTheMonitorSwitchHeldInAPauseIsPlannedAfter(t *testing.T) {
 	assert.Equal(t, []instance.MonitorState{instance.MonitorStateStopProgress, instance.MonitorStateEvicted, instance.MonitorStateStopFailure}, states, "the switch")
 	assert.Equal(t, instance.MonitorLocalExpectNone, m.state.LocalExpect, "its monitor disabled by the switch")
 }
+
+// A peer seen done with the orchestration, then cleared, as a peer clears
+// once every node is done, maybe before the verdict here, then ignored, took
+// its part: the orchestration does not fail on its cleared monitor held.
+// One never seen done still fails it.
+func TestAnOrchestrationAnIgnoredPeerClearedAfterDoneSucceeds(t *testing.T) {
+	newManager := func(peerSeenDone bool) *Manager {
+		m := newTestManager(&pubSpy{})
+		m.scopeNodes = []string{"node1", "node2"}
+		m.instConfig.Scope = m.scopeNodes
+		id := uuid.New()
+		m.state.GlobalExpect = instance.MonitorGlobalExpectStopped
+		m.state.OrchestrationID = id
+		m.state.OrchestrationIsDone = true
+		m.orchestrationPending = &msgbus.ObjectOrchestrationEnd{ID: id.String(), GlobalExpect: instance.MonitorGlobalExpectStopped}
+		apply := func(mon instance.Monitor) {
+			m.onRemoteInstanceMonitorUpdated(&msgbus.InstanceMonitorUpdated{Node: "node2", Value: mon})
+		}
+		apply(instance.Monitor{State: instance.MonitorStateIdle, GlobalExpect: instance.MonitorGlobalExpectStopped, OrchestrationID: id, OrchestrationIsDone: peerSeenDone})
+		apply(instance.Monitor{State: instance.MonitorStateIdle})
+		ignorePeer(m, "node2", true)
+		m.setOrchestrationVerdict()
+		return m
+	}
+
+	m := newManager(true)
+	assert.False(t, m.orchestrationPending.Failed, "node2 was seen done: %s", m.orchestrationPending.Error)
+
+	m = newManager(false)
+	assert.True(t, m.orchestrationPending.Failed, "node2 never seen done")
+}

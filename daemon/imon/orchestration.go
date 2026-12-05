@@ -256,6 +256,18 @@ func (t *Manager) resumeIdleAfterOrchestration() {
 	t.updateIfChange()
 }
 
+// noteDone records the orchestration id the monitor of node is done with.
+// The monitor of a peer ignored is not applied: none is recorded of it.
+func (t *Manager) noteDone(node string, mon instance.Monitor) {
+	if mon.OrchestrationID == uuid.Nil || !mon.OrchestrationIsDone {
+		return
+	}
+	if t.seenDone == nil {
+		t.seenDone = make(map[string]uuid.UUID)
+	}
+	t.seenDone[node] = mon.OrchestrationID
+}
+
 // setOrchestrationVerdict says on the end of the orchestration whether it did
 // what it was for.
 //
@@ -274,8 +286,11 @@ func (t *Manager) setOrchestrationVerdict() {
 		if t.ignoredPeers[nodename] && t.orchestrationPending.GlobalExpect != instance.MonitorGlobalExpectAborted {
 			// Not waited for, as its monitor is frozen: the
 			// orchestration ended without it, unless it was done before
-			// its data was ignored. The abort is all it had to take.
-			if !ok || !instMon.OrchestrationIsDone || instMon.OrchestrationID.String() != t.orchestrationPending.ID {
+			// its data was ignored, its monitor maybe cleared since. The
+			// abort is all it had to take.
+			doneHeld := ok && instMon.OrchestrationIsDone && instMon.OrchestrationID.String() == t.orchestrationPending.ID
+			doneSeen := t.seenDone[nodename].String() == t.orchestrationPending.ID
+			if !doneHeld && !doneSeen {
 				failures = append(failures, fmt.Sprintf("node %s runs another data format level: it did not take part", nodename))
 				continue
 			}

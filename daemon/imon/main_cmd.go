@@ -927,6 +927,7 @@ func (t *Manager) onForgetPeer(c *msgbus.ForgetPeer) {
 	delete(t.nodeStats, c.Node)
 	delete(t.nodeStatus, c.Node)
 	delete(t.ignoredPeers, c.Node)
+	delete(t.seenDone, c.Node)
 	t.onChange()
 }
 
@@ -970,6 +971,7 @@ func (t *Manager) onRemoteInstanceMonitorUpdated(c *msgbus.InstanceMonitorUpdate
 	t.log.Tracef("updated instance imon from peer node %s -> global expect:%s, state: %s", remote, instMon.GlobalExpect, instMon.State)
 	t.instMonitor[remote] = instMon
 	t.noteCarrying(remote, instMon)
+	t.noteDone(remote, instMon)
 	t.recordFilesSource(remote)
 	t.convergeGlobalExpectFromRemote()
 	t.updateOrchestrateUpdate()
