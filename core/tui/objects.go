@@ -214,6 +214,7 @@ func (t *App) updateObjects() {
 	nodesDaemonUptime := func(row int) { nodesPopulate(row, false, func(n string) string { return t.StrDaemonUptime(n) }) }
 	nodesUptime := func(row int) { nodesPopulate(row, false, func(n string) string { return t.StrNodeUptime(n) }) }
 	nodesVersion := func(row int) { nodesPopulate(row, false, func(n string) string { return t.StrNodeVersion(n) }) }
+	nodesCompat := func(row int) { nodesPopulate(row, false, func(n string) string { return t.StrNodeCompat(n) }) }
 
 	fmtSubElement := func(name string) string {
 		return separatorBar + name
@@ -269,6 +270,16 @@ func (t *App) updateObjects() {
 			Left:     HeaderCell{},
 			Right:    t.newRightHeaderCell("VERSION"),
 			Populate: nodesVersion,
+		})
+	}
+
+	// The nodes run different data format levels: each ignores the data of
+	// the nodes of another level, which the other rows then say nothing of.
+	if !t.Current.Cluster.Status.IsCompat {
+		objects = append(objects, HeaderObject{
+			Left:     HeaderCell{},
+			Right:    t.newRightHeaderCell("COMPAT"),
+			Populate: nodesCompat,
 		})
 	}
 
