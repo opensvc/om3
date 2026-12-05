@@ -580,6 +580,7 @@ func (t *Manager) worker() {
 
 	t.startedAt = time.Now()
 	t.registerUpgradeFromFlag()
+	t.loadPeerCompat()
 
 	// cluster nodes at the time the worker starts
 	initialNodes := t.config.GetStrings(key.New("cluster", "nodes"))

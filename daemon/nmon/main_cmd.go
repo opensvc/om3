@@ -526,26 +526,46 @@ func (t *Manager) onHeartbeatPeerCompatUpdated(c *msgbus.HeartbeatPeerCompatUpda
 	if c.Node == t.localhost {
 		return
 	}
-	t.addLivePeer(c.Node)
-	if c.Value.IsIgnored {
-		if t.ignoredPeers == nil {
-			t.ignoredPeers = make(map[string]bool)
-		}
-		if t.ignoredPeerLevels == nil {
-			t.ignoredPeerLevels = make(map[string]uint64)
-		}
-		t.ignoredPeers[c.Node] = true
-		t.ignoredPeerLevels[c.Node] = c.Value.DataCompat
-	} else {
-		delete(t.ignoredPeers, c.Node)
-		delete(t.ignoredPeerLevels, c.Node)
-	}
+	t.notePeerCompat(c.Node, c.Value)
 	// An upgrade waiting for its turn goes on when a peer is heard at a
 	// higher level, and the one this node ran before its daemon restarted
 	// ends once its peers all run its level.
 	if t.state.GlobalExpect == node.MonitorGlobalExpectUpgraded || t.upgradeFlagEnding != "" {
 		t.orchestrate()
 		t.updateIfChange()
+	}
+}
+
+// notePeerCompat records what peer says of its data format level: it is live,
+// and ignored or not.
+func (t *Manager) notePeerCompat(peer string, v node.PeerCompat) {
+	t.addLivePeer(peer)
+	if v.IsIgnored {
+		if t.ignoredPeers == nil {
+			t.ignoredPeers = make(map[string]bool)
+		}
+		if t.ignoredPeerLevels == nil {
+			t.ignoredPeerLevels = make(map[string]uint64)
+		}
+		t.ignoredPeers[peer] = true
+		t.ignoredPeerLevels[peer] = v.DataCompat
+	} else {
+		delete(t.ignoredPeers, peer)
+		delete(t.ignoredPeerLevels, peer)
+	}
+}
+
+// loadPeerCompat records the data format levels of the peers heard before the
+// subscription started, as imon and cstat do: published on a change only, a
+// level published before it is not published again. The publications of the
+// daemon start are buffered for the subscriptions to come, but the buffer
+// is flushed early once full.
+func (t *Manager) loadPeerCompat() {
+	for _, e := range node.CompatData.GetAll() {
+		if e.Node == t.localhost || e.Value == nil {
+			continue
+		}
+		t.notePeerCompat(e.Node, *e.Value)
 	}
 }
 

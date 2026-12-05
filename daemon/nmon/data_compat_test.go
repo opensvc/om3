@@ -265,3 +265,28 @@ func TestTheUpgradeAdoptedAgainIsEndedOnce(t *testing.T) {
 	m.settleUpgraded()
 	assert.Equal(t, 1, endsOf(publisher, id.String()))
 }
+
+// The levels of the peers heard before the subscription started are read
+// at start: their publication is not repeated, and a peer ignored missed
+// was out of the votes, a node orchestration accepted, and the upgrade of
+// the flag ended.
+func TestThePeerLevelsAreLoadedAtStart(t *testing.T) {
+	node.InitData()
+	t.Cleanup(node.InitData)
+	node.CompatData.Set("node1", &node.PeerCompat{DataCompat: node.DataCompat})
+	node.CompatData.Set("node2", &node.PeerCompat{DataCompat: node.DataCompat + 1, IsIgnored: true})
+
+	publisher := &recordingPublisher{}
+	m := newTestManager(publisher)
+	m.log = plog.NewDefaultLogger()
+	m.livePeers = map[string]bool{"node1": true}
+	m.nodeMonitor = map[string]node.Monitor{}
+	m.upgradeFlagEnding = uuid.New().String()
+
+	m.loadPeerCompat()
+	assert.True(t, m.livePeers["node2"], "node2 votes")
+	assert.Len(t, m.livePeers, 2, "the local node is not loaded as a peer")
+	assert.ErrorContains(t, m.dataCompatRefusal(node.MonitorGlobalExpectFrozen), "nodes node2 run another data format level")
+	m.tellUpgradeEndFromFlag()
+	assert.Zero(t, endsOf(publisher, m.upgradeFlagEnding), "node2 runs another level")
+}
