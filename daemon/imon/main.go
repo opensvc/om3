@@ -102,6 +102,13 @@ type (
 		// was last seen carrying, see recordTombstone.
 		seenCarrying map[string]uuid.UUID
 
+		// seenDone is the last orchestration id the monitor of each peer
+		// was seen done with: a peer clears its monitor once every node
+		// is done, maybe before this node, the one accepting the
+		// orchestration, makes its verdict, and the cleared monitor of
+		// a peer ignored since then is held as is.
+		seenDone map[string]uuid.UUID
+
 		// killers are the tombstone records killing the local config,
 		// see refreshTombstones.
 		killers []tombstone.Killer
@@ -129,9 +136,15 @@ type (
 		// flagged stopped for, see applyTombstoneIssue.
 		tombstoneStopped string
 
-		nodeMonitor   map[string]node.Monitor
-		nodeStats     map[string]node.Stats
-		nodeStatus    map[string]node.Status
+		nodeMonitor map[string]node.Monitor
+		nodeStats   map[string]node.Stats
+		nodeStatus  map[string]node.Status
+
+		// ignoredPeers holds the peers this node ignores the data of, for
+		// being of another data format level: their instance data is the
+		// last applied, frozen.
+		ignoredPeers map[string]bool
+
 		readyDuration time.Duration
 		scopeNodes    []string
 
@@ -315,6 +328,10 @@ type (
 		// Its Value is created/refreshed during func initResourceMonitor.
 		initialMonitorAction instance.MonitorAction
 
+		// monitorSwitchPaused says a monitor action switch was held for
+		// the pause of the orchestration, to plan again once it is over.
+		monitorSwitchPaused bool
+
 		// standbyResourceOrchestrate is the orchestrationResource for standby resources
 		standbyResourceOrchestrate orchestrationResource
 
@@ -436,6 +453,7 @@ func start(parent context.Context, qs pubsub.QueueSizer, p naming.Path, nodes []
 		nodeMonitor:   make(map[string]node.Monitor),
 		nodeStats:     make(map[string]node.Stats),
 		nodeStatus:    make(map[string]node.Status),
+		ignoredPeers:  make(map[string]bool),
 		priors:        make([]string, 0),
 		localhost:     localhost,
 		scopeNodes:    nodes,
@@ -506,6 +524,7 @@ func (t *Manager) startSubscriptions(qs pubsub.QueueSizer) {
 	filters.Add(&msgbus.AuditStart{})
 	filters.Add(&msgbus.AuditStop{})
 	filters.Add(&msgbus.ForgetPeer{})
+	filters.Add(&msgbus.HeartbeatPeerCompatUpdated{})
 	filters.Add(&msgbus.NodeConfigUpdated{}, t.labelLocalhost)
 	filters.Add(&msgbus.NodeMonitorUpdated{})
 	filters.Add(&msgbus.NodeRejoin{}, t.labelLocalhost)
@@ -569,6 +588,11 @@ func (t *Manager) worker(initialNodes []string) {
 	// Populate caches (published messages before subscription startup are lost)
 	for _, v := range node.StatusData.GetAll() {
 		t.nodeStatus[v.Node] = *v.Value
+	}
+	for _, v := range node.CompatData.GetAll() {
+		if v.Value.IsIgnored {
+			t.ignoredPeers[v.Node] = true
+		}
 	}
 	for _, v := range node.StatsData.GetAll() {
 		t.nodeStats[v.Node] = *v.Value
@@ -700,6 +724,8 @@ func (t *Manager) worker(initialNodes []string) {
 				t.standbyResourceOrchestrate.log = t.log.AddPrefix("standby resource: ")
 			case *msgbus.ForgetPeer:
 				t.onForgetPeer(c)
+			case *msgbus.HeartbeatPeerCompatUpdated:
+				t.onHeartbeatPeerCompatUpdated(c)
 			case *msgbus.InstanceStatusDeleted:
 				t.onInstanceStatusDeleted(c)
 			case *msgbus.NodeTombstoneUpdated:

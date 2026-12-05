@@ -29,6 +29,9 @@ func (t *Manager) onJoinRequest(c *msgbus.JoinRequest) {
 	if slices.Contains(nodes, candidate) {
 		t.log.Tracef("join request ignored already member")
 		t.publisher.Pub(&msgbus.JoinIgnored{CandidateNode: candidate}, labels...)
+	} else if err := t.clusterConfigChangeRefusal(); err != nil {
+		t.log.Warnf("join request denied: %s", err)
+		t.publisher.Pub(&msgbus.JoinError{CandidateNode: candidate, Reason: err.Error()}, labels...)
 	} else if err := t.addClusterNode(candidate); err != nil {
 		t.log.Warnf("join request denied: %s", err)
 		t.publisher.Pub(&msgbus.JoinError{CandidateNode: candidate, Reason: err.Error()}, labels...)
@@ -69,6 +72,9 @@ func (t *Manager) onLeaveRequest(c *msgbus.LeaveRequest) {
 	if !slices.Contains(nodes, candidate) {
 		t.log.Tracef("leave request ignored for not cluster member")
 		t.publisher.Pub(&msgbus.LeaveIgnored{CandidateNode: candidate}, labels...)
+	} else if err := t.clusterConfigChangeRefusal(); err != nil {
+		t.log.Warnf("leave request denied: %s", err)
+		t.publisher.Pub(&msgbus.LeaveError{CandidateNode: candidate, Reason: err.Error()}, labels...)
 	} else if err := t.removeClusterNode(candidate); err != nil {
 		t.log.Warnf("leave request denied: %s", err)
 		t.publisher.Pub(&msgbus.LeaveError{CandidateNode: candidate, Reason: err.Error()}, labels...)

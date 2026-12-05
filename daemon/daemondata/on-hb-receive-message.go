@@ -13,9 +13,18 @@ func (d *data) onReceiveHbMsg(msg *hbtype.Msg) {
 	if !d.acceptPeerRun(msg) {
 		return
 	}
+	if !d.acceptPeerCompat(msg) {
+		return
+	}
+	_, awaitFull := d.awaitFull[msg.Nodename]
 	switch msg.Kind {
 	case "patch":
 		d.setFromPeerMsg(msg.Nodename, msg.Kind, len(msg.Events), msg.Gen)
+		if awaitFull {
+			// the events of a peer ignored apply to data this node
+			// does not have: its full data is awaited.
+			return
+		}
 		if err := d.applyMsgEvents(msg); err != nil {
 			d.log.Errorf("apply message %s events from %s gens: %v: %s", msg.Kind, msg.Nodename, msg.Gen, err)
 		}
@@ -34,7 +43,7 @@ func (d *data) onReceiveHbMsg(msg *hbtype.Msg) {
 			d.log.Tracef("onReceiveHbMsg skipped %s from %s gens: %v (already have peer gen applied)", msg.Kind, msg.Nodename, msg.Gen)
 			return
 		}
-		if d.hbGens[d.localNode][msg.Nodename]+uint64(len(msg.Events)) >= msg.Gen[msg.Nodename] {
+		if !awaitFull && d.hbGens[d.localNode][msg.Nodename]+uint64(len(msg.Events)) >= msg.Gen[msg.Nodename] {
 			// We can apply events instead of full
 			previouslyApplied := d.hbGens[d.localNode][msg.Nodename]
 			if err := d.applyMsgEvents(msg); err != nil {
@@ -52,6 +61,8 @@ func (d *data) onReceiveHbMsg(msg *hbtype.Msg) {
 		}
 		if err := d.applyNodeData(msg); err != nil {
 			d.log.Errorf("apply message %s node data from %s gens: %v: %s", msg.Kind, msg.Nodename, msg.Gen, err)
+		} else {
+			d.onPeerFullApplied(msg)
 		}
 		onReceiveQueueOperationTotal.With(prometheus.Labels{"operation": "full"}).Inc()
 	case "ping":

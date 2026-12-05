@@ -317,6 +317,10 @@ func (t *Manager) onSetNodeMonitor(c *msgbus.SetNodeMonitor) {
 			t.log.Warnf("invalid set node monitor local expect: %s", *c.Value.GlobalExpect)
 			return nil
 		}
+		if err := t.dataCompatRefusal(*c.Value.GlobalExpect); err != nil {
+			t.log.Infof("%s", err)
+			return err
+		}
 		if *c.Value.GlobalExpect != node.MonitorGlobalExpectAborted {
 			for nodename, data := range t.nodeMonitor {
 				// A node left out of the orchestration is so whatever
@@ -407,6 +411,9 @@ func (t *Manager) onForgetPeer(c *msgbus.ForgetPeer) {
 	delete(t.nodeMonitor, c.Node)
 
 	delete(t.livePeers, c.Node)
+
+	delete(t.ignoredPeers, c.Node)
+	delete(t.ignoredPeerLevels, c.Node)
 
 	delete(t.cacheNodesInfo, c.Node)
 
@@ -508,14 +515,80 @@ func (t *Manager) onNodeMonitorDeleted(c *msgbus.NodeMonitorDeleted) {
 	t.onOrchestrationEndingCheck()
 }
 
+// onHeartbeatPeerCompatUpdated counts a peer heard as live, whether its data
+// is applied or ignored, for being of another data format level: the header
+// of its hb messages says it runs, which is what the quorum and the speaker
+// count. Not counted, a peer ignored, never applied as restarted at another
+// level, would be missing from the votes of the nodes it upgrades along
+// with, and a cluster upgraded node by node would split, each side
+// speaking.
+func (t *Manager) onHeartbeatPeerCompatUpdated(c *msgbus.HeartbeatPeerCompatUpdated) {
+	if c.Node == t.localhost {
+		return
+	}
+	t.notePeerCompat(c.Node, c.Value)
+	// An upgrade waiting for its turn goes on when a peer is heard at a
+	// higher level, and the one this node ran before its daemon restarted
+	// ends once its peers all run its level.
+	if t.state.GlobalExpect == node.MonitorGlobalExpectUpgraded || t.upgradeFlagEnding != "" {
+		t.orchestrate()
+		t.updateIfChange()
+	}
+}
+
+// notePeerCompat records what peer says of its data format level: it is live,
+// and ignored or not.
+func (t *Manager) notePeerCompat(peer string, v node.PeerCompat) {
+	t.addLivePeer(peer)
+	if v.IsIgnored {
+		if t.ignoredPeers == nil {
+			t.ignoredPeers = make(map[string]bool)
+		}
+		if t.ignoredPeerLevels == nil {
+			t.ignoredPeerLevels = make(map[string]uint64)
+		}
+		t.ignoredPeers[peer] = true
+		t.ignoredPeerLevels[peer] = v.DataCompat
+	} else {
+		delete(t.ignoredPeers, peer)
+		delete(t.ignoredPeerLevels, peer)
+	}
+}
+
+// loadPeerCompat records the data format levels of the peers heard before the
+// subscription started, as imon and cstat do: published on a change only, a
+// level published before it is not published again. The publications of the
+// daemon start are buffered for the subscriptions to come, but the buffer
+// is flushed early once full.
+func (t *Manager) loadPeerCompat() {
+	for _, e := range node.CompatData.GetAll() {
+		if e.Node == t.localhost || e.Value == nil {
+			continue
+		}
+		// A node removed while the daemon started may be recorded still:
+		// daemondata hears of the removal once the publications of the
+		// start are flushed, and forgets it then.
+		if !slices.Contains(t.clusterConfig.Nodes, e.Node) {
+			continue
+		}
+		t.notePeerCompat(e.Node, *e.Value)
+	}
+}
+
+// addLivePeer counts node as a live peer, until it is forgotten.
+func (t *Manager) addLivePeer(node string) {
+	if _, ok := t.livePeers[node]; ok {
+		return
+	}
+	t.livePeers[node] = true
+	t.log.Infof("new peer %s: new live peers: %v", node, t.livePeers)
+	t.updateSpeakerAndPublish()
+}
+
 func (t *Manager) onPeerNodeMonitorUpdated(c *msgbus.NodeMonitorUpdated) {
 	t.log.Tracef("updated nmon from node %s  -> %s", c.Node, c.Value.GlobalExpect)
 	t.nodeMonitor[c.Node] = c.Value
-	if _, ok := t.livePeers[c.Node]; !ok {
-		t.livePeers[c.Node] = true
-		t.log.Infof("new peer %s: new live peers: %v", c.Node, t.livePeers)
-		t.updateSpeakerAndPublish()
-	}
+	t.addLivePeer(c.Node)
 	t.convergeGlobalExpectFromRemote()
 	t.updateIfChange()
 	t.orchestrate()

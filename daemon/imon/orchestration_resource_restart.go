@@ -147,6 +147,11 @@ func (t *Manager) doMonitorAction(rid string, action instance.MonitorAction) {
 			t.log.Errorf("monitor action %s: %s", action, err)
 		}
 	case instance.MonitorActionSwitch:
+		if reason := t.dataCompatPause(); reason != "" {
+			// No peer would take the object over.
+			t.log.Warnf("monitor action %s skipped: %s", action, reason)
+			return
+		}
 		t.createPendingWithDuration(stopDuration)
 		t.disableMonitor("monitor action switch stopping")
 		// The instance stopped is evicted, and not start failed: no
@@ -155,6 +160,39 @@ func (t *Manager) doMonitorAction(rid string, action instance.MonitorAction) {
 		t.evictReason = t.switchReason(rid)
 		t.queueAction(t.crmStop, instance.MonitorStateStopProgress, instance.MonitorStateEvicted, instance.MonitorStateStopFailure)
 	}
+}
+
+// pauseMonitorSwitch holds the monitor action switch planned for rid while
+// the orchestration of the object is paused, and says so: no peer would take
+// the object over. The instance is left as it is, not evicted, and the action
+// marked as called, so that it is not planned again on every pass. The
+// switch is planned again once the pause is over.
+func (t *Manager) pauseMonitorSwitch(rid string) bool {
+	if t.initialMonitorAction != instance.MonitorActionSwitch {
+		return false
+	}
+	reason := t.dataCompatPause()
+	if reason == "" {
+		return false
+	}
+	t.log.Warnf("monitor action %s for resource %s held: %s", t.initialMonitorAction, rid, reason)
+	t.monitorSwitchPaused = true
+	t.state.MonitorActionExecutedAt = time.Now()
+	t.change = true
+	return true
+}
+
+// resumeMonitorSwitch plans again the monitor action switch held by
+// pauseMonitorSwitch once the pause is over: the resource still down calls
+// it on this pass.
+func (t *Manager) resumeMonitorSwitch() {
+	if !t.monitorSwitchPaused || t.dataCompatPause() != "" {
+		return
+	}
+	t.log.Infof("monitor action %s no longer held", t.initialMonitorAction)
+	t.monitorSwitchPaused = false
+	t.state.MonitorActionExecutedAt = time.Time{}
+	t.change = true
 }
 
 // switchReason says why the monitor action switch stops the instance: the
@@ -214,6 +252,8 @@ func (t *Manager) orchestrateResourceRestart() {
 		// discard non svc or vol
 		return
 	}
+
+	t.resumeMonitorSwitch()
 
 	// ignore during an orchestration tearing the instance down, or
 	// freezing it, as v2 did: a restart would race its actions, and the
@@ -341,6 +381,8 @@ func (t *Manager) orchestrateResourceRestart() {
 			t.log.Errorf("orchestrate resource plan for resource %s: %s", rid, err)
 			t.cancelResourceOrchestrateSchedules()
 			return
+		} else if needMonitorAction && t.pauseMonitorSwitch(rid) {
+			t.cancelResourceOrchestrateSchedules()
 		} else if needMonitorAction {
 			t.setLocalExpect(instance.MonitorLocalExpectEvicted, "monitor action evicting: %s", disableMonitorMsg)
 			t.doMonitorAction(rid, t.initialMonitorAction)
@@ -370,6 +412,8 @@ func (t *Manager) orchestrateResourceRestart() {
 				t.log.Errorf("orchestrate resource plan for resource %s: %s", rid, err)
 				t.cancelResourceOrchestrateSchedules()
 				return
+			} else if needMonitorAction && t.pauseMonitorSwitch(rid) {
+				t.cancelResourceOrchestrateSchedules()
 			} else if needMonitorAction {
 				t.setLocalExpect(instance.MonitorLocalExpectEvicted, "monitor action evicting: %s", disableMonitorMsg)
 				t.doMonitorAction(rid, t.initialMonitorAction)

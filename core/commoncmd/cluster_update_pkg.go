@@ -2,6 +2,10 @@ package commoncmd
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
@@ -11,6 +15,7 @@ import (
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/core/nodeaction"
 	"github.com/opensvc/om3/v3/core/nodeselector"
+	"github.com/opensvc/om3/v3/daemon/api"
 )
 
 type CmdClusterUpdatePkg struct {
@@ -49,6 +54,15 @@ cluster is not live.
 A node upgrading is in the "upgrade" state, which the peers treat as a
 maintenance: its data is kept while its daemon restarts, and the services it
 runs go on running.
+
+An upgrade to a new data format level ends the exchange of data between the
+nodes upgraded and the others: the nodes left upgrade then all at once, to
+exchange their data again as soon as can be, and the orchestration of the
+services is paused meanwhile. It is refused while a node runs a lower level
+than the node asked, which ignores the request: run "om node update pkg" on
+that node. A node whose daemon restarts freezes itself when its peers are not
+back within node.rejoin_grace_period: the nodes left frozen once the upgrade
+is over are said, to thaw with "om cluster thaw" once checked.
 
 The wait of --wait goes through the restart of the daemon the command talks
 to, and holds until every node is back idle: an hour at most by default, a
@@ -94,11 +108,50 @@ func (t *CmdClusterUpdatePkg) Run() error {
 		nodeaction.WithAsyncWatch(t.Watch),
 		nodeaction.WithAsyncFollow(t.Follow),
 		nodeaction.WithAsyncWaitFunc(func(ctx context.Context, c *client.T, id uuid.UUID, _ string) error {
-			return actionrouter.WaitOrchestrationThroughRestarts(ctx, c, id, nodes)
+			if err := actionrouter.WaitOrchestrationThroughRestarts(ctx, c, id, nodes); err != nil {
+				return err
+			}
+			if frozen := frozenNodes(ctx, c, nodes); len(frozen) > 0 {
+				fmt.Fprintln(os.Stderr, frozenNodesWarning(frozen))
+			}
+			return nil
 		}),
 		nodeaction.WithFormat(t.Output),
 		nodeaction.WithSort(t.Sort),
 		nodeaction.WithColor(t.Color),
 		nodeaction.WithLocal(false),
 	).Do()
+}
+
+// frozenNodes returns the nodes frozen once the upgrade is over, nothing when
+// they can not be read: the upgrade is done, and this is only what is left
+// to look at.
+func frozenNodes(ctx context.Context, c *client.T, nodes []string) []string {
+	resp, err := c.GetNodesWithResponse(ctx, &api.GetNodesParams{})
+	if err != nil || resp.StatusCode() != http.StatusOK || resp.JSON200 == nil {
+		return nil
+	}
+	frozen := make(map[string]bool)
+	for _, item := range resp.JSON200.Items {
+		if item.Data.Status != nil && !item.Data.Status.FrozenAt.IsZero() {
+			frozen[item.Meta.Node] = true
+		}
+	}
+	var l []string
+	for _, nodename := range nodes {
+		if frozen[nodename] {
+			l = append(l, nodename)
+		}
+	}
+	return l
+}
+
+// frozenNodesWarning says the nodes left frozen after the upgrade. A node
+// whose daemon restarts freezes itself when its peers are not all back
+// within node.rejoin_grace_period, as when the upgrade restarts them at
+// once, and as a node of a new data format level does, its peers not
+// upgraded yet not counted back: the upgrade succeeded all the same.
+func frozenNodesWarning(nodes []string) string {
+	return fmt.Sprintf("warning: the nodes %s are frozen: a node whose daemon restarts freezes itself when its peers are not back within node.rejoin_grace_period, as during an upgrade. Check them, then thaw with: om cluster thaw",
+		strings.Join(nodes, ", "))
 }

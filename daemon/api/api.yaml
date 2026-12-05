@@ -2,7 +2,7 @@ openapi: 3.0.0
 
 info:
   title: opensvc agent api
-  version: 4.8.0
+  version: 4.9.0
   description: |
     A date-time value carries the offset of the time zone of the node that
     produced it: the dates of a response gathering the data of several nodes,
@@ -10096,6 +10096,18 @@ components:
             - ping
             - full
             - patch
+        data_compat:
+          type: integer
+          format: uint64
+          description: |
+            The data format level the node says in its messages, 0 when not
+            known yet.
+        is_ignored:
+          type: boolean
+          description: |
+            The body of the messages of the node is ignored, for being of
+            another data format level than this node's: the data of the
+            node is the last applied.
 
     DaemonHeartbeatName:
       type: string

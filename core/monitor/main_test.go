@@ -71,6 +71,9 @@ func TestMonitorOutput(t *testing.T) {
 	for _, s := range []string{
 		"single-node",
 		"multi-node",
+		// node3 at another data format level than node1, node2 not
+		// heard yet
+		"multi-node-data-compat",
 	} {
 		t.Run(s, func(t *testing.T) {
 			hostname.SetHostnameForGoTest("node3")

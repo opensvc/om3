@@ -14,8 +14,29 @@ import (
 	"github.com/opensvc/om3/v3/util/pubsub"
 )
 
+// dropGraceReason returns why the drop of a stale peer is delayed by the
+// maintenance grace period, or "" when it is not:
+//
+//   - the peer is in a maintenance state (node.MonitorState.IsMaintenance),
+//     as a daemon restarting is;
+//   - the peer is ignored, for being of another data format level: it says
+//     nothing of its maintenance in the data this node ignores, and its node
+//     monitor is the last applied, frozen. Such a peer is one upgraded, or to
+//     be, and restarts for it.
+func dropGraceReason(peer string) string {
+	if peerMon := node.MonitorData.GetByNode(peer); peerMon != nil && peerMon.State.IsMaintenance() {
+		return "in maintenance state"
+	}
+	if compat := node.CompatData.GetByNode(peer); compat != nil && compat.IsIgnored {
+		return "of another data format level"
+	}
+	return ""
+}
+
 // peerDropper is responsible for dropping peer data on msgbus.NodeStale{Node: <peer>}.
-// If <peer> node is in a maintenance state (node.MonitorState.IsMaintenance), the drop is delayed until maintenanceGracePeriod is reached.
+// If <peer> node is in a maintenance state, or of another data format level
+// (see dropGraceReason), the drop is delayed until maintenanceGracePeriod is
+// reached.
 // The delayed <peer> node drop is canceled on msgbus.NodeAlive{Node: <peer>}.
 func peerDropper(ctx context.Context) {
 	databus := daemondata.FromContext(ctx)
@@ -58,7 +79,7 @@ func peerDropper(ctx context.Context) {
 	}
 
 	delayDropPeer := func(peer string) {
-		if peerMon := node.MonitorData.GetByNode(peer); peerMon != nil && peerMon.State.IsMaintenance() {
+		if reason := dropGraceReason(peer); reason != "" {
 			delay := maintenanceGracePeriod
 			if drop, ok := dropM[peer]; ok {
 				drop.cancel()
@@ -69,7 +90,7 @@ func peerDropper(ctx context.Context) {
 			}
 			dropCtx, cancel := context.WithTimeout(ctx, delay)
 			dropM[peer] = dropCall{cancel: cancel, at: time.Now()}
-			log.Infof("all hb rx stale for %s in maintenance state => delay drop peer node %s data", peer, peer)
+			log.Infof("all hb rx stale for %s %s => delay drop peer node %s data", peer, reason, peer)
 			go func(ctx context.Context, peer string) {
 				<-ctx.Done()
 				if ctx.Err() == context.Canceled {

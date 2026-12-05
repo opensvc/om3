@@ -10,7 +10,7 @@ type (
 	Gen map[string]uint64
 
 	Dataer interface {
-		Config | Monitor | san.Paths | Stats | Status | Gen
+		Config | Monitor | san.Paths | Stats | Status | Gen | PeerCompat
 	}
 
 	DataElement[T Dataer] struct {
@@ -55,6 +55,10 @@ var (
 
 	// GenData is the package data holder for all nodes statuses
 	GenData *Data[Gen]
+
+	// CompatData is the package data holder for the data format level
+	// each peer says in its hb messages.
+	CompatData *Data[PeerCompat]
 )
 
 func NewData[T Dataer]() *Data[T] {
@@ -105,6 +109,7 @@ func DropNode(nodename string) {
 	StatusData.Unset(nodename)
 	StatsData.Unset(nodename)
 	GenData.Unset(nodename)
+	CompatData.Unset(nodename)
 }
 
 // InitData reset package node data, it can be used for tests.
@@ -144,6 +149,12 @@ func InitData() {
 		defer GenData.Unlock()
 	}
 	GenData = NewData[Gen]()
+
+	if CompatData != nil {
+		CompatData.Lock()
+		defer CompatData.Unlock()
+	}
+	CompatData = NewData[PeerCompat]()
 }
 
 func (t *Gen) DeepCopy() *Gen {

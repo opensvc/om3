@@ -72,6 +72,8 @@ func newData() *data {
 		runID:              fmt.Sprintf("%s", startedAt),
 		peerRuns:           make(map[string]peerRun),
 		peerRunCandidates:  make(map[string]peerRunCandidate),
+		peerCompat:         make(map[string]node.PeerCompat),
+		awaitFull:          make(map[string]struct{}),
 		localNode:          localNode,
 		clusterNodes:       clusterNodes,
 		clusterData:        msgbus.NewClusterData(status.DeepCopy()),

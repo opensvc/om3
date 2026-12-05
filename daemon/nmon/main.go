@@ -144,6 +144,11 @@ type (
 		// behind is removed once and not looked for on every event.
 		upgradeFlagSettled bool
 
+		// upgradeFlagEnding is the id of the upgrade orchestration the
+		// flag file says this node ran before its daemon restarted, and
+		// whose end is to be told: see registerUpgradeFromFlag.
+		upgradeFlagEnding string
+
 		nodeMonitor map[string]node.Monitor
 
 		// clusterConfig is a cache of published ClusterConfigUpdated
@@ -157,9 +162,19 @@ type (
 		hbSecret hbsecret.Secret
 
 		// livePeers is a map of peer nodes
-		// exists when we receive msgbus.NodeMonitorUpdated
+		// exists when we receive msgbus.NodeMonitorUpdated or
+		// msgbus.HeartbeatPeerCompatUpdated
 		// removed when we receive msgbus.ForgetPeer
 		livePeers map[string]bool
+
+		// ignoredPeers holds the peers this node ignores the data of, for
+		// being of another data format level: their node monitor is the
+		// last applied, frozen, and they apply nothing of this node.
+		ignoredPeers map[string]bool
+
+		// ignoredPeerLevels holds the data format level of the peers
+		// ignored.
+		ignoredPeerLevels map[string]uint64
 
 		// networkSetupC receives the end of a network setup run off the
 		// loop.
@@ -285,7 +300,9 @@ func NewManager(drainDuration time.Duration, subQS pubsub.QueueSizer) *Manager {
 			APIVersion: api.Version(),
 			Compat:     node.Compat,
 		},
-		livePeers: map[string]bool{localhost: true},
+		livePeers:         map[string]bool{localhost: true},
+		ignoredPeers:      make(map[string]bool),
+		ignoredPeerLevels: make(map[string]uint64),
 
 		cacheNodesInfo: nodesinfo.M{localhost: {}},
 		labelLocalhost: pubsub.Label{"node", localhost},
@@ -460,6 +477,7 @@ func (t *Manager) startSubscriptions() {
 
 	sub.AddFilter(&msgbus.ForgetPeer{})
 	sub.AddFilter(&msgbus.HeartbeatMessageTypeUpdated{})
+	sub.AddFilter(&msgbus.HeartbeatPeerCompatUpdated{})
 	sub.AddFilter(&msgbus.HeartbeatRotateRequest{}, t.labelLocalhost)
 	sub.AddFilter(&msgbus.InstanceConfigUpdated{}, pubsub.Label{"path", naming.SecHb.String()})
 	sub.AddFilter(&msgbus.InstanceStatusDeleted{}, t.labelLocalhost)
@@ -561,6 +579,8 @@ func (t *Manager) worker() {
 	defer t.log.Tracef("done")
 
 	t.startedAt = time.Now()
+	t.registerUpgradeFromFlag()
+	t.loadPeerCompat()
 
 	// cluster nodes at the time the worker starts
 	initialNodes := t.config.GetStrings(key.New("cluster", "nodes"))
@@ -637,6 +657,8 @@ func (t *Manager) worker() {
 				t.onNetworkObjectChanged(c.Path)
 			case *msgbus.ForgetPeer:
 				t.onForgetPeer(c)
+			case *msgbus.HeartbeatPeerCompatUpdated:
+				t.onHeartbeatPeerCompatUpdated(c)
 			case *msgbus.JoinRequest:
 				t.onJoinRequest(c)
 			case *msgbus.HeartbeatRotateRequest:

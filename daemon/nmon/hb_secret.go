@@ -57,6 +57,12 @@ func (t *Manager) onHeartbeatRotateRequest(c *msgbus.HeartbeatRotateRequest) {
 		onRefused("some cluster nodes are offline")
 		return
 	}
+	if peers := t.ignoredPeerList(); len(peers) > 0 {
+		// The new secret goes to the peers in the data of this node,
+		// which they ignore: they would never take it.
+		onRefused(fmt.Sprintf("nodes %s run another data format level", strings.Join(peers, ", ")))
+		return
+	}
 	expectedChecksum := t.hbSecretChecksumByNodename[t.localhost]
 	if expectedChecksum == "" {
 		// secret version change been committed, we have to wait for the next event

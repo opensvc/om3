@@ -46,7 +46,9 @@ func (t *Manager) endOrchestrationWhenPeersCleared() {
 func (t *Manager) peersHolding(id string) []string {
 	var l []string
 	for node, instMon := range t.instMonitor {
-		if node == t.localhost {
+		if node == t.localhost || t.ignoredPeers[node] {
+			// The monitor of a peer ignored is frozen: it is not seen
+			// clearing anything.
 			continue
 		}
 		if instMon.OrchestrationID != uuid.Nil && instMon.OrchestrationID.String() == id {

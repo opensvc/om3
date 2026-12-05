@@ -1,0 +1,3 @@
+The data format level a peer says in its heartbeat messages is known or changed, or this node started or stopped ignoring the data of the peer.
+
+Published by the daemon data on the first message of a peer, when the level it says changes, when this node starts ignoring the body of its messages for being of another level, keeping the last data applied of the peer, and when the peer is back at the level of this node and its full data is applied. A reader tells from it which peers exchange their data with this node: an object with an instance on an ignored peer is orchestrated with the data of that instance frozen.

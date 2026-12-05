@@ -71,11 +71,34 @@ func (f Frame) sNodeSwapLine() string {
 
 func (f Frame) StrNodeStates(n string) string {
 	var sb strings.Builder
-	sb.WriteString(f.sNodeMonState(n))
+	monState := f.sNodeMonState(n)
+	sb.WriteString(monState)
+	if f.isNodeIgnored(n) {
+		if monState != "" {
+			sb.WriteString(",")
+		}
+		sb.WriteString(yellow("ignored"))
+	}
 	sb.WriteString(f.sNodeFrozen(n))
 	sb.WriteString(f.sNodeMonTarget(n))
 	sb.WriteString(f.StrNodeIssues(n))
 	return sb.String()
+}
+
+// isNodeIgnored says the local node ignores the data of node n, for running
+// another data format level: the other values of n are the last applied,
+// kept as they were.
+func (f Frame) isNodeIgnored(n string) bool {
+	local, ok := f.Current.Cluster.Node[f.Current.Daemon.Nodename]
+	if !ok {
+		return false
+	}
+	for _, m := range local.Daemon.Heartbeat.LastMessages {
+		if m.From == n {
+			return m.IsIgnored
+		}
+	}
+	return false
 }
 
 // StrNodeIssues marks a node whose configuration has something for a
@@ -149,7 +172,7 @@ func (f Frame) sNodeCompatLine() string {
 
 	for _, n := range f.Current.Cluster.Config.Nodes {
 		sb.WriteString("\t")
-		sb.WriteString(f.sNodeCompat(n))
+		sb.WriteString(f.StrNodeCompat(n))
 	}
 	return sb.String() + "\n"
 }
@@ -276,11 +299,35 @@ func (f Frame) sNodeMonTarget(n string) string {
 	return ""
 }
 
-func (f Frame) sNodeCompat(n string) string {
-	if val, ok := f.Current.Cluster.Node[n]; ok {
-		return fmt.Sprintf("%d", val.Status.Compat)
+// StrNodeCompat returns the data format level of node n, as the local node
+// hears it in its hb messages: the data of a peer of another level is not
+// applied, but its messages still say the level. A level other than the
+// local one is highlighted.
+func (f Frame) StrNodeCompat(n string) string {
+	level := f.nodeDataCompat(n)
+	if level == 0 {
+		return iconUndef
 	}
-	return iconUndef
+	s := fmt.Sprintf("%d", level)
+	if local := f.nodeDataCompat(f.Current.Daemon.Nodename); local != 0 && level != local {
+		return yellow(s)
+	}
+	return s
+}
+
+// nodeDataCompat returns the data format level of node n said in the last hb
+// message the local node got from it, 0 when not known.
+func (f Frame) nodeDataCompat(n string) uint64 {
+	local, ok := f.Current.Cluster.Node[f.Current.Daemon.Nodename]
+	if !ok {
+		return 0
+	}
+	for _, m := range local.Daemon.Heartbeat.LastMessages {
+		if m.From == n {
+			return m.DataCompat
+		}
+	}
+	return 0
 }
 
 func (f Frame) StrNodeVersion(n string) string {

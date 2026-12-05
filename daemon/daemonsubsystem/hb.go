@@ -36,6 +36,14 @@ type (
 
 		// Type the heartbeat message type used by node
 		Type string `json:"type"`
+
+		// DataCompat is the data format level the node says in its
+		// messages, 0 when not known yet.
+		DataCompat uint64 `json:"data_compat"`
+
+		// IsIgnored says the body of the messages of the node is ignored,
+		// for being of another data format level than this node's.
+		IsIgnored bool `json:"is_ignored"`
 	}
 
 	// HeartbeatStream defines model for Heartbeat Stream (a sending or receiving heartbeat).
