@@ -164,3 +164,45 @@ func TestTheAbortDoesNotWaitForTheMonitorOfAnIgnoredPeer(t *testing.T) {
 	ignorePeer(m, "node2", false)
 	assert.False(t, m.isConvergedGlobalExpect(), "node2 back is waited for again")
 }
+
+// An orchestration an ignored peer did not end, its global expect taken
+// before its data was ignored, fails: it is not waited for, and it never
+// took its part. The abort does not, nor an orchestration the peer was done
+// with before.
+func TestAnOrchestrationAnIgnoredPeerDidNotEndFails(t *testing.T) {
+	newManager := func(globalExpect instance.MonitorGlobalExpect, peerDone bool) *Manager {
+		m := newTestManager(&pubSpy{})
+		m.scopeNodes = []string{"node1", "node2"}
+		m.instConfig.Scope = m.scopeNodes
+		id := uuid.New()
+		m.state.GlobalExpect = globalExpect
+		m.state.OrchestrationID = id
+		m.state.OrchestrationIsDone = true
+		m.instMonitor["node2"] = instance.Monitor{
+			State:               instance.MonitorStateIdle,
+			GlobalExpect:        globalExpect,
+			OrchestrationID:     id,
+			OrchestrationIsDone: peerDone,
+		}
+		ignorePeer(m, "node2", true)
+		m.orchestrationPending = &msgbus.ObjectOrchestrationEnd{ID: id.String(), GlobalExpect: globalExpect}
+		m.setOrchestrationVerdict()
+		return m
+	}
+
+	m := newManager(instance.MonitorGlobalExpectStopped, false)
+	assert.True(t, m.orchestrationPending.Failed)
+	assert.Equal(t, "node node2 runs another data format level: it did not take part", m.orchestrationPending.Error)
+
+	m = newManager(instance.MonitorGlobalExpectStopped, true)
+	assert.False(t, m.orchestrationPending.Failed, "node2 was done before")
+
+	m = newManager(instance.MonitorGlobalExpectAborted, false)
+	assert.False(t, m.orchestrationPending.Failed, "the abort")
+
+	m = newManager(instance.MonitorGlobalExpectStopped, false)
+	delete(m.instMonitor, "node2")
+	m.orchestrationPending.Failed = false
+	m.setOrchestrationVerdict()
+	assert.True(t, m.orchestrationPending.Failed, "no monitor of node2 held")
+}

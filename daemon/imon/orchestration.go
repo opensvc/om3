@@ -271,6 +271,15 @@ func (t *Manager) setOrchestrationVerdict() {
 	failures := make([]string, 0)
 	for _, nodename := range t.scopeNodes {
 		instMon, ok := t.AllInstanceMonitors()[nodename]
+		if t.ignoredPeers[nodename] && t.orchestrationPending.GlobalExpect != instance.MonitorGlobalExpectAborted {
+			// Not waited for, as its monitor is frozen: the
+			// orchestration ended without it, unless it was done before
+			// its data was ignored. The abort is all it had to take.
+			if !ok || !instMon.OrchestrationIsDone || instMon.OrchestrationID.String() != t.orchestrationPending.ID {
+				failures = append(failures, fmt.Sprintf("node %s runs another data format level: it did not take part", nodename))
+				continue
+			}
+		}
 		if !ok {
 			continue
 		}
