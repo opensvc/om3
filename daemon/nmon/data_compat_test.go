@@ -282,6 +282,7 @@ func TestThePeerLevelsAreLoadedAtStart(t *testing.T) {
 	m.livePeers = map[string]bool{"node1": true}
 	m.nodeMonitor = map[string]node.Monitor{}
 	m.upgradeFlagEnding = uuid.New().String()
+	m.clusterConfig.Nodes = []string{"node1", "node2"}
 
 	m.loadPeerCompat()
 	assert.True(t, m.livePeers["node2"], "node2 votes")
@@ -289,4 +290,24 @@ func TestThePeerLevelsAreLoadedAtStart(t *testing.T) {
 	assert.ErrorContains(t, m.dataCompatRefusal(node.MonitorGlobalExpectFrozen), "nodes node2 run another data format level")
 	m.tellUpgradeEndFromFlag()
 	assert.Zero(t, endsOf(publisher, m.upgradeFlagEnding), "node2 runs another level")
+}
+
+// A node not in the cluster config at start is not loaded as a peer: removed
+// while the daemon started, its level was recorded before daemondata heard of
+// the removal, and it would vote until forgotten.
+func TestANonMemberLevelIsNotLoadedAtStart(t *testing.T) {
+	node.InitData()
+	t.Cleanup(node.InitData)
+	node.CompatData.Set("node2", &node.PeerCompat{DataCompat: node.DataCompat + 1, IsIgnored: true})
+	node.CompatData.Set("node3", &node.PeerCompat{DataCompat: node.DataCompat + 1, IsIgnored: true})
+
+	m := newTestManager(&recordingPublisher{})
+	m.log = plog.NewDefaultLogger()
+	m.livePeers = map[string]bool{"node1": true}
+	m.clusterConfig.Nodes = []string{"node1", "node2"}
+
+	m.loadPeerCompat()
+	assert.True(t, m.livePeers["node2"], "node2 votes")
+	assert.False(t, m.livePeers["node3"], "node3 is not a member")
+	assert.False(t, m.ignoredPeers["node3"], "node3 is not a member")
 }

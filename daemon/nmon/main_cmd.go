@@ -565,6 +565,12 @@ func (t *Manager) loadPeerCompat() {
 		if e.Node == t.localhost || e.Value == nil {
 			continue
 		}
+		// A node removed while the daemon started may be recorded still:
+		// daemondata hears of the removal once the publications of the
+		// start are flushed, and forgets it then.
+		if !slices.Contains(t.clusterConfig.Nodes, e.Node) {
+			continue
+		}
 		t.notePeerCompat(e.Node, *e.Value)
 	}
 }
