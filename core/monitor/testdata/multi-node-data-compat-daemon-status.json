@@ -397,7 +397,7 @@
         "monitor": {
           "global_expect": "none",
           "local_expect": "none",
-          "state": "idle",
+          "state": "maintenance",
           "global_expect_updated_at": "0001-01-01T00:00:00Z",
           "local_expect_updated_at": "0001-01-01T00:00:00Z",
           "state_updated_at": "2024-07-08T19:10:08.871643857+02:00",
@@ -420,7 +420,7 @@
           "api": 0,
           "arbitrators": {},
           "compat": 0,
-          "frozen_at": "0001-01-01T00:00:00Z",
+          "frozen_at": "2025-11-21T14:00:00Z",
           "gen": {
             "node1": 36,
             "node2": 28,
