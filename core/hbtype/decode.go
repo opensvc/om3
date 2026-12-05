@@ -28,7 +28,16 @@ type header struct {
 // Decode returns the message b holds: its header first, then its body. A
 // message saying no data format level, from an agent before it, is of
 // level 1.
+//
+// The body of a message of another data format level than this agent's is
+// not decoded: this agent can not read it, and decoding it would apply to
+// the data what it means another way, or fail. The message comes out with
+// its header only, its body said ignored.
 func Decode(b []byte) (Msg, error) {
+	return decode(b, node.DataCompat)
+}
+
+func decode(b []byte, local uint64) (Msg, error) {
 	var h header
 	if err := json.Unmarshal(b, &h); err != nil {
 		return Msg{}, fmt.Errorf("decode the message header: %w", err)
@@ -44,6 +53,10 @@ func Decode(b []byte) (Msg, error) {
 	}
 	if msg.DataCompat == 0 {
 		msg.DataCompat = 1
+	}
+	if msg.DataCompat != local {
+		msg.BodyIgnored = true
+		return msg, nil
 	}
 	if len(h.Events) > 0 {
 		var events map[string][]event.Event

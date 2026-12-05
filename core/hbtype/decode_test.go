@@ -72,3 +72,31 @@ func TestDecodeErrors(t *testing.T) {
 	_, err = Decode([]byte(`{"kind":"patch","nodename":"n2","events":["not events"]}`))
 	assert.ErrorContains(t, err, "events")
 }
+
+// The body of a message of another data format level is not decoded: its
+// header says who sent it, at which level, and that its body is ignored, a
+// body this agent could not read failing it no more.
+func TestTheBodyOfAnotherDataLevelIsIgnored(t *testing.T) {
+	b := []byte(`{"kind":"full","compat":2,"data_compat":3,"gen":{"n2":5},"updated_at":"2026-12-04T10:00:00Z","nodename":"n2","run_id":"run2","node_data":{"monitor":{"state":42}},"events":"not events"}`)
+	out, err := decode(b, 2)
+	require.NoError(t, err, "the body is not read")
+	assert.True(t, out.BodyIgnored)
+	assert.Equal(t, uint64(3), out.DataCompat)
+	assert.Equal(t, "full", out.Kind)
+	assert.Equal(t, "n2", out.Nodename)
+	assert.Equal(t, "run2", out.RunID)
+	assert.Equal(t, node.Gen{"n2": 5}, out.Gen)
+	assert.Nil(t, out.Events)
+	assert.Equal(t, node.Node{}, out.NodeData)
+
+	// An agent before the level, said 1, is ignored by an agent at 2.
+	out, err = decode([]byte(`{"kind":"ping","compat":1,"nodename":"n3"}`), 2)
+	require.NoError(t, err)
+	assert.True(t, out.BodyIgnored)
+	assert.Equal(t, uint64(1), out.DataCompat)
+
+	// At the level of this agent, the body is read.
+	out, err = decode([]byte(`{"kind":"ping","compat":1,"data_compat":2,"nodename":"n3"}`), 2)
+	require.NoError(t, err)
+	assert.False(t, out.BodyIgnored)
+}

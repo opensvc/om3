@@ -1,6 +1,7 @@
 package daemondata
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -199,4 +200,25 @@ func TestTheHbLastMessagesSayTheDataLevels(t *testing.T) {
 	assert.Equal(t, "ping", last.Type)
 
 	assert.Equal(t, uint64(0), d.hbLastMessageOf("n3").DataCompat, "a node not heard yet")
+}
+
+// A message of another data format level, as the hb drivers decode it, makes
+// its sender ignored, the data applied of it kept: the drivers no longer
+// read its body.
+func TestAMessageDecodedOfAnotherLevelMakesItsSenderIgnored(t *testing.T) {
+	d := newPeerCompatTestData(&tombstonePubSpy{})
+	in := peerCompatMsg("full", 12, time.Second)
+	in.DataCompat = node.DataCompat + 1
+	in.NodeData = node.Node{Status: node.Status{Agent: "of another level"}}
+	b, err := json.Marshal(in)
+	require.NoError(t, err)
+
+	msg, err := hbtype.Decode(b)
+	require.NoError(t, err)
+	require.True(t, msg.BodyIgnored)
+	d.onReceiveHbMsg(&msg)
+
+	assert.Equal(t, "applied", d.clusterData.Cluster.Node["n2"].Status.Agent, "the data applied is kept")
+	require.NotNil(t, node.CompatData.GetByNode("n2"))
+	assert.True(t, node.CompatData.GetByNode("n2").IsIgnored)
 }
