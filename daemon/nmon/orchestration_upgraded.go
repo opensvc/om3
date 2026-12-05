@@ -257,7 +257,8 @@ func (t *Manager) registerUpgradeFromFlag() {
 // registered from the flag file, once every peer runs the data format level
 // of this node, none ignored, and none of them runs the orchestration: the
 // upgrade is over. While a peer is ignored, one not upgraded yet, or one its
-// upgrade failed on, the orchestration is still running for this node.
+// upgrade failed on, or not heard, the orchestration is still running for
+// this node.
 func (t *Manager) tellUpgradeEndFromFlag() {
 	id := t.upgradeFlagEnding
 	if id == "" {
@@ -266,6 +267,15 @@ func (t *Manager) tellUpgradeEndFromFlag() {
 	if len(t.ignoredPeers) > 0 {
 		t.logUpgradeWait(fmt.Sprintf("end of orchestration %s: nodes %s run another data format level", id, strings.Join(t.ignoredPeerList(), ", ")))
 		return
+	}
+	for _, peer := range t.clusterConfig.Nodes {
+		if peer != t.localhost && !t.livePeers[peer] {
+			// Not heard since the daemon started, or forgotten: down,
+			// its upgrade failed or still running, or at another
+			// level, it is not seen upgraded.
+			t.logUpgradeWait(fmt.Sprintf("end of orchestration %s: node %s is not heard", id, peer))
+			return
+		}
 	}
 	for peer, mon := range t.nodeMonitor {
 		if peer != t.localhost && mon.OrchestrationID.String() == id {

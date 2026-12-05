@@ -214,7 +214,8 @@ func TestTheUpgradeOfTheFlagIsRegisteredAndEnded(t *testing.T) {
 	t.Cleanup(func() { rawconfig.Paths.Var = savedVar })
 	require.NoError(t, os.MkdirAll(filepath.Join(rawconfig.Paths.Var, "node"), 0o755))
 	m := newTestManager(publisher)
-	m.nodeMonitor = map[string]node.Monitor{}
+	m.clusterConfig.Nodes = []string{"node1", "node2"}
+	m.nodeMonitor = map[string]node.Monitor{"node2": {}}
 	m.livePeers = map[string]bool{"node1": true}
 	id := uuid.New()
 	require.NoError(t, m.writeUpgradeFlag(id.String()))
@@ -224,6 +225,10 @@ func TestTheUpgradeOfTheFlagIsRegisteredAndEnded(t *testing.T) {
 	require.True(t, ok, "registered")
 	assert.Equal(t, session.StateRunning, o.State)
 	assert.Equal(t, "upgraded", o.Expect)
+
+	// node2 not heard yet: down, or its upgrade still running.
+	m.settleUpgraded()
+	assert.Zero(t, endsOf(publisher, id.String()), "node2 not heard")
 
 	// node2 not upgraded yet.
 	hearNode2At(m, node.DataCompat-1)
@@ -241,6 +246,32 @@ func TestTheUpgradeOfTheFlagIsRegisteredAndEnded(t *testing.T) {
 	m.settleUpgraded()
 	assert.Equal(t, 1, endsOf(publisher, id.String()), "ended, once")
 	assert.FileExists(t, upgradeFlagFile(), "kept, against the orchestration adopted again")
+}
+
+// A peer ignored, then forgotten as stale, is not seen upgraded: the
+// orchestration of the flag goes on.
+func TestTheUpgradeOfTheFlagWaitsForAPeerForgotten(t *testing.T) {
+	publisher := &recordingPublisher{}
+	savedVar := rawconfig.Paths.Var
+	rawconfig.Paths.Var = t.TempDir()
+	t.Cleanup(func() { rawconfig.Paths.Var = savedVar })
+	require.NoError(t, os.MkdirAll(filepath.Join(rawconfig.Paths.Var, "node"), 0o755))
+	m := newTestManager(publisher)
+	m.clusterConfig.Nodes = []string{"node1", "node2"}
+	m.nodeMonitor = map[string]node.Monitor{"node2": {}}
+	m.livePeers = map[string]bool{"node1": true}
+	id := uuid.New()
+	require.NoError(t, m.writeUpgradeFlag(id.String()))
+	m.registerUpgradeFromFlag()
+
+	hearNode2At(m, node.DataCompat-1)
+	// What onForgetPeer forgets of it, without its quorum check.
+	delete(m.nodeMonitor, "node2")
+	delete(m.livePeers, "node2")
+	delete(m.ignoredPeers, "node2")
+	delete(m.ignoredPeerLevels, "node2")
+	m.settleUpgraded()
+	assert.Zero(t, endsOf(publisher, id.String()), "node2 forgotten")
 }
 
 // No flag, nothing registered.
