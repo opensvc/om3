@@ -307,21 +307,36 @@ func (p *parser) readValue(base int, in []byte) (string, int, int, bool) {
 
 // readContinuedValue appends to val the lines continuing it, which are the
 // ones starting with a space, a tab or a form feed.
+//
+// Lines of blanks are part of the value only between two lines of text: the
+// ones after its last line of text end it, and are left to the trivia of the
+// next element, as v2 (python configparser) stripped them. A line of blanks
+// after a key otherwise read as "1m\n    ", a value its keyword refuses.
 func (p *parser) readContinuedValue(val string, valueStart, valueEnd int) (string, int, int, bool) {
+	// The end of the last line of text, its newline included, where the
+	// parsing resumes when only lines of blanks follow it.
+	resume := p.pos
+	var blanks string
 	for !p.eof() {
 		lineStart := p.pos
 		line := p.readLine()
 		if len(line) == 0 || !isContinuationIndent(line[0]) {
-			p.pos = lineStart
 			break
 		}
 		content := line
 		if content[len(content)-1] == '\n' {
 			content = content[:len(content)-1]
 		}
-		val += "\n" + string(content)
+		if trimRightSpaceLen(string(content)) == 0 {
+			blanks += "\n" + string(content)
+			continue
+		}
+		val += blanks + "\n" + string(content)
+		blanks = ""
 		valueEnd = lineStart + len(content)
+		resume = p.pos
 	}
+	p.pos = resume
 	return val, valueStart, valueEnd, true
 }
 

@@ -968,6 +968,14 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
 ### Object Configuration
 
+* **A line of blanks after a key ends its value, as in v2:** a line of
+    spaces or tabs following `start_timeout = 1m` was read as a continuation,
+    and the value as `1m` followed by a newline and blanks, a duration the
+    keyword refuses: the keyword fell back to its default, then the create
+    and the validation refused the configuration. The lines of blanks after
+    the last line of text of a value are left out of it, as v2 (python
+    configparser) did; the ones between two lines of a continued value stay.
+
 * **A '#' or ';' in a value is part of it, as in v2:** the configuration
     files of the objects, the node and the cluster have no inline comments.
     A ` #` or ` ;` cut the value in v3 until now, quoted or not, so a
