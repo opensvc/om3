@@ -36,9 +36,11 @@ func (d *data) acceptPeerCompat(msg *hbtype.Msg) bool {
 				delete(gens, peer)
 			}
 		}
+		// Ignored first: the joined nodes published with its message
+		// type would list it otherwise.
+		d.setPeerCompat(peer, node.PeerCompat{DataCompat: msg.DataCompat, IsIgnored: true})
 		d.setHbMsgType(peer, msg.Kind)
 		d.setHbMsgPatchLength(peer, 0)
-		d.setPeerCompat(peer, node.PeerCompat{DataCompat: msg.DataCompat, IsIgnored: true})
 		return false
 	}
 	if _, ok := d.awaitFull[peer]; ok {

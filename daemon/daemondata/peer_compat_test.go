@@ -222,3 +222,28 @@ func TestAMessageDecodedOfAnotherLevelMakesItsSenderIgnored(t *testing.T) {
 	require.NotNil(t, node.CompatData.GetByNode("n2"))
 	assert.True(t, node.CompatData.GetByNode("n2").IsIgnored)
 }
+
+// A peer of another data format level is ignored before its message type is
+// published: its first message, a patch, does not list it among the joined
+// nodes, a node rejoining taking it as rejoined.
+func TestAnIgnoredPeerIsNotListedJoined(t *testing.T) {
+	spy := &tombstonePubSpy{}
+	d := newPeerCompatTestData(spy)
+	d.clusterNodes["n3"] = struct{}{}
+	msg := peerCompatMsg("patch", 3, time.Second)
+	msg.Nodename = "n3"
+	msg.RunID = "run3"
+	msg.Gen = node.Gen{"n3": 3, "n1": 5}
+	msg.DataCompat = node.DataCompat + 1
+	msg.BodyIgnored = true
+	d.onReceiveHbMsg(msg)
+
+	var found bool
+	for _, m := range spy.msgs {
+		if e, ok := m.(*msgbus.HeartbeatMessageTypeUpdated); ok && e.Node == "n3" {
+			found = true
+			assert.NotContains(t, e.JoinedNodes, "n3")
+		}
+	}
+	require.True(t, found, "the message type of n3 is published")
+}
