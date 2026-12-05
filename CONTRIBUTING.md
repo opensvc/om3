@@ -206,6 +206,32 @@ They are the public format of the daemon: the nodes of a cluster exchange them
 over the heartbeats, possibly between versions, and the web interface, the
 collector, the `ox template` templates and the scripts of the users read them.
 Renaming one breaks all of these at once, the collector without an error, as it
-reads the keys by name. A rename would have to publish both names for a
-version at least, and is not worth it for the name alone. A new collection
-follows the rule.
+reads the keys by name. A rename between the nodes is a change of their data
+format level, see below, and is not worth it for the name alone. A new
+collection follows the rule.
+
+## Bump node.DataCompat for a data format the nodes would misread
+
+`node.DataCompat`, in `core/node/status.go`, is the level of the format of the
+data the nodes exchange over the heartbeats: the node data of a full message,
+and the events of a patch. Every message says it in its header, `data_compat`,
+an agent before it saying none, which is level 1. It is not `node.Compat`,
+which says what configurations the agent reads, for `om cluster config
+migrate`.
+
+Bump it in the change that makes a node misread the data of a node of the
+level before, or the reverse: a key renamed or removed, a type changed, a value
+meaning something else. A key added that an agent before ignores, read as
+absent by the new agent, needs no bump.
+
+Do not read both formats. A node reads the data of its own level only: the
+body of a message of another level is not decoded, its sender is ignored, the
+data applied of it kept as it was, and the new agent carries no code for the
+format before. What an ignored peer runs is not known while the nodes run two
+levels, so the daemon keeps them safe meanwhile: the ha orchestration of the
+objects an ignored peer is in the scope of is paused, the node and object
+orchestrations are refused but the abort and the upgrade, an ignored peer
+heard still counts for the quorum, and `om cluster update pkg` upgrades the
+nodes left all at once. The nodes exchange their data again once they all run
+the new level. Say the bump in the CHANGELOG, as a cluster upgraded to it runs
+in this reduced way for the time of the upgrade.
