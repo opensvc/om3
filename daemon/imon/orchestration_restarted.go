@@ -73,10 +73,12 @@ func (t *Manager) orchestrateRestarted() {
 	case instance.MonitorStateFreezeProgress:
 	case instance.MonitorStateRunning:
 	case instance.MonitorStateStopProgress:
-	case instance.MonitorStateStopFailure:
+	case instance.MonitorStateShutdownProgress:
+	case instance.MonitorStateStopFailure, instance.MonitorStateShutdownFailure:
+		t.orchestrateRestartedOnStopFailed()
 	case instance.MonitorStateStartProgress:
-	case instance.MonitorStateStartFailure:
-	case instance.MonitorStateEvicted:
+	case instance.MonitorStateStartFailure, instance.MonitorStateEvicted:
+		t.orchestrateRestartedOnStartFailed()
 	default:
 		t.log.Errorf("don't know how to restart from %s", t.state.State)
 	}
@@ -157,6 +159,15 @@ func (t *Manager) orchestrateRestartedOnWaitPriors() {
 			t.priors = stringslice.Remove(t.priors, nodename)
 			continue
 		}
+		if instanceMonitor.OrchestrationIsDone && instanceMonitor.State.IsOneOf(instance.MonitorStatesFailure...) {
+			// The restart is rolling for the object to stay up: the
+			// instances after one that failed are left running, as v2
+			// did, rather than taken down by the same failure.
+			t.log.Infof("prior instance on %s is %s: local instance is not restarted -> set done", nodename, instanceMonitor.State)
+			t.priors = []string{}
+			t.doneAndIdle()
+			return
+		}
 		if instanceMonitor.State == instance.MonitorStateRestarted || instanceMonitor.OrchestrationIsDone {
 			continue
 		}
@@ -175,6 +186,61 @@ func (t *Manager) orchestrateRestartedOnStopped() {
 
 func (t *Manager) orchestrateRestartedOnShutdown() {
 	t.doTransitionAction(t.crmStartStandby, instance.MonitorStateStartProgress, instance.MonitorStateRestarted, instance.MonitorStateStartFailure)
+}
+
+// orchestrateRestartedOnStopFailed ends the restart on the instance whose
+// stop, or shutdown for a forced restart, failed.
+//
+// The instance monitor retries no failed action, so a restart that does not
+// end on the failure never ends: its requester waited until someone aborted
+// it, and was then told aborted, not failed. The failure state is kept, which
+// is what tells every node the orchestration failed, the end of an
+// orchestration being read from the state the instances drop its id with.
+//
+// An instance down is stopped all the same, and is started, as the stop half
+// of a placement does (see orchestratePlacedStopFromStopFailure).
+func (t *Manager) orchestrateRestartedOnStopFailed() {
+	if t.state.OrchestrationIsDone {
+		return
+	}
+	avail := t.instStatus[t.localhost].Avail
+	switch {
+	case t.state.State == instance.MonitorStateStopFailure && avail.Is(status.Down, status.StandbyDown):
+		t.loggerWithState().Infof("instance is down, whatever its stop reported -> start")
+		t.change = true
+		t.state.State = instance.MonitorStateStopSuccess
+	case t.state.State == instance.MonitorStateShutdownFailure && avail.Is(status.Down):
+		t.loggerWithState().Infof("instance is down, whatever its shutdown reported -> start")
+		t.change = true
+		t.state.State = instance.MonitorStateShutdownSuccess
+	default:
+		t.loggerWithState().Warnf("restart fails: instance is %s with avail %s -> set done", t.state.State, avail)
+		t.done()
+		t.clearPending()
+	}
+}
+
+// orchestrateRestartedOnStartFailed ends the restart on the instance whose
+// start failed, for the reason orchestrateRestartedOnStopFailed gives.
+//
+// A start can fail and leave the instance up anyway, a timeout on an object
+// whose resources did come up being the plain case: the instance is
+// restarted then, and ends as one whose start succeeded, its monitoring on.
+// The started orchestration draws the same line in startedFromStartFailed.
+func (t *Manager) orchestrateRestartedOnStartFailed() {
+	if t.state.OrchestrationIsDone {
+		return
+	}
+	if t.state.State == instance.MonitorStateStartFailure && t.isLocalStarted() {
+		t.loggerWithState().Infof("instance is up, whatever its start reported -> restarted")
+		t.change = true
+		t.state.State = instance.MonitorStateRestarted
+		t.orchestrateRestartedOnRestarted()
+		return
+	}
+	t.loggerWithState().Warnf("restart fails: instance is %s -> set done", t.state.State)
+	t.done()
+	t.clearPending()
 }
 
 func (t *Manager) orchestrateRestartedOnRestarted() {
