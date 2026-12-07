@@ -608,7 +608,7 @@ type (
 		JoinedNodes []string `json:"joined_nodes" yaml:"joined_nodes"`
 
 		// InstalledGens are the current installed node gens
-		InstalledGens node.Gen `json:"installed_gens" yaml:"installed_gens"`
+		InstalledGens node.Gen `json:"installed_gen" yaml:"installed_gen"`
 	}
 
 	// HeartbeatPeerCompatUpdated is published by the daemon data when the
@@ -1061,7 +1061,7 @@ type (
 		pubsub.Msg `yaml:",inline"`
 		Node       string
 		// Value is Node.Status.Gen
-		Value node.Gen `json:"gens" yaml:"gens"`
+		Value node.Gen `json:"gen" yaml:"gen"`
 	}
 
 	NodeLabelsCommited struct {
