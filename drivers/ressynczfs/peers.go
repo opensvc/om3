@@ -177,7 +177,7 @@ type syncState struct {
 	// snapshot it holds is another one, another node was the source since,
 	// and sent it this one, so what it knew of the peers is stale.
 	LastSnapGUID string     `json:"last_snap_guid,omitempty"`
-	Peers        peerStates `json:"peers,omitempty"`
+	Peers        peerStates `json:"peer,omitempty"`
 }
 
 func (t *T) loadSyncState() (syncState, error) {
@@ -188,8 +188,31 @@ func (t *T) loadSyncState() (syncState, error) {
 	} else if err != nil {
 		return state, err
 	}
-	if err := json.Unmarshal(b, &state); err != nil {
+	state, err = decodeSyncState(b)
+	if err != nil {
 		return state, fmt.Errorf("%s: %w", t.peerStatesFile(), err)
+	}
+	return state, nil
+}
+
+// decodeSyncState reads the sync state b saved.
+//
+// A state saved before the map of the peers was named in the singular
+// says them "peers": they are read too, the next save renaming them, so
+// an upgrade forgets no peer, which would take a full send.
+func decodeSyncState(b []byte) (syncState, error) {
+	var state syncState
+	if err := json.Unmarshal(b, &state); err != nil {
+		return state, err
+	}
+	if state.Peers == nil {
+		var old struct {
+			Peers peerStates `json:"peers"`
+		}
+		if err := json.Unmarshal(b, &old); err != nil {
+			return state, err
+		}
+		state.Peers = old.Peers
 	}
 	if state.Peers == nil {
 		state.Peers = make(peerStates)
