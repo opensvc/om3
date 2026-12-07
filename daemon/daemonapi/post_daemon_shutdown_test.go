@@ -514,3 +514,47 @@ func TestADaemonShutdownAskedAfterOneFailedIsRun(t *testing.T) {
 	assert.Equal(t, 2, asked)
 	assert.Equal(t, 1, stops)
 }
+
+// A daemon shutdown whose requester is gone when it takes its turn is
+// dropped, as one whose requester leaves while it waits: nothing is asked
+// yet, and nobody asks for this shutdown anymore.
+func TestADaemonShutdownWhoseRequesterIsGoneWhenItTakesItsTurnIsDropped(t *testing.T) {
+	f := newShutdownFixture(t, shutdownTestPaths()[:1], true, unexpectedAsk)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	assert.Zero(t, f.shutdownWithin(ctx, "500ms").Body.Len(), "nothing is answered")
+	asked, nodeStates, stops, _ := f.seen()
+	assert.Zero(t, asked, "no instance is asked")
+	assert.Empty(t, nodeStates, "nothing is announced")
+	assert.Zero(t, stops)
+	assert.Empty(t, daemonShutdowns.gate, "the turn is given back")
+}
+
+// The requester of a daemon shutdown may leave as the one it waits for
+// ends: the turn and the leave both ready, either is taken, and the turn
+// taken is given back, the shutdown not run.
+func TestADaemonShutdownWhoseRequesterLeavesAsTheOneRunningEndsIsDropped(t *testing.T) {
+	f := newShutdownFixture(t, shutdownTestPaths()[:1], true, unexpectedAsk)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	for i := 0; i < 400; i++ {
+		// The turn is held as by a shutdown running, which ends, failed,
+		// as the request of the requester gone comes in: a little later
+		// at each round, for some to find the turn free, some to find
+		// the turn and the leave both ready, and some to wait.
+		daemonShutdowns.gate <- struct{}{}
+		second := make(chan *httptest.ResponseRecorder, 1)
+		go func() { second <- f.shutdownWithin(ctx, "500ms") }()
+		for start := time.Now(); time.Since(start) < time.Duration(i%200)*time.Microsecond; {
+		}
+		<-daemonShutdowns.gate
+		require.Zero(t, (<-second).Body.Len(), "nothing is answered")
+		asked, nodeStates, stops, _ := f.seen()
+		require.Zero(t, asked, "no instance is asked")
+		require.Empty(t, nodeStates, "nothing is announced")
+		require.Zero(t, stops)
+		require.Empty(t, daemonShutdowns.gate, "the turn is given back")
+	}
+}

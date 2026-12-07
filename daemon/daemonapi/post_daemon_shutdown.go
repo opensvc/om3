@@ -76,6 +76,7 @@ func (a *DaemonAPI) PostDaemonShutdown(ctx echo.Context, nodename string, params
 // A request received while another daemon shutdown runs waits for its end,
 // within its own duration: it is answered the success of that one, or runs
 // after one that failed, as a request received just after it would.
+// A request whose requester is gone before its turn comes is dropped.
 func (a *DaemonAPI) localPostDaemonShutdown(eCtx echo.Context, params api.PostDaemonShutdownParams) error {
 	var (
 		log             = LogHandler(eCtx, "PostDaemonShutdown")
@@ -133,6 +134,16 @@ func (a *DaemonAPI) localPostDaemonShutdown(eCtx echo.Context, params api.PostDa
 			log.Infof("the requester is gone while waiting for the end of the daemon shutdown running")
 			return nil
 		}
+	}
+	// The turn may be taken though the requester is gone: of the turn and
+	// the leave both ready, either is selected, and a request not waiting
+	// selects none. Nothing is asked yet here either, so the turn is given
+	// back, for the same reason. A requester leaving later is not looked
+	// at: a shutdown that started goes on.
+	if eCtx.Request().Context().Err() != nil {
+		<-daemonShutdowns.gate
+		log.Infof("the requester is gone as the daemon shutdown takes its turn")
+		return nil
 	}
 	defer func() { <-daemonShutdowns.gate }()
 
