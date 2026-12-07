@@ -10981,8 +10981,11 @@ components:
           $ref: '#/components/schemas/StoreConfig'
         stonith:
           type: boolean
-        subsets:
-          $ref: '#/components/schemas/SubsetsConfig'
+        subset:
+          type: object
+          description: the config of the subsets of resources, by subset section
+          additionalProperties:
+            $ref: '#/components/schemas/SubsetConfig'
         topology:
           $ref: '#/components/schemas/Topology'
         unprovision_disabled:
@@ -11202,10 +11205,16 @@ components:
         updated_at:
           type: string
           format: date-time
-        parents:
+        parent:
           type: object
-        children:
+          description: the avail status of each parent object, by path
+          additionalProperties:
+            $ref: '#/components/schemas/Status'
+        child:
           type: object
+          description: the avail status of each child object, by path
+          additionalProperties:
+            $ref: '#/components/schemas/Status'
 
     InstanceStatus:
       x-go-type: instance.Status
@@ -14688,11 +14697,6 @@ components:
       properties:
         parallel:
           type: boolean
-
-    SubsetsConfig:
-      type: array
-      items:
-        $ref: '#/components/schemas/SubsetConfig'
 
     Topology:
       type: string

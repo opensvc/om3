@@ -62,8 +62,8 @@ type (
 		Resources               ResourceMonitors `json:"resource,omitempty"`
 		UpdatedAt               time.Time        `json:"updated_at"`
 
-		Parents  map[string]status.T `json:"parents,omitempty"`
-		Children map[string]status.T `json:"children,omitempty"`
+		Parents  map[string]status.T `json:"parent,omitempty"`
+		Children map[string]status.T `json:"child,omitempty"`
 	}
 
 	ResourceMonitors map[string]ResourceMonitor
@@ -445,10 +445,10 @@ func (t Monitor) Unstructured() map[string]any {
 		m["resource"] = t.Resources.Unstructured()
 	}
 	if len(t.Parents) > 0 {
-		m["parents"] = t.Parents
+		m["parent"] = t.Parents
 	}
 	if len(t.Children) > 0 {
-		m["children"] = t.Children
+		m["child"] = t.Children
 	}
 	return m
 }

@@ -138,7 +138,7 @@
                                 "node2",
                                 "node3"
                             ],
-                            "subsets": {},
+                            "subset": {},
                             "topology": "invalid",
                             "updated_at": "2024-07-08T19:05:12.484268638+02:00",
                             "size": 0
@@ -211,7 +211,7 @@
                                 "node2",
                                 "node3"
                             ],
-                            "subsets": {},
+                            "subset": {},
                             "topology": "failover",
                             "updated_at": "2024-07-08T19:05:54.912076128+02:00",
                             "size": 0
@@ -290,7 +290,7 @@
                                 "node2",
                                 "node3"
                             ],
-                            "subsets": {},
+                            "subset": {},
                             "topology": "failover",
                             "updated_at": "2024-07-08T18:58:58.709189881+02:00",
                             "size": 0
@@ -351,7 +351,7 @@
                                 "node2",
                                 "node3"
                             ],
-                            "subsets": {},
+                            "subset": {},
                             "topology": "failover",
                             "updated_at": "2024-07-08T18:59:01.616902784+02:00",
                             "size": 0
@@ -617,7 +617,7 @@
                                 "node2",
                                 "node3"
                             ],
-                            "subsets": {},
+                            "subset": {},
                             "topology": "invalid",
                             "updated_at": "2024-07-08T19:05:12.484268638+02:00",
                             "size": 0
@@ -690,7 +690,7 @@
                                 "node2",
                                 "node3"
                             ],
-                            "subsets": {},
+                            "subset": {},
                             "topology": "failover",
                             "updated_at": "2024-07-08T19:05:54.912076128+02:00",
                             "size": 0
@@ -769,7 +769,7 @@
                                 "node2",
                                 "node3"
                             ],
-                            "subsets": {},
+                            "subset": {},
                             "topology": "failover",
                             "updated_at": "2024-07-08T18:58:58.709189881+02:00",
                             "size": 0
@@ -830,7 +830,7 @@
                                 "node2",
                                 "node3"
                             ],
-                            "subsets": {},
+                            "subset": {},
                             "topology": "failover",
                             "updated_at": "2024-07-08T18:59:01.616902784+02:00",
                             "size": 0
@@ -1096,7 +1096,7 @@
                                 "node2",
                                 "node3"
                             ],
-                            "subsets": {},
+                            "subset": {},
                             "topology": "invalid",
                             "updated_at": "2024-07-08T19:05:12.484268638+02:00",
                             "size": 0
@@ -1169,7 +1169,7 @@
                                 "node2",
                                 "node3"
                             ],
-                            "subsets": {},
+                            "subset": {},
                             "topology": "failover",
                             "updated_at": "2024-07-08T19:05:54.912076128+02:00",
                             "size": 0
@@ -1240,7 +1240,7 @@
                                 "node2",
                                 "node3"
                             ],
-                            "subsets": {},
+                            "subset": {},
                             "topology": "failover",
                             "updated_at": "2024-07-08T18:58:58.709189881+02:00",
                             "size": 0
@@ -1301,7 +1301,7 @@
                                 "node2",
                                 "node3"
                             ],
-                            "subsets": {},
+                            "subset": {},
                             "topology": "failover",
                             "updated_at": "2024-07-08T18:59:01.616902784+02:00",
                             "size": 0

@@ -102,7 +102,7 @@ type (
 		// for it is refused for upfront.
 		ProvisionDisabled   bool          `json:"provision_disabled,omitempty"`
 		UnprovisionDisabled bool          `json:"unprovision_disabled,omitempty"`
-		Subsets             SubsetConfigs `json:"subsets"`
+		Subsets             SubsetConfigs `json:"subset"`
 		Topology            topology.T    `json:"topology,omitempty"`
 		Flex                *FlexConfig   `json:"flex,omitempty"`
 
@@ -419,7 +419,7 @@ func (t Config) Unstructured() map[string]any {
 		m["parents"] = t.Parents
 		m["placement_policy"] = t.PlacementPolicy
 		m["resource"] = t.Resources.Unstructured()
-		m["subsets"] = t.Subsets.Unstructured()
+		m["subset"] = t.Subsets.Unstructured()
 		m["topology"] = t.Topology
 		m["stonith"] = t.Stonith
 		m["hard_affinity"] = t.HardAffinity

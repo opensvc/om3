@@ -25,7 +25,7 @@
               "placement": "nodes order",
               "topology": "failover",
               "frozen": "0001-01-01T00:00:00.00000000+00:00",
-              "subsets": {},
+              "subset": {},
               "resource": {
                 "fs#1": {
                   "status": "up",

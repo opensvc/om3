@@ -4075,9 +4075,6 @@ type StoreStats struct {
 // SubsetConfig defines model for SubsetConfig.
 type SubsetConfig = instance.SubsetConfig
 
-// SubsetsConfig defines model for SubsetsConfig.
-type SubsetsConfig = []SubsetConfig
-
 // SwitchItem defines model for SwitchItem.
 type SwitchItem struct {
 	Name string `json:"name"`
