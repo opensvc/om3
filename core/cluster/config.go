@@ -55,7 +55,7 @@ type (
 		// UXGroups are the grants of the members of a unix group
 		// connected to the user socket, by group name, as the
 		// [uxgroup#<group>] sections say them for this node.
-		UXGroups map[string][]string `json:"ux_groups"`
+		UXGroups map[string][]string `json:"ux_group"`
 
 		// fields private, no exposed in daemon data
 		// json nor events
