@@ -618,6 +618,21 @@ func (t *Manager) onProgressInstanceMonitor(c *msgbus.ProgressInstanceMonitor) {
 	t.updateIfChange()
 }
 
+// clearShutdownOrchestrationID drops the id of the daemon shutdown of the
+// node when the local expect leaves shutdown, as the revert of a shutdown that
+// failed. The id named no orchestration: nothing would end it, so it stayed,
+// the monitoring of the instance up was never enabled again, and the peers
+// read it as an orchestration running here. The id of a global expect is
+// kept: the shutdown did not set it.
+func (t *Manager) clearShutdownOrchestrationID() {
+	if t.state.GlobalExpect != instance.MonitorGlobalExpectNone || t.state.OrchestrationID == uuid.Nil {
+		return
+	}
+	t.state.OrchestrationID = uuid.Nil
+	t.state.OrchestrationIsDone = false
+	t.logSetOrchestrationID(uuid.Nil)
+}
+
 func (t *Manager) onSetInstanceMonitor(c *msgbus.SetInstanceMonitor) {
 	if t.holdRequest(c) {
 		return
@@ -847,8 +862,12 @@ func (t *Manager) onSetInstanceMonitor(c *msgbus.SetInstanceMonitor) {
 		}
 		target := *c.Value.LocalExpect
 		if t.state.LocalExpect != target {
+			leavesShutdown := t.state.LocalExpect == instance.MonitorLocalExpectShutdown
 			t.setLocalExpect(target, "set instance monitor: update local expect to %s", target)
 			t.change = true
+			if leavesShutdown {
+				t.clearShutdownOrchestrationID()
+			}
 		}
 		return nil
 	}
