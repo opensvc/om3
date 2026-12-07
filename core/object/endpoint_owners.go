@@ -30,7 +30,7 @@ import (
 type endpointOwners struct {
 	UpdatedAt time.Time           `json:"updated_at"`
 	Nodes     []netip.Addr        `json:"nodes"`
-	Objects   map[string][]string `json:"objects"`
+	Objects   map[string][]string `json:"object"`
 	nodes     map[netip.Addr]bool
 	objects   map[netip.Addr][]string
 }
@@ -220,6 +220,18 @@ func readEndpointOwners() (*endpointOwners, error) {
 	var owners endpointOwners
 	if err := json.Unmarshal(b, &owners); err != nil {
 		return nil, err
+	}
+	if owners.Objects == nil {
+		// Owners kept before the map was named in the singular say
+		// the objects "objects": read them too, the next resolution
+		// writing the new name.
+		var old struct {
+			Objects map[string][]string `json:"objects"`
+		}
+		if err := json.Unmarshal(b, &old); err != nil {
+			return nil, err
+		}
+		owners.Objects = old.Objects
 	}
 	owners.index()
 	return &owners, nil
