@@ -19,6 +19,20 @@ import (
 	"github.com/opensvc/om3/v3/util/pubsub"
 )
 
+// daemonShutdowns has the daemon shutdowns of this node run one at a time.
+// It is not a field of DaemonAPI: each listener has its own, and two
+// requests may come through two listeners, as the one of the unit ExecStop
+// and the one a peer relays.
+var daemonShutdowns = struct {
+	// gate is held by the daemon shutdown running.
+	gate chan struct{}
+
+	// succeeded says a daemon shutdown succeeded: the daemon is stopping,
+	// and nothing is left to shut down. It is read and set by the holder
+	// of the gate.
+	succeeded bool
+}{gate: make(chan struct{}, 1)}
+
 func (a *DaemonAPI) PostDaemonShutdown(ctx echo.Context, nodename string, params api.PostDaemonShutdownParams) error {
 	if v, err := assertRoot(ctx); !v {
 		return err
@@ -53,7 +67,11 @@ func (a *DaemonAPI) PostDaemonShutdown(ctx echo.Context, nodename string, params
 //   - announces node monitor state shutdown
 //   - publishes DaemonCtl stop
 //
-// On unexpected errors it reverts pending local expect, and announces node monitor state shutdown failed
+// On unexpected errors it reverts pending local expect, and announces node monitor state shutdown failed.
+//
+// A request received while another daemon shutdown runs waits for its end,
+// within its own duration: it is answered the success of that one, or runs
+// after one that failed, as a request received just after it would.
 func (a *DaemonAPI) localPostDaemonShutdown(eCtx echo.Context, params api.PostDaemonShutdownParams) error {
 	var (
 		log             = LogHandler(eCtx, "PostDaemonShutdown")
@@ -81,6 +99,45 @@ func (a *DaemonAPI) localPostDaemonShutdown(eCtx echo.Context, params api.PostDa
 			defer shutdownCancel()
 		}
 
+	}
+
+	// Two shutdowns running at once undo each other: an instance takes
+	// the id of one, which the other waits for until its timeout, to
+	// revert the instance and announce the node shutdown failed under
+	// the one going on, and an instance shutting down for one is not
+	// asked nor waited by the other, which stops the daemon under it.
+	// So this one waits for the end of the one running, as OpenSVC v2
+	// does. It is not refused: the stop of the unit promoted to a
+	// shutdown when the system stops would return at once, and systemd
+	// would end the daemon under the shutdown running.
+	select {
+	case daemonShutdowns.gate <- struct{}{}:
+	default:
+		log.Infof("a daemon shutdown is running: wait for its end")
+		select {
+		case daemonShutdowns.gate <- struct{}{}:
+		case <-shutdownCtx.Done():
+			// Nothing is announced nor reverted: nothing was asked,
+			// and the shutdown running goes on.
+			log.Errorf("failure: waiting for the end of the daemon shutdown running: %s", shutdownCtx.Err())
+			return JSONProblemf(eCtx, http.StatusInternalServerError, "daemon shutdown failure",
+				"cannot stop daemon: waiting for the end of the daemon shutdown running: %s", shutdownCtx.Err())
+		case <-eCtx.Request().Context().Done():
+			// The requester is gone before anything was asked: a
+			// shutdown started later, after the one running failed,
+			// would be one nobody asks for anymore.
+			log.Infof("the requester is gone while waiting for the end of the daemon shutdown running")
+			return nil
+		}
+	}
+	defer func() { <-daemonShutdowns.gate }()
+
+	// The daemon stopping after a shutdown that succeeded has nothing
+	// left to shut down: the node state shutdown is not announced over
+	// again, and the answer is the one of the shutdown that succeeded.
+	if daemonShutdowns.succeeded {
+		log.Infof("a daemon shutdown succeeded: the daemon is stopping")
+		return JSONProblem(eCtx, http.StatusOK, "a daemon shutdown succeeded: the daemon is stopping", "")
 	}
 
 	a.announceNodeState(log, node.MonitorStateShutdownProgress)
@@ -236,6 +293,7 @@ func (a *DaemonAPI) localPostDaemonShutdown(eCtx echo.Context, params api.PostDa
 
 	if len(shutdownWaiting) == 0 {
 		log.Infof("no local instances pending shutdown: daemon will stop immediately")
+		daemonShutdowns.succeeded = true
 		a.announceNodeState(log, node.MonitorStateShutdownSuccess)
 		a.Bus.Pub(&msgbus.DaemonCtl{Component: "daemon", Action: "stop"},
 			pubsub.Label{"id", "daemon"}, a.LabelLocalhost, labelOriginAPI)
@@ -255,6 +313,7 @@ func (a *DaemonAPI) localPostDaemonShutdown(eCtx echo.Context, params api.PostDa
 				}
 				if len(shutdownFail) == 0 { // all local instance shut down occurred and no failures.
 					log.Infof("all local instances are in the shutdown state: daemon will stop immediately")
+					daemonShutdowns.succeeded = true
 					a.announceNodeState(log, node.MonitorStateShutdownSuccess)
 					a.Bus.Pub(&msgbus.DaemonCtl{Component: "daemon", Action: "stop"},
 						pubsub.Label{"id", "daemon"}, a.LabelLocalhost, labelOriginAPI)

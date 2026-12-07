@@ -16,7 +16,9 @@ import (
 
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/daemon/api"
+	"github.com/opensvc/om3/v3/daemon/daemondata"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/util/errcontext"
 	"github.com/opensvc/om3/v3/util/plog"
@@ -35,6 +37,11 @@ type shutdownFixture struct {
 	asked    []naming.Path
 	askedID  map[naming.Path]uuid.UUID
 	reverted map[naming.Path]uuid.UUID
+
+	// nodeStates are the node monitor states announced, and stops the
+	// count of daemon stops asked.
+	nodeStates []node.MonitorState
+	stops      int
 }
 
 // shutdownAnswer is what a fake instance monitor does with the n-th shutdown
@@ -67,12 +74,27 @@ func newShutdownFixture(t *testing.T, paths []naming.Path, withConfig bool, answ
 			instance.MonitorData.Unset(p, shutdownTestNode)
 		})
 	}
+	// A shutdown that succeeded is one of the daemon of this test: the
+	// next test has its own.
+	t.Cleanup(func() { daemonShutdowns.succeeded = false })
 	sub := f.bus.Sub(t.Name())
 	sub.AddFilter(&msgbus.SetInstanceMonitor{})
+	sub.AddFilter(&msgbus.SetNodeMonitor{})
+	sub.AddFilter(&msgbus.DaemonCtl{})
 	sub.Start()
 	t.Cleanup(func() { _ = sub.Stop() })
 	go func() {
 		for i := range sub.C {
+			switch m := i.(type) {
+			case *msgbus.SetNodeMonitor:
+				f.mu.Lock()
+				f.nodeStates = append(f.nodeStates, *m.Value.State)
+				f.mu.Unlock()
+			case *msgbus.DaemonCtl:
+				f.mu.Lock()
+				f.stops++
+				f.mu.Unlock()
+			}
 			c, ok := i.(*msgbus.SetInstanceMonitor)
 			if !ok {
 				continue
@@ -109,11 +131,37 @@ func newShutdownFixture(t *testing.T, paths []naming.Path, withConfig bool, answ
 // shutdown asks the daemon shutdown and returns the http code answered.
 func (f *shutdownFixture) shutdown() int {
 	f.t.Helper()
+	return f.shutdownWithin(context.Background(), "").Code
+}
+
+// shutdownWithin asks the daemon shutdown with the duration, none when
+// empty, as a requester gone when ctx is done, and returns what is answered.
+func (f *shutdownFixture) shutdownWithin(ctx context.Context, duration string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	eCtx := echo.New().NewContext(httptest.NewRequest(http.MethodPost, "/", nil), rec)
+	eCtx := echo.New().NewContext(httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx), rec)
 	eCtx.Set("logger", plog.NewDefaultLogger())
-	require.NoError(f.t, f.api.localPostDaemonShutdown(eCtx, api.PostDaemonShutdownParams{}))
-	return rec.Code
+	params := api.PostDaemonShutdownParams{}
+	if duration != "" {
+		params.Duration = &duration
+	}
+	assert.NoError(f.t, f.api.localPostDaemonShutdown(eCtx, params))
+	return rec
+}
+
+// publish has the fake instance monitor asked c publish the state, as the
+// one of the shutdown c asks.
+func (f *shutdownFixture) publish(c *msgbus.SetInstanceMonitor, state instance.MonitorState) {
+	v := instance.Monitor{State: state, LocalExpect: instance.MonitorLocalExpectShutdown, OrchestrationID: c.Value.CandidateOrchestrationID}
+	instance.MonitorData.Set(c.Path, shutdownTestNode, &v)
+	f.bus.Pub(&msgbus.InstanceMonitorUpdated{Path: c.Path, Node: shutdownTestNode, Value: v}, pubsub.Label{"node", shutdownTestNode})
+}
+
+// seen returns the count of shutdowns asked to the instances, the node
+// states announced, the count of daemon stops asked and of reverts.
+func (f *shutdownFixture) seen() (int, []node.MonitorState, int, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.asked), append([]node.MonitorState{}, f.nodeStates...), f.stops, len(f.reverted)
 }
 
 // requireReverted waits for every path to be reverted, and checks each was
@@ -206,4 +254,157 @@ func TestADaemonShutdownAsksAnInstanceOfNoConfiguration(t *testing.T) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	assert.Equal(t, paths, f.asked)
+}
+
+// twoShutdowns is a daemon asked a first shutdown, whose instance took it
+// and is still shutting down, the request of this first ask being returned,
+// with the channel its http code is sent to once answered.
+func twoShutdowns(t *testing.T, answer shutdownAnswer) (*shutdownFixture, *msgbus.SetInstanceMonitor, chan int) {
+	t.Helper()
+	asks := make(chan *msgbus.SetInstanceMonitor, 10)
+	f := newShutdownFixture(t, shutdownTestPaths()[:1], true, func(f *shutdownFixture, n int, c *msgbus.SetInstanceMonitor) (error, bool) {
+		if n == 1 {
+			f.publish(c, instance.MonitorStateShutdownProgress)
+			asks <- c
+			return nil, true
+		}
+		return answer(f, n, c)
+	})
+	first := make(chan int, 1)
+	go func() { first <- f.shutdown() }()
+	select {
+	case c := <-asks:
+		return f, c, first
+	case <-time.After(3 * time.Second):
+		t.Fatal("the first shutdown asks its instance")
+		return nil, nil, nil
+	}
+}
+
+func unexpectedAsk(f *shutdownFixture, n int, c *msgbus.SetInstanceMonitor) (error, bool) {
+	f.t.Errorf("%s is asked a shutdown again (%d)", c.Path, n)
+	return nil, true
+}
+
+// A daemon shutdown asked while another runs waits for its end, and is
+// answered its success. Run at once, it did not ask the instance shutting
+// down for the first, waited for nothing and stopped the daemon under it,
+// or, the instance still idle, waited an update carrying its id until its
+// timeout, then reverted the instance and announced the node shutdown
+// failed under the first.
+func TestADaemonShutdownAskedWhileOneRunsIsAnsweredItsSuccess(t *testing.T) {
+	f, c, first := twoShutdowns(t, unexpectedAsk)
+	second := make(chan int, 1)
+	go func() { second <- f.shutdown() }()
+
+	select {
+	case code := <-second:
+		t.Fatalf("the second is answered %d, the first still running", code)
+	case <-time.After(4 * daemondata.PropagationInterval()):
+	}
+	_, nodeStates, stops, _ := f.seen()
+	assert.Equal(t, []node.MonitorState{node.MonitorStateShutdownProgress}, nodeStates, "the second announces nothing while it waits")
+	assert.Zero(t, stops, "the daemon is not stopped under the first")
+
+	f.publish(c, instance.MonitorStateShutdownSuccess)
+	assert.Equal(t, http.StatusOK, <-first)
+	assert.Equal(t, http.StatusOK, <-second)
+	asked, nodeStates, stops, reverted := f.seen()
+	assert.Equal(t, 1, asked, "the instance is asked once")
+	assert.Equal(t, []node.MonitorState{node.MonitorStateShutdownProgress, node.MonitorStateShutdownSuccess}, nodeStates)
+	assert.Equal(t, 1, stops, "the daemon is asked to stop once")
+	assert.Zero(t, reverted)
+}
+
+// A daemon shutdown asked while another runs is run after it when it
+// failed, as one asked just after: the requester is not answered the
+// failure of a shutdown that was not its own, as its timeout.
+func TestADaemonShutdownAskedWhileOneRunsIsRunAfterItsFailure(t *testing.T) {
+	f, c, first := twoShutdowns(t, func(f *shutdownFixture, _ int, c *msgbus.SetInstanceMonitor) (error, bool) {
+		go f.publish(c, instance.MonitorStateShutdownSuccess)
+		return nil, true
+	})
+	second := make(chan int, 1)
+	go func() { second <- f.shutdown() }()
+	time.Sleep(100 * time.Millisecond)
+
+	f.publish(c, instance.MonitorStateShutdownFailure)
+	assert.Equal(t, http.StatusInternalServerError, <-first)
+	assert.Equal(t, http.StatusOK, <-second)
+	asked, nodeStates, stops, _ := f.seen()
+	assert.Equal(t, 2, asked, "the instance is asked again by the second")
+	assert.Equal(t, []node.MonitorState{
+		node.MonitorStateShutdownProgress, node.MonitorStateShutdownFailure,
+		node.MonitorStateShutdownProgress, node.MonitorStateShutdownSuccess,
+	}, nodeStates, "one shutdown after the other")
+	assert.Equal(t, 1, stops)
+}
+
+// A daemon shutdown whose duration ends while it waits for the one running
+// fails, and leaves that one alone: it asked nothing, so it reverts no
+// instance, and does not announce the node shutdown failed.
+func TestADaemonShutdownTimedOutWaitingForTheOneRunningLeavesIt(t *testing.T) {
+	f, c, first := twoShutdowns(t, unexpectedAsk)
+
+	assert.Equal(t, http.StatusInternalServerError, f.shutdownWithin(context.Background(), "100ms").Code)
+	asked, nodeStates, stops, reverted := f.seen()
+	assert.Equal(t, 1, asked)
+	assert.Equal(t, []node.MonitorState{node.MonitorStateShutdownProgress}, nodeStates)
+	assert.Zero(t, stops)
+	assert.Zero(t, reverted, "the instance of the shutdown running is not reverted")
+
+	f.publish(c, instance.MonitorStateShutdownSuccess)
+	assert.Equal(t, http.StatusOK, <-first)
+}
+
+// A daemon shutdown whose requester is gone while it waits for the one
+// running is dropped: run after that one failed, it would shut down a node
+// nobody asks to anymore.
+func TestADaemonShutdownWhoseRequesterIsGoneWhileWaitingIsDropped(t *testing.T) {
+	f, c, first := twoShutdowns(t, unexpectedAsk)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	second := make(chan *httptest.ResponseRecorder, 1)
+	go func() { second <- f.shutdownWithin(ctx, "") }()
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	assert.Zero(t, (<-second).Body.Len(), "nothing is answered")
+
+	f.publish(c, instance.MonitorStateShutdownFailure)
+	assert.Equal(t, http.StatusInternalServerError, <-first)
+	time.Sleep(100 * time.Millisecond)
+	asked, nodeStates, _, _ := f.seen()
+	assert.Equal(t, 1, asked, "no shutdown is run after the first")
+	assert.Equal(t, []node.MonitorState{node.MonitorStateShutdownProgress, node.MonitorStateShutdownFailure}, nodeStates)
+}
+
+// A daemon shutdown asked while the daemon stops after one succeeded is
+// answered that success: the node state shutdown is not announced shutting
+// over again to the peers, and the stop is not asked twice.
+func TestADaemonShutdownAskedAfterOneSucceededIsAnsweredItsSuccess(t *testing.T) {
+	f, c, first := twoShutdowns(t, unexpectedAsk)
+	f.publish(c, instance.MonitorStateShutdownSuccess)
+	require.Equal(t, http.StatusOK, <-first)
+
+	assert.Equal(t, http.StatusOK, f.shutdown())
+	asked, nodeStates, stops, _ := f.seen()
+	assert.Equal(t, 1, asked)
+	assert.Equal(t, []node.MonitorState{node.MonitorStateShutdownProgress, node.MonitorStateShutdownSuccess}, nodeStates)
+	assert.Equal(t, 1, stops)
+}
+
+// A daemon shutdown asked after one failed is run: the node state shutdown
+// failed left by the former holds no later one.
+func TestADaemonShutdownAskedAfterOneFailedIsRun(t *testing.T) {
+	f, c, first := twoShutdowns(t, func(f *shutdownFixture, _ int, c *msgbus.SetInstanceMonitor) (error, bool) {
+		go f.publish(c, instance.MonitorStateShutdownSuccess)
+		return nil, true
+	})
+	f.publish(c, instance.MonitorStateShutdownFailure)
+	require.Equal(t, http.StatusInternalServerError, <-first)
+
+	assert.Equal(t, http.StatusOK, f.shutdown())
+	asked, _, stops, _ := f.seen()
+	assert.Equal(t, 2, asked)
+	assert.Equal(t, 1, stops)
 }
