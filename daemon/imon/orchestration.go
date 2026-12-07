@@ -183,9 +183,16 @@ func (t *Manager) setWaitParents() bool {
 // unprovisioned by an orchestration: the teardown is not waited for, it fails
 // with the reason, and true is returned as for a wait, the caller having
 // nothing left to do.
+//
+// The daemon shutdown of the node waits for the local instances of the
+// children only, down: see shutdownChildren.
 func (t *Manager) setWaitChildren() bool {
-	teardown := slices.Contains([]instance.MonitorGlobalExpect{instance.MonitorGlobalExpectPurged, instance.MonitorGlobalExpectUnprovisioned}, t.state.GlobalExpect)
+	shutting := t.isShuttingDownWithNode()
+	teardown := !shutting && slices.Contains([]instance.MonitorGlobalExpect{instance.MonitorGlobalExpectPurged, instance.MonitorGlobalExpectUnprovisioned}, t.state.GlobalExpect)
 	children := t.heldChildren()
+	if shutting {
+		children = t.shutdownChildren(children)
+	}
 	if teardown {
 		if reason := protectedChild(children); reason != "" {
 			t.failTeardownHeldByProtectedChild(reason)

@@ -2,8 +2,10 @@ package imon
 
 import (
 	"github.com/opensvc/om3/v3/core/instance"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/core/status"
+	"github.com/opensvc/om3/v3/daemon/msgbus"
 )
 
 // isShuttingDownWithNode says the instance is asked to shut down by the
@@ -112,6 +114,62 @@ func (t *Manager) doShutdown() {
 		return
 	}
 	t.queueAction(t.crmShutdown, instance.MonitorStateShutdownProgress, instance.MonitorStateShutdownSuccess, instance.MonitorStateShutdownFailure)
+}
+
+// shutdownChildren returns, of the children given, the ones the daemon
+// shutdown of the node waits for, with the avail status of their instance on
+// this node, as v2 did: the shutdown of a node depends on this node alone.
+//
+// A relation to a whole object reads the avail status of the object, which
+// its instances on the peers make too: a child up on another node held the
+// shutdown of this one until its duration failed it. Its local instance is
+// read instead, and a child with no instance here is not waited for, as the
+// instance on another node a relation names: neither is shut down by this
+// shutdown, and neither uses what the local instance holds.
+//
+// The teardown waits of the orchestration the shutdown dropped, as a purge,
+// do not apply either: a shutdown stops the instance, which a child down
+// and still provisioned does not hold.
+func (t *Manager) shutdownChildren(children map[string]status.T) map[string]status.T {
+	local := make(map[string]status.T, len(children))
+	for relation, availStatus := range children {
+		p, nodename, err := naming.Relation(relation).Split()
+		if err != nil {
+			continue
+		}
+		switch nodename {
+		case t.localhost:
+			local[relation] = availStatus
+		case "":
+			if st := instance.StatusData.GetByPathAndNode(p, t.localhost); st != nil {
+				local[p.String()+"@"+t.localhost] = st.Avail
+			}
+		default:
+			t.log.Tracef("child %s is on another node: not waited for by the shutdown", relation)
+		}
+	}
+	return local
+}
+
+// isShutdownWaitingLocalChild says the update of the status of a child object
+// comes from its instance on this node, while the daemon shutdown waits for
+// the children: the avail status of the object may not change with the one of
+// this instance, as when another instance is up, so the change of the
+// relation is not what orchestrates again.
+func (t *Manager) isShutdownWaitingLocalChild(c *msgbus.ObjectStatusUpdated) bool {
+	if t.state.State != instance.MonitorStateWaitChildren || !t.isShuttingDownWithNode() {
+		return false
+	}
+	if _, ok := t.state.Children[c.Path.String()]; !ok {
+		return false
+	}
+	switch srcEv := c.SrcEv.(type) {
+	case *msgbus.InstanceStatusUpdated:
+		return srcEv.Node == t.localhost
+	case *msgbus.InstanceStatusDeleted:
+		return srcEv.Node == t.localhost
+	}
+	return false
 }
 
 func (t *Manager) isLocalShutdown() bool {

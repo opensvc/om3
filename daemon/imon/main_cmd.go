@@ -253,6 +253,8 @@ func (t *Manager) onRelationObjectStatusUpdated(c *msgbus.ObjectStatusUpdated) {
 	if changes {
 		t.change = true
 		t.onChange()
+	} else if t.isShutdownWaitingLocalChild(c) {
+		t.onChange()
 	}
 }
 
