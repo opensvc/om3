@@ -33,7 +33,8 @@ type shutdownFixture struct {
 
 	mu       sync.Mutex
 	asked    []naming.Path
-	reverted map[naming.Path]instance.MonitorLocalExpect
+	askedID  map[naming.Path]uuid.UUID
+	reverted map[naming.Path]uuid.UUID
 }
 
 // shutdownAnswer is what a fake instance monitor does with the n-th shutdown
@@ -45,7 +46,7 @@ const shutdownTestNode = "node1"
 
 func newShutdownFixture(t *testing.T, paths []naming.Path, withConfig bool, answer shutdownAnswer) *shutdownFixture {
 	t.Helper()
-	f := &shutdownFixture{t: t, paths: paths, reverted: make(map[naming.Path]instance.MonitorLocalExpect)}
+	f := &shutdownFixture{t: t, paths: paths, askedID: make(map[naming.Path]uuid.UUID), reverted: make(map[naming.Path]uuid.UUID)}
 	f.bus = pubsub.NewBus(t.Name())
 	ctx, cancel := context.WithCancel(context.Background())
 	f.bus.Start(ctx)
@@ -73,7 +74,7 @@ func newShutdownFixture(t *testing.T, paths []naming.Path, withConfig bool, answ
 	go func() {
 		for i := range sub.C {
 			c, ok := i.(*msgbus.SetInstanceMonitor)
-			if !ok || c.Value.LocalExpect == nil {
+			if !ok {
 				continue
 			}
 			var (
@@ -81,13 +82,18 @@ func newShutdownFixture(t *testing.T, paths []naming.Path, withConfig bool, answ
 				answers = true
 			)
 			f.mu.Lock()
-			if *c.Value.LocalExpect == instance.MonitorLocalExpectShutdown {
+			switch {
+			case c.Value.LocalExpect != nil && *c.Value.LocalExpect == instance.MonitorLocalExpectShutdown:
 				f.asked = append(f.asked, c.Path)
+				f.askedID[c.Path] = c.Value.CandidateOrchestrationID
 				n := len(f.asked)
 				f.mu.Unlock()
 				err, answers = answer(f, n, c)
-			} else {
-				f.reverted[c.Path] = *c.Value.LocalExpect
+			case c.Value.LocalExpect != nil:
+				f.mu.Unlock()
+				f.t.Errorf("%s is set the local expect %s: a revert sets none, the instance monitor gives back its own", c.Path, *c.Value.LocalExpect)
+			default:
+				f.reverted[c.Path] = c.Value.RevertShutdownID
 				f.mu.Unlock()
 			}
 			if v, ok := c.Err.(errcontext.ErrCloseSender); ok && answers {
@@ -110,8 +116,8 @@ func (f *shutdownFixture) shutdown() int {
 	return rec.Code
 }
 
-// requireReverted waits for every path to be reverted, and checks each got
-// back the local expect it had before the shutdown.
+// requireReverted waits for every path to be reverted, and checks each was
+// asked to undo the shutdown it was asked, and no other.
 func (f *shutdownFixture) requireReverted() {
 	f.t.Helper()
 	require.Eventually(f.t, func() bool {
@@ -122,7 +128,8 @@ func (f *shutdownFixture) requireReverted() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, p := range f.paths {
-		assert.Equal(f.t, instance.MonitorLocalExpectStarted, f.reverted[p], "%s is given back the local expect it had", p)
+		assert.NotEqual(f.t, uuid.Nil, f.reverted[p], "%s is asked to undo a shutdown", p)
+		assert.Equal(f.t, f.askedID[p], f.reverted[p], "%s is asked to undo the shutdown it was asked", p)
 	}
 }
 
@@ -139,8 +146,8 @@ func shutdownTestPaths() []naming.Path {
 // answers a request when it reads it, and publishes what the request
 // changed with its next delayed update. Read from the monitor published,
 // the instance was taken for one not expecting a shutdown, and went on
-// shutting down under a daemon going on. Each is given back the local
-// expect it had, its monitoring on.
+// shutting down under a daemon going on. Each is asked to undo this
+// shutdown, its instance monitor giving back the local expect it left.
 func TestARefusedDaemonShutdownRevertsAnInstanceWhoseShutdownIsNotPublishedYet(t *testing.T) {
 	f := newShutdownFixture(t, shutdownTestPaths(), true, func(_ *shutdownFixture, n int, _ *msgbus.SetInstanceMonitor) (error, bool) {
 		if n == 1 {
@@ -154,8 +161,8 @@ func TestARefusedDaemonShutdownRevertsAnInstanceWhoseShutdownIsNotPublishedYet(t
 
 // An instance whose shutdown was not answered in time is reverted too: the
 // ask stays queued, and the instance monitor may take the shutdown after,
-// the revert queued behind it undoing it. One that never took it is given
-// back what it has, which changes nothing.
+// the revert queued behind it undoing it. One that never took it has no
+// shutdown to undo, and keeps what it has.
 func TestADaemonShutdownRevertsAnInstanceWhoseAskTimedOut(t *testing.T) {
 	f := newShutdownFixture(t, shutdownTestPaths(), true, func(_ *shutdownFixture, n int, _ *msgbus.SetInstanceMonitor) (error, bool) {
 		return nil, n == 1

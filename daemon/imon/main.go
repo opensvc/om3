@@ -328,6 +328,15 @@ type (
 		// Its Value is created/refreshed during func initResourceMonitor.
 		initialMonitorAction instance.MonitorAction
 
+		// shutdownID is the id of the daemon shutdown that last asked
+		// the local expect shutdown, and localExpectBeforeShutdown the
+		// local expect left for it, which the revert of this shutdown
+		// gives back. Both are kept here, not read from the monitor
+		// published by the requester: published with a delay, it may
+		// be the one from before a change the shutdown was asked after.
+		shutdownID                uuid.UUID
+		localExpectBeforeShutdown instance.MonitorLocalExpect
+
 		// monitorSwitchPaused says a monitor action switch was held for
 		// the pause of the orchestration, to plan again once it is over.
 		monitorSwitchPaused bool

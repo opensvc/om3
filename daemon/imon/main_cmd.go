@@ -861,6 +861,16 @@ func (t *Manager) onSetInstanceMonitor(c *msgbus.SetInstanceMonitor) {
 			return err
 		}
 		target := *c.Value.LocalExpect
+		if target == instance.MonitorLocalExpectShutdown {
+			// The shutdown asked last is the one whose revert is
+			// taken. The local expect to give back is the one left
+			// for the first: a shutdown asked over another leaves
+			// nothing but shutdown.
+			if t.state.LocalExpect != target {
+				t.localExpectBeforeShutdown = t.state.LocalExpect
+			}
+			t.shutdownID = c.Value.CandidateOrchestrationID
+		}
 		if t.state.LocalExpect != target {
 			leavesShutdown := t.state.LocalExpect == instance.MonitorLocalExpectShutdown
 			t.setLocalExpect(target, "set instance monitor: update local expect to %s", target)
@@ -872,7 +882,38 @@ func (t *Manager) onSetInstanceMonitor(c *msgbus.SetInstanceMonitor) {
 		return nil
 	}
 
-	err := errors.Join(doState(), doGlobalExpect(), doLocalExpect())
+	// doRevertShutdown undoes the local expect shutdown of a daemon shutdown
+	// that failed. The revert is decided here, where the local expect is
+	// owned: the requester reads a monitor published with a delay, and its
+	// request may be read after the ask it follows was dropped, another
+	// shutdown was asked, or the monitor was started again. A monitor not
+	// in shutdown, or in the one of another daemon shutdown, is left as
+	// it is.
+	doRevertShutdown := func() error {
+		id := c.Value.RevertShutdownID
+		if id == uuid.Nil {
+			return nil
+		}
+		if t.state.LocalExpect != instance.MonitorLocalExpectShutdown || t.shutdownID != id {
+			t.log.Infof("set instance monitor: no local expect shutdown of the daemon shutdown %s to revert", id)
+			return nil
+		}
+		// An instance the shutdown did take down is given none, not the
+		// started it left: started would have the resource restart start
+		// it again once the node is idle, where the operator is left to
+		// say what a daemon going on after a failed shutdown runs.
+		before := t.localExpectBeforeShutdown
+		if before == instance.MonitorLocalExpectStarted && !t.isLocalStarted() {
+			before = instance.MonitorLocalExpectNone
+		}
+		t.setLocalExpect(before, "set instance monitor: revert local expect %s to %s", instance.MonitorLocalExpectShutdown, before)
+		t.change = true
+		t.shutdownID = uuid.Nil
+		t.clearShutdownOrchestrationID()
+		return nil
+	}
+
+	err := errors.Join(doState(), doGlobalExpect(), doLocalExpect(), doRevertShutdown())
 
 	if v, ok := c.Err.(errcontext.ErrCloseSender); ok {
 		v.Send(err)
