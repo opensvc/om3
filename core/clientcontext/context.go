@@ -17,6 +17,14 @@ type (
 	// It contains the credentials and endpoint information to connect to
 	// remote clusters.
 	config struct {
+		Contexts map[string]Relation `json:"context"`
+		Clusters map[string]Cluster  `json:"cluster"`
+		Users    map[string]User     `json:"user"`
+	}
+
+	// oldConfig is a config saved before its maps were named in the
+	// singular, read along with the new names, a save writing them.
+	oldConfig struct {
 		Contexts map[string]Relation `json:"contexts"`
 		Clusters map[string]Cluster  `json:"clusters"`
 		Users    map[string]User     `json:"users"`
@@ -146,6 +154,19 @@ func loadFile(name string, cfg *config) error {
 	}
 	if err := json.Unmarshal(b, &this); err != nil {
 		return fmt.Errorf("could not decode %s: %w", name, err)
+	}
+	var old oldConfig
+	if err := json.Unmarshal(b, &old); err != nil {
+		return fmt.Errorf("could not decode %s: %w", name, err)
+	}
+	for k, v := range old.Clusters {
+		cfg.Clusters[k] = v
+	}
+	for k, v := range old.Users {
+		cfg.Users[k] = v
+	}
+	for k, v := range old.Contexts {
+		cfg.Contexts[k] = v
 	}
 	for k, v := range this.Clusters {
 		cfg.Clusters[k] = v

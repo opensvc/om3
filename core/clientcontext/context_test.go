@@ -58,3 +58,35 @@ func TestNewWithoutUser(t *testing.T) {
 	assert.Equal(t, "https://n1:1215", c.Cluster.Server)
 	assert.Equal(t, "", *c.User.Name)
 }
+
+// A configuration saved before its maps were named in the singular says
+// them contexts, clusters and users: it is read with them, and saved again
+// under the new names, in the file a save writes.
+func TestLoadReadsTheOldNames(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".config", "opensvc")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	p := filepath.Join(dir, "contexts")
+	require.NoError(t, os.WriteFile(p, []byte(`{
+  "contexts": {"ctx1": {"cluster": "c1", "user": "u1"}},
+  "clusters": {"c1": {"server": "https://n1:1215"}},
+  "users": {"u1": {}}
+}`), 0o600))
+
+	cfg, err := Load()
+	require.NoError(t, err)
+	assert.Contains(t, cfg.Contexts, "ctx1")
+	assert.Contains(t, cfg.Clusters, "c1")
+	assert.Contains(t, cfg.Users, "u1")
+
+	require.NoError(t, cfg.Save())
+	b, err := os.ReadFile(p + ".json")
+	require.NoError(t, err)
+	assert.Contains(t, string(b), `"context"`)
+	assert.NotContains(t, string(b), `"contexts"`)
+
+	cfg, err = Load()
+	require.NoError(t, err)
+	assert.Contains(t, cfg.Contexts, "ctx1")
+}
