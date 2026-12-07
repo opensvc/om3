@@ -498,6 +498,27 @@ func TestAnAbortDoesNotEndOnTheFailureAnInstanceHolds(t *testing.T) {
 	assert.Empty(t, o.Error)
 }
 
+// An abort of the nodes ends failed on the failure state a node drops its id
+// with: the node monitor counts it in its verdict, as a drain failing as it
+// is aborted, where the instance monitor does not. A node that did not accept
+// the abort gets no end, and knows it failed from that state alone.
+func TestANodeAbortEndsOnTheFailureANodeHolds(t *testing.T) {
+	reset()
+	m := &Manager{}
+	id := uuid.New()
+
+	m.handle(&msgbus.NodeMonitorUpdated{Node: "n1", Value: node2.Monitor{OrchestrationID: id, GlobalExpect: node2.MonitorGlobalExpectAborted, State: node2.MonitorStateDrainProgress}})
+	o, ok := GetOrchestration(id.String())
+	require.True(t, ok)
+	assert.Equal(t, "aborted", o.Expect)
+	assert.Equal(t, "", o.Path)
+
+	m.handle(&msgbus.NodeMonitorUpdated{Node: "n1", Value: node2.Monitor{GlobalExpect: node2.MonitorGlobalExpectNone, State: node2.MonitorStateDrainFailure}})
+	o, _ = GetOrchestration(id.String())
+	assert.Equal(t, StateFailed, o.State)
+	assert.Equal(t, "drain failed on n1", o.Error)
+}
+
 // A refused orchestration says what was asked, as an accepted one does.
 func TestARefusedOrchestrationSaysWhatWasAsked(t *testing.T) {
 	reset()

@@ -440,16 +440,21 @@ func endsWithDeletion(id string) bool {
 	}
 }
 
-// runsNoAction says the orchestration of id is an abort, which runs no action
-// on the instances: the failure a node drops its id with is the one of the
-// orchestration it aborted, or of one that ended before it, which an abort
-// with nothing to abort leaves in place. Counted, it ended the abort failed
-// here as the monitor dropped the id, before the node that accepted the abort
-// announced its end, which does not count it: the requester waiting for the
-// abort was answered failed (qatests 308.02.1). The caller holds the lock.
+// runsNoAction says the orchestration of id is an abort of an object, which
+// runs no action on the instances: the failure a node drops its id with is
+// the one of the orchestration it aborted, or of one that ended before it,
+// which an abort with nothing to abort leaves in place. Counted, it ended the
+// abort failed here as the monitor dropped the id, before the node that
+// accepted the abort announced its end, which does not count it: the
+// requester waiting for the abort was answered failed (qatests 308.02.1).
+//
+// An abort of the nodes, which has no path, is not one: the node monitor
+// ends it failed on the failure state a node drops its id with, as a drain
+// failing as it is aborted, and the nodes that did not accept it, which get
+// no end, have only that state to say the same. The caller holds the lock.
 func runsNoAction(id string) bool {
 	o, ok := orchestrations[id]
-	return ok && o.Expect == instance.MonitorGlobalExpectAborted.String()
+	return ok && o.Path != "" && o.Expect == instance.MonitorGlobalExpectAborted.String()
 }
 
 // join adds a node to an orchestration, and records the orchestration when it
