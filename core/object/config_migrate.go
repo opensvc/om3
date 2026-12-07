@@ -97,6 +97,12 @@ var ObjectMigrationRules = MigrationRules{
 			"Creating those objects, with their username and password, is a decision the rule leaves to the administrator.",
 		apply: reportRegistryCreds,
 	},
+	{
+		Doc: "A task setting no log keyword is given log = true, the default of v2: " +
+			"the outputs of its runs are logged, and so are its scheduled runs. " +
+			"om defaults log to false, so a task meant to run quiet sets log = false.",
+		apply: migrateTaskLog,
+	},
 }
 
 // reportRegistryCreds reports the containers and the tasks pulling with the
@@ -376,6 +382,29 @@ func environmentLines(value string, kind naming.Kind) ([]string, error) {
 		l = append(l, fmt.Sprintf("%s from ./%s/%s key %s", name, kind, store, k))
 	}
 	return l, nil
+}
+
+// migrateTaskLog gives the tasks setting no log keyword the default v2 read
+// for it, true: the outputs of a task run were logged unless the task said
+// otherwise, and om logs them, as the scheduled runs of the task, only when
+// the task asks it.
+//
+// The rule can not tell a task written for v2 from one written for om: both
+// leave the keyword out. A task meant to run quiet says so, log = false, and
+// is left alone. A task setting log for some nodes only is given the
+// default for the others, the value of a node winning over it.
+func migrateTaskLog(cfg *xconfig.T, m *Migration) {
+	for _, section := range sectionsOf(cfg, "task") {
+		if section == "task" {
+			continue
+		}
+		k := key.New(section, "log")
+		if cfg.HasKey(k) {
+			continue
+		}
+		m.Sets = append(m.Sets, set(section, "log", "true"))
+		m.Notes = append(m.Notes, fmt.Sprintf("%s is true, the default of v2: om logs the outputs and the scheduled runs of a task setting it only", k))
+	}
 }
 
 // MigrationRulesOf returns the rules the configuration of a kind of object is
