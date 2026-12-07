@@ -33,7 +33,7 @@
         "kind": "svc",
         "provisioned": "true",
         "updated_at": "2022-12-29T13:45:06.978675685+01:00",
-        "resources": {
+        "resource": {
           "fs#1": {
             "label": "flag /dev/shm/opensvc/svc/foo/fs#1.flag",
             "status": "down",

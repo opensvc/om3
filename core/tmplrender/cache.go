@@ -301,7 +301,7 @@ func instanceItem(data *clusterdump.Data, path, node string) (Item, error) {
 		if item, err = asItem(inst.Status); err != nil {
 			return nil, err
 		}
-		delete(item, "resources")
+		delete(item, "resource")
 	}
 	if inst.Config != nil {
 		item["scope"] = inst.Config.Scope

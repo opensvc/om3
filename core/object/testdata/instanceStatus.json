@@ -21,7 +21,7 @@
   "overall": "warn",
   "placement": "nodes order",
   "provisioned": "true",
-  "resources": {
+  "resource": {
     "fs#1": {
       "label": "fs.flag",
       "provisioned": {

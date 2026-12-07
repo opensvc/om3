@@ -10945,7 +10945,7 @@ components:
           type: boolean
         registry:
           $ref: '#/components/schemas/RegistryConfig'
-        resources:
+        resource:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/ResourceConfig'
@@ -11148,7 +11148,7 @@ components:
         - state_updated_at
         - monitor_action_executed_at
         - is_preserved
-        - resources
+        - resource
         - updated_at
         - parents
         - children
@@ -11195,7 +11195,7 @@ components:
           format: date-time
         is_preserved:
           type: boolean
-        resources:
+        resource:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/ResourceMonitor'
@@ -11222,7 +11222,7 @@ components:
         - overall
         - is_preserved
         - provisioned
-        - resources
+        - resource
         - running
         - scale
         - updated_at
@@ -11262,7 +11262,7 @@ components:
           default: false
         provisioned:
           $ref: '#/components/schemas/Provisioned'
-        resources:
+        resource:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/ResourceStatus'

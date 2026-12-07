@@ -112,7 +112,7 @@
               "csum": "9c96613e0ebc831c6dc34d1b67799334",
               "orchestrate": "",
               "placement_policy": "",
-              "resources": {
+              "resource": {
                 "cluster": {
                   "is_disabled": false,
                   "is_monitored": false,
@@ -160,7 +160,7 @@
               "state_updated_at": "2024-07-08T19:09:39.996882644+02:00",
               "monitor_action_executed_at": "0001-01-01T00:00:00Z",
               "preserved": false,
-              "resources": {
+              "resource": {
                 "cluster": {
                   "restart": {
                     "remaining": 0,
@@ -199,7 +199,7 @@
               "orchestrate": "ha",
               "placement_policy": "nodes order",
               "priority": 50,
-              "resources": {
+              "resource": {
                 "fs#1": {
                   "is_disabled": false,
                   "is_monitored": false,
@@ -233,7 +233,7 @@
               "state_updated_at": "2024-07-08T19:09:39.997058202+02:00",
               "monitor_action_executed_at": "0001-01-01T00:00:00Z",
               "preserved": false,
-              "resources": {
+              "resource": {
                 "fs#1": {
                   "restart": {
                     "remaining": 0,
@@ -257,7 +257,7 @@
                   "session_id": "0f94b866-97b0-4504-acc6-88d9ebe15b0c"
                 }
               ],
-              "resources": {
+              "resource": {
                 "fs#1": {
                   "label": "flag /dev/shm/opensvc/svc/foo/fs#1.flag",
                   "status": "up",
@@ -278,7 +278,7 @@
               "orchestrate": "no",
               "placement_policy": "nodes order",
               "priority": 50,
-              "resources": {
+              "resource": {
                 "data": {
                   "is_disabled": false,
                   "is_monitored": false,
@@ -312,7 +312,7 @@
               "state_updated_at": "2024-07-08T19:09:39.998078265+02:00",
               "monitor_action_executed_at": "0001-01-01T00:00:00Z",
               "preserved": false,
-              "resources": {
+              "resource": {
                 "data": {
                   "restart": {
                     "remaining": 0,
@@ -339,7 +339,7 @@
               "orchestrate": "no",
               "placement_policy": "nodes order",
               "priority": 50,
-              "resources": {
+              "resource": {
                 "data": {
                   "is_disabled": false,
                   "is_monitored": false,
@@ -373,7 +373,7 @@
               "state_updated_at": "2024-07-08T19:09:39.998615244+02:00",
               "monitor_action_executed_at": "0001-01-01T00:00:00Z",
               "preserved": false,
-              "resources": {
+              "resource": {
                 "data": {
                   "restart": {
                     "remaining": 0,
@@ -591,7 +591,7 @@
               "csum": "9c96613e0ebc831c6dc34d1b67799334",
               "orchestrate": "",
               "placement_policy": "",
-              "resources": {
+              "resource": {
                 "cluster": {
                   "is_disabled": false,
                   "is_monitored": false,
@@ -639,7 +639,7 @@
               "state_updated_at": "2024-07-08T19:10:05.582325262+02:00",
               "monitor_action_executed_at": "0001-01-01T00:00:00Z",
               "preserved": false,
-              "resources": {
+              "resource": {
                 "cluster": {
                   "restart": {
                     "remaining": 0,
@@ -678,7 +678,7 @@
               "orchestrate": "ha",
               "placement_policy": "nodes order",
               "priority": 50,
-              "resources": {
+              "resource": {
                 "fs#1": {
                   "is_disabled": false,
                   "is_monitored": false,
@@ -712,7 +712,7 @@
               "state_updated_at": "2024-07-08T19:10:06.063560366+02:00",
               "monitor_action_executed_at": "0001-01-01T00:00:00Z",
               "preserved": false,
-              "resources": {
+              "resource": {
                 "fs#1": {
                   "restart": {
                     "remaining": 0,
@@ -736,7 +736,7 @@
                   "session_id": "0f94b866-97b0-4504-acc6-88d9ebe15b0c"
                 }
               ],
-              "resources": {
+              "resource": {
                 "fs#1": {
                   "label": "flag /dev/shm/opensvc/svc/foo/fs#1.flag",
                   "status": "down",
@@ -757,7 +757,7 @@
               "orchestrate": "no",
               "placement_policy": "nodes order",
               "priority": 50,
-              "resources": {
+              "resource": {
                 "data": {
                   "is_disabled": false,
                   "is_monitored": false,
@@ -791,7 +791,7 @@
               "state_updated_at": "2024-07-08T19:10:05.600686135+02:00",
               "monitor_action_executed_at": "0001-01-01T00:00:00Z",
               "preserved": false,
-              "resources": {
+              "resource": {
                 "data": {
                   "restart": {
                     "remaining": 0,
@@ -818,7 +818,7 @@
               "orchestrate": "no",
               "placement_policy": "nodes order",
               "priority": 50,
-              "resources": {
+              "resource": {
                 "data": {
                   "is_disabled": false,
                   "is_monitored": false,
@@ -852,7 +852,7 @@
               "state_updated_at": "2024-07-08T19:10:05.608129106+02:00",
               "monitor_action_executed_at": "0001-01-01T00:00:00Z",
               "preserved": false,
-              "resources": {
+              "resource": {
                 "data": {
                   "restart": {
                     "remaining": 0,
@@ -1070,7 +1070,7 @@
               "csum": "9c96613e0ebc831c6dc34d1b67799334",
               "orchestrate": "",
               "placement_policy": "",
-              "resources": {
+              "resource": {
                 "cluster": {
                   "is_disabled": false,
                   "is_monitored": false,
@@ -1118,7 +1118,7 @@
               "state_updated_at": "2024-07-08T19:03:17.833155852+02:00",
               "monitor_action_executed_at": "0001-01-01T00:00:00Z",
               "preserved": false,
-              "resources": {
+              "resource": {
                 "cluster": {
                   "restart": {
                     "remaining": 0,
@@ -1157,7 +1157,7 @@
               "orchestrate": "ha",
               "placement_policy": "nodes order",
               "priority": 50,
-              "resources": {
+              "resource": {
                 "fs#1": {
                   "is_disabled": false,
                   "is_monitored": false,
@@ -1191,7 +1191,7 @@
               "state_updated_at": "2024-07-08T19:06:45.342604242+02:00",
               "monitor_action_executed_at": "0001-01-01T00:00:00Z",
               "preserved": false,
-              "resources": {
+              "resource": {
                 "fs#1": {
                   "restart": {
                     "remaining": 0,
@@ -1207,7 +1207,7 @@
               "last_started_at": "0001-01-01T00:00:00Z",
               "overall": "down",
               "provisioned": "true",
-              "resources": {
+              "resource": {
                 "fs#1": {
                   "label": "flag /dev/shm/opensvc/svc/foo/fs#1.flag",
                   "status": "down",
@@ -1228,7 +1228,7 @@
               "orchestrate": "no",
               "placement_policy": "nodes order",
               "priority": 50,
-              "resources": {
+              "resource": {
                 "data": {
                   "is_disabled": false,
                   "is_monitored": false,
@@ -1262,7 +1262,7 @@
               "state_updated_at": "2024-07-08T19:03:17.833794179+02:00",
               "monitor_action_executed_at": "0001-01-01T00:00:00Z",
               "preserved": false,
-              "resources": {
+              "resource": {
                 "data": {
                   "restart": {
                     "remaining": 0,
@@ -1289,7 +1289,7 @@
               "orchestrate": "no",
               "placement_policy": "nodes order",
               "priority": 50,
-              "resources": {
+              "resource": {
                 "data": {
                   "is_disabled": false,
                   "is_monitored": false,
@@ -1323,7 +1323,7 @@
               "state_updated_at": "2024-07-08T19:03:17.834643071+02:00",
               "monitor_action_executed_at": "0001-01-01T00:00:00Z",
               "preserved": false,
-              "resources": {
+              "resource": {
                 "data": {
                   "restart": {
                     "remaining": 0,

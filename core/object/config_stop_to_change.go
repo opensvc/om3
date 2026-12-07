@@ -2,10 +2,8 @@ package object
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -260,8 +258,8 @@ func localInstanceStatuses(p naming.Path) (map[string]*instance.Status, error) {
 	default:
 		return m, nil
 	}
-	var st instance.Status
-	if b, err := os.ReadFile(filepath.Join(p.VarDir(), "status.json")); err == nil && json.Unmarshal(b, &st) == nil {
+	st, err := instance.LoadStatusFile(filepath.Join(p.VarDir(), "status.json"))
+	if err == nil {
 		m[hostname.Hostname()] = &st
 		return m, nil
 	}

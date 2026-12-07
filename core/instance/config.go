@@ -93,7 +93,7 @@ type (
 		Orchestrate      string           `json:"orchestrate"`
 		Parents          naming.Relations `json:"parents,omitempty"`
 		PlacementPolicy  placement.Policy `json:"placement_policy"`
-		Resources        ResourceConfigs  `json:"resources"`
+		Resources        ResourceConfigs  `json:"resource"`
 		Stonith          bool             `json:"stonith"`
 
 		// ProvisionDisabled and UnprovisionDisabled say provision=false and
@@ -418,7 +418,7 @@ func (t Config) Unstructured() map[string]any {
 		m["orchestrate"] = t.Orchestrate
 		m["parents"] = t.Parents
 		m["placement_policy"] = t.PlacementPolicy
-		m["resources"] = t.Resources.Unstructured()
+		m["resource"] = t.Resources.Unstructured()
 		m["subsets"] = t.Subsets.Unstructured()
 		m["topology"] = t.Topology
 		m["stonith"] = t.Stonith

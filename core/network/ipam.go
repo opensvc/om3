@@ -2,12 +2,10 @@ package network
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -208,13 +206,7 @@ func localReservations() ([]ipam.Reservation, error) {
 
 // loadInstanceStatus reads the status an object cached, without evaluating it.
 func loadInstanceStatus(p naming.Path) (instance.Status, error) {
-	var data instance.Status
-	b, err := os.ReadFile(filepath.Join(p.VarDir(), "status.json"))
-	if err != nil {
-		return data, err
-	}
-	err = json.Unmarshal(b, &data)
-	return data, err
+	return instance.LoadStatusFile(filepath.Join(p.VarDir(), "status.json"))
 }
 
 // installedPaths returns the objects configured on this node, by path.
