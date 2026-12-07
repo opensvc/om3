@@ -10871,7 +10871,7 @@ components:
       properties:
         app:
           type: string
-        charges:
+        charge:
           description: |
             the bytes the vol takes of each pool other than its own, by
             pool name
@@ -10883,7 +10883,7 @@ components:
           type: array
           items:
             type: string
-        claims:
+        claim:
           description: |
             what the object claims of each compute type of its namespace,
             cluster-wide: thousandths of a cpu for cpu, bytes for memory, and
@@ -11770,7 +11770,7 @@ components:
       required:
         - namespace
         - path
-        - claims
+        - claim
       properties:
         namespace:
           description: the namespace the object claims of
@@ -11781,7 +11781,7 @@ components:
             being counted on its own once the configuration of the object
             says the same thing
           type: string
-        claims:
+        claim:
           description: |
             what the object is to claim of each compute type, not the
             increase: thousandths of a cpu for cpu, bytes for memory, and -1
@@ -11790,6 +11790,7 @@ components:
           additionalProperties:
             type: integer
             format: int64
+          x-go-name: Claims
 
     ComputeClaim:
       type: object
@@ -13130,7 +13131,7 @@ components:
           description: the size the volume was served with by its pool
           type: integer
           format: int64
-        charges:
+        charge:
           description: |
             what the volume takes of pools other than the one that served it,
             by pool name, which a volume made of storage carved elsewhere does
@@ -13139,6 +13140,7 @@ components:
           additionalProperties:
             type: integer
             format: int64
+          x-go-name: Charges
 
     # ========================================================================
     # pool claim schemas
@@ -13668,7 +13670,7 @@ components:
         - is_monitored
         - is_standby
       properties:
-        holds:
+        hold:
           description: |
             the values the resource holds on the node publishing the
             configuration, or on every node when shared, by class code, as

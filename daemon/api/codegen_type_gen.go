@@ -3398,7 +3398,7 @@ type PoolVolume struct {
 	// Charges what the volume takes of pools other than the one that served it,
 	// by pool name, which a volume made of storage carved elsewhere does
 	// and nothing else says
-	Charges  *map[string]int64 `json:"charges,omitempty"`
+	Charges  *map[string]int64 `json:"charge,omitempty"`
 	Children []string          `json:"children"`
 	IsOrphan bool              `json:"is_orphan"`
 
@@ -3450,7 +3450,7 @@ type PostComputeClaim struct {
 	// Claims what the object is to claim of each compute type, not the
 	// increase: thousandths of a cpu for cpu, bytes for memory, and -1
 	// for a type its processes are not capped on
-	Claims map[string]int64 `json:"claims"`
+	Claims map[string]int64 `json:"claim"`
 
 	// Namespace the namespace the object claims of
 	Namespace string `json:"namespace"`
