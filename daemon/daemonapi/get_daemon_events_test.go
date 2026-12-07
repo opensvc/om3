@@ -331,3 +331,27 @@ func TestNodeDataIsRedactedForTheSubscriber(t *testing.T) {
 	other := &msgbus.NodeStatusUpdated{}
 	assert.Same(t, other, redactNodeData(other, false, false, guestOn(nil)), "other events are left as is")
 }
+
+// An exec of the node, of no object, is root's on the stream, as its record
+// and its log entries are: it carries no namespace, and would reach every
+// user with its command line. An exec of an object goes to the readers of its
+// namespace.
+func TestAnExecOfTheNodeIsNoEventOfANamespace(t *testing.T) {
+	ofNode := pubsub.NewLabels("node", "n1", "origin", "nmon")
+	ofObject := pubsub.NewLabels("node", "n1", "namespace", "ns1", "path", "ns1/svc/s1")
+	for _, msg := range []pubsub.Messager{
+		&msgbus.Exec{Msg: pubsub.Msg{Labels: ofNode}},
+		&msgbus.ExecSuccess{Msg: pubsub.Msg{Labels: ofNode}},
+		&msgbus.ExecFailed{Msg: pubsub.Msg{Labels: ofNode}},
+		&msgbus.Exec{Msg: pubsub.Msg{Labels: pubsub.NewLabels("node", "n1", "path", "")}},
+	} {
+		assert.True(t, isNodeExecEvent(msg), "%T %v", msg, msg.GetLabels())
+	}
+	for _, msg := range []pubsub.Messager{
+		&msgbus.Exec{Msg: pubsub.Msg{Labels: ofObject}},
+		&msgbus.ExecFailed{Msg: pubsub.Msg{Labels: pubsub.NewLabels("node", "n1", "path", "ns1/svc/s1")}},
+		&msgbus.InstanceStatusUpdated{Msg: pubsub.Msg{Labels: ofNode}},
+	} {
+		assert.False(t, isNodeExecEvent(msg), "%T %v", msg, msg.GetLabels())
+	}
+}

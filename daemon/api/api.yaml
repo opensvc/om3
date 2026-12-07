@@ -3318,6 +3318,11 @@ paths:
         GetDaemonExec says so for a single id, where an empty list here
         cannot.
 
+        Root reads every one. A caller granted a role on a namespace reads
+        the ones of the objects of that namespace, as it reads their events
+        and their log entries, so whoever asked an action follows it. The
+        ones of the node, of no object, are root's.
+
         A running exec also carries the pid and the resource id of the
         process running it, so this answers both what is running now and what
         has run, in one shape.
@@ -3423,6 +3428,12 @@ paths:
 
         An exec the daemon ran and has since dropped is answered 410, which a
         poller must not read as the exec never having existed.
+
+        Root reads every one. A caller granted a role on a namespace reads
+        the ones of the objects of that namespace, as it reads their events
+        and their log entries, so whoever asked an action follows it. The
+        ones of the node, of no object, are root's. An exec the caller may
+        not read is answered 410 too, as one not known.
       parameters:
         - $ref: '#/components/parameters/inPathNodeName'
         - $ref: '#/components/parameters/inPathExecID'
@@ -3455,6 +3466,11 @@ paths:
       operationId: GetDaemonOrchestrations
       description: |
         List the orchestrations the monitor accepted, and is running.
+
+        Root reads every one. A caller granted a role on a namespace reads
+        the ones of the objects of that namespace, as it reads their events
+        and their log entries, so whoever asked an action follows it. The
+        ones of the node, of no object, are root's.
       parameters:
         - $ref: '#/components/parameters/inPathNodeName'
         - $ref: '#/components/parameters/inQueryExecState'
@@ -3489,6 +3505,12 @@ paths:
         410. The sessions it ran under it are listed by GetSessions filtered
         on its id, which is unambiguous only because this says whether the
         orchestration itself is still known.
+
+        Root reads every one. A caller granted a role on a namespace reads
+        the ones of the objects of that namespace, as it reads their events
+        and their log entries, so whoever asked an action follows it. The
+        ones of the node, of no object, are root's. An orchestration the
+        caller may not read is answered 410 too, as one not known.
 
         Every node of the object answers, whether or not it accepted the
         orchestration: the instance monitors carrying its id reach every node,

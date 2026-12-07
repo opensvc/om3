@@ -561,9 +561,16 @@ type Filter struct {
 
 	Node string
 	RID  string
+
+	// Readable, when set, says the path of a record is one the caller may
+	// read: the records it refuses are not listed, and not waited for.
+	Readable func(path string) bool
 }
 
 func (f Filter) match(s *Exec) bool {
+	if f.Readable != nil && !f.Readable(s.Path) {
+		return false
+	}
 	if f.ExecID != "" && s.ExecID != f.ExecID {
 		return false
 	}
@@ -616,6 +623,9 @@ func ListOrchestrations(f Filter) []Orchestration {
 	defer mu.RUnlock()
 	l := make([]Orchestration, 0, len(orchestrations))
 	for _, o := range orchestrations {
+		if f.Readable != nil && !f.Readable(o.Path) {
+			continue
+		}
 		if !naming.MatchPatterns(f.Path, o.Path) {
 			continue
 		}
