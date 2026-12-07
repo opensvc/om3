@@ -4,10 +4,28 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/daemon/expectstamp"
 	"github.com/opensvc/om3/v3/util/file"
 )
+
+// globalExpectID returns the id of the orchestration of the global expect of
+// mon, and none when mon expects a shutdown: the id is then the one the daemon
+// shutdown names the local expect of every instance of its node with, which
+// is no global expect and propagates to no peer. Compared as one, the
+// shutdowns of two nodes, their global expects stamped the same, were ordered
+// by their ids: the instances of the node of the greater id waited for the
+// peer to adopt a global expect it never would, until the data of the peer
+// was dropped, and the ones of the node of the lower id adopted the id of the
+// peer, their state reset to idle under the shutdown action.
+func globalExpectID(mon instance.Monitor) uuid.UUID {
+	if mon.LocalExpect == instance.MonitorLocalExpectShutdown {
+		return uuid.Nil
+	}
+	return mon.OrchestrationID
+}
 
 // convergeGlobalExpectFromRemote set global expect from most recent global expect value
 func (t *Manager) convergeGlobalExpectFromRemote() {
@@ -31,7 +49,7 @@ func (t *Manager) convergeGlobalExpectFromRemote() {
 			continue
 		}
 		nodeTime := instMon.GlobalExpectUpdatedAt
-		if mostRecentNode == "" || expectstamp.NewerCandidate(nodeTime, instMon.OrchestrationID, mostRecentUpdated, t.instMonitor[mostRecentNode].OrchestrationID) {
+		if mostRecentNode == "" || expectstamp.NewerCandidate(nodeTime, globalExpectID(instMon), mostRecentUpdated, globalExpectID(t.instMonitor[mostRecentNode])) {
 			mostRecentNode = node
 			mostRecentUpdated = nodeTime
 		}
@@ -42,7 +60,7 @@ func (t *Manager) convergeGlobalExpectFromRemote() {
 	// Of a peer stamping its global expect the same as this node, as both
 	// accepting a request at once after the same stamp, the one of the
 	// greater orchestration id is kept on both.
-	if expectstamp.Newer(mostRecentUpdated, t.instMonitor[mostRecentNode].OrchestrationID, t.state.GlobalExpectUpdatedAt, t.state.OrchestrationID) {
+	if expectstamp.Newer(mostRecentUpdated, globalExpectID(t.instMonitor[mostRecentNode]), t.state.GlobalExpectUpdatedAt, globalExpectID(t.state)) {
 		t.change = true
 		t.state.GlobalExpect = t.instMonitor[mostRecentNode].GlobalExpect
 		t.state.GlobalExpectUpdatedAt = t.instMonitor[mostRecentNode].GlobalExpectUpdatedAt
@@ -107,7 +125,7 @@ func (t *Manager) isConvergedGlobalExpect() bool {
 			delete(expectedInstanceMonitor, s)
 			continue
 		}
-		if expectstamp.Newer(localUpdated, t.state.OrchestrationID, v.GlobalExpectUpdatedAt, v.OrchestrationID) {
+		if expectstamp.Newer(localUpdated, globalExpectID(t.state), v.GlobalExpectUpdatedAt, globalExpectID(v)) {
 			t.log.Tracef("wait GlobalExpect propagation on %s", s)
 			return false
 		}
