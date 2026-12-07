@@ -239,6 +239,11 @@ type (
 		// provisioned after it succeeded: asked once.
 		unprovisionStatusAskedFor time.Time
 
+		// restartStatusAskedFor is the end of the failed action of a
+		// restart a status refresh was asked for, the status held being
+		// from before it: asked once.
+		restartStatusAskedFor time.Time
+
 		// statusQueued is true when a background status is running
 		// TODO: need review
 		statusQueued atomic.Bool

@@ -232,6 +232,9 @@ func (t *Manager) orchestrateRestartedOnStopFailed() {
 	if t.state.OrchestrationIsDone {
 		return
 	}
+	if t.restartWaitsStatusOfFailedAction() {
+		return
+	}
 	avail := t.instStatus[t.localhost].Avail
 	switch {
 	case t.state.State == instance.MonitorStateStopFailure && avail.Is(status.Down, status.StandbyUp, status.StandbyDown):
@@ -260,6 +263,9 @@ func (t *Manager) orchestrateRestartedOnStartFailed() {
 	if t.state.OrchestrationIsDone {
 		return
 	}
+	if t.restartWaitsStatusOfFailedAction() {
+		return
+	}
 	if t.state.State == instance.MonitorStateStartFailure && t.isLocalRestarted() {
 		t.loggerWithState().Infof("instance is %s, whatever its start reported -> restarted", t.instStatus[t.localhost].Avail)
 		t.change = true
@@ -270,6 +276,31 @@ func (t *Manager) orchestrateRestartedOnStartFailed() {
 	t.loggerWithState().Warnf("restart fails: instance is %s -> set done", t.state.State)
 	t.done()
 	t.clearPending()
+}
+
+// restartWaitsStatusOfFailedAction says the status held of the local instance
+// was taken before the action of the restart failed, and asks for a status
+// refresh, once: the failure is judged on a status taken after it.
+//
+// The status held is not always the one the action left. The start runs in
+// the loop of the monitor, which reads no status meanwhile, and the end of
+// the stop before it may be read before the status that stop posted: the
+// start failed, the status held was still the up from before the stop, and
+// the instance, down, was counted restarted, the restart ended done with no
+// failure left (qatests 301.08.2). The status the failed command posted is
+// dated before the monitor changed state, as the one of an unprovision (see
+// unprovisionedFromUnprovisionSuccess): the one refreshed decides.
+func (t *Manager) restartWaitsStatusOfFailedAction() bool {
+	endedAt := t.state.StateUpdatedAt
+	if !t.instStatus[t.localhost].UpdatedAt.Before(endedAt) {
+		return false
+	}
+	if !t.restartStatusAskedFor.Equal(endedAt) {
+		t.restartStatusAskedFor = endedAt
+		t.loggerWithState().Infof("restart: instance is %s, wait for a status taken after it", t.state.State)
+		t.requestStatusRefresh(t.instConfig.Priority)
+	}
+	return true
 }
 
 // isLocalRestarted says the local instance is in the state the start of the
