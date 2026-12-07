@@ -199,6 +199,10 @@ func (t *Manager) orchestrateRestartedOnShutdown() {
 //
 // An instance down is stopped all the same, and is started, as the stop half
 // of a placement does (see orchestratePlacedStopFromStopFailure).
+//
+// Stdby down is the down of an instance with standby resources, all of them
+// down as the others: it is what a shutdown leaves of the instances a forced
+// restart is for, which are never plain down.
 func (t *Manager) orchestrateRestartedOnStopFailed() {
 	if t.state.OrchestrationIsDone {
 		return
@@ -209,7 +213,7 @@ func (t *Manager) orchestrateRestartedOnStopFailed() {
 		t.loggerWithState().Infof("instance is down, whatever its stop reported -> start")
 		t.change = true
 		t.state.State = instance.MonitorStateStopSuccess
-	case t.state.State == instance.MonitorStateShutdownFailure && avail.Is(status.Down):
+	case t.state.State == instance.MonitorStateShutdownFailure && avail.Is(status.Down, status.StandbyDown):
 		t.loggerWithState().Infof("instance is down, whatever its shutdown reported -> start")
 		t.change = true
 		t.state.State = instance.MonitorStateShutdownSuccess
@@ -231,8 +235,8 @@ func (t *Manager) orchestrateRestartedOnStartFailed() {
 	if t.state.OrchestrationIsDone {
 		return
 	}
-	if t.state.State == instance.MonitorStateStartFailure && t.isLocalStarted() {
-		t.loggerWithState().Infof("instance is up, whatever its start reported -> restarted")
+	if t.state.State == instance.MonitorStateStartFailure && t.isLocalRestarted() {
+		t.loggerWithState().Infof("instance is %s, whatever its start reported -> restarted", t.instStatus[t.localhost].Avail)
 		t.change = true
 		t.state.State = instance.MonitorStateRestarted
 		t.orchestrateRestartedOnRestarted()
@@ -241,6 +245,20 @@ func (t *Manager) orchestrateRestartedOnStartFailed() {
 	t.loggerWithState().Warnf("restart fails: instance is %s -> set done", t.state.State)
 	t.done()
 	t.clearPending()
+}
+
+// isLocalRestarted says the local instance is in the state the start of the
+// restart is to leave it in.
+//
+// A forced restart starts the standby resources only (see
+// orchestrateRestartedOnShutdown), so stdby up is where its start ends when
+// it succeeds, and where a failed one may have ended too. A restart not
+// forced starts the instance, which stdby up is not.
+func (t *Manager) isLocalRestarted() bool {
+	if t.isLocalStarted() {
+		return true
+	}
+	return t.restartedOptions().Force && t.instStatus[t.localhost].Avail.Is(status.StandbyUp)
 }
 
 func (t *Manager) orchestrateRestartedOnRestarted() {

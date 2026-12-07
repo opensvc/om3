@@ -34,7 +34,9 @@ func TestARestartEndsOnAFailedAction(t *testing.T) {
 		{instance.MonitorStateEvicted, status.Down},
 		{instance.MonitorStateStopFailure, status.Up},
 		{instance.MonitorStateStopFailure, status.Warn},
-		{instance.MonitorStateShutdownFailure, status.StandbyDown},
+		{instance.MonitorStateStartFailure, status.StandbyUp},
+		{instance.MonitorStateShutdownFailure, status.StandbyUp},
+		{instance.MonitorStateShutdownFailure, status.Warn},
 	} {
 		t.Run(c.state.String()+" "+c.avail.String(), func(t *testing.T) {
 			m := newRestartOrchestrationTestManager(c.state, c.avail)
