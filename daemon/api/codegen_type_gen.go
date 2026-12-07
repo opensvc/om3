@@ -3519,6 +3519,12 @@ type PostObjectActionResize struct {
 
 // PostObjectActionRestart defines model for PostObjectActionRestart.
 type PostObjectActionRestart struct {
+	// Force Restart the standby resources too, which a restart leaves
+	// running: the instances are shut down rather than stopped, then
+	// started. An instance found stdby up, as the one of a failover
+	// object on a node not running it, gets its standby resources
+	// started only, a start there bringing the object up on a second
+	// node.
 	Force *bool `json:"force,omitempty"`
 }
 
