@@ -21,7 +21,7 @@ type header struct {
 	Nodename   string    `json:"nodename"`
 	RunID      string    `json:"run_id,omitempty"`
 
-	Events   json.RawMessage `json:"events,omitempty"`
+	Events   json.RawMessage `json:"event,omitempty"`
 	NodeData json.RawMessage `json:"node_data,omitempty"`
 }
 

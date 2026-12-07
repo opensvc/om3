@@ -22,7 +22,7 @@ type (
 
 		Gen       node.Gen                 `json:"gen"`
 		UpdatedAt time.Time                `json:"updated_at"`
-		Events    map[string][]event.Event `json:"events,omitempty"`
+		Events    map[string][]event.Event `json:"event,omitempty"`
 		NodeData  node.Node                `json:"node_data,omitempty"`
 		Nodename  string                   `json:"nodename"`
 

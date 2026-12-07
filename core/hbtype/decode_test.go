@@ -72,7 +72,7 @@ func TestDecodeErrors(t *testing.T) {
 	assert.ErrorContains(t, err, "node data")
 	assert.Equal(t, "n2", msg.Nodename, "the header decoded")
 
-	_, err = Decode([]byte(`{"kind":"patch","nodename":"n2",` + level + `,"events":["not events"]}`))
+	_, err = Decode([]byte(`{"kind":"patch","nodename":"n2",` + level + `,"event":["not events"]}`))
 	assert.ErrorContains(t, err, "events")
 }
 
@@ -80,7 +80,7 @@ func TestDecodeErrors(t *testing.T) {
 // header says who sent it, at which level, and that its body is ignored, a
 // body this agent could not read failing it no more.
 func TestTheBodyOfAnotherDataLevelIsIgnored(t *testing.T) {
-	b := []byte(`{"kind":"full","compat":2,"data_compat":3,"gen":{"n2":5},"updated_at":"2026-12-04T10:00:00Z","nodename":"n2","run_id":"run2","node_data":{"monitor":{"state":42}},"events":"not events"}`)
+	b := []byte(`{"kind":"full","compat":2,"data_compat":3,"gen":{"n2":5},"updated_at":"2026-12-04T10:00:00Z","nodename":"n2","run_id":"run2","node_data":{"monitor":{"state":42}},"event":"not events"}`)
 	out, err := decode(b, 2)
 	require.NoError(t, err, "the body is not read")
 	assert.True(t, out.BodyIgnored)

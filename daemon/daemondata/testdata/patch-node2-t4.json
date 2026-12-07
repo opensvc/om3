@@ -1,6 +1,6 @@
 {
   "kind": "patch",
-  "events": {
+  "event": {
     "24": [
       {"kind":"NodeStatsUpdated","data":{"labels":{"node":"node2","peer":"true"},"node":"node2","node_stats":{"load_15m":0.5,"mem_avail":10,"mem_total":1000,"score":30,"swap_avail":89,"swap_total":11}}}
     ],
