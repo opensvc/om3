@@ -12,8 +12,11 @@ import (
 	"github.com/opensvc/om3/v3/daemon/session"
 )
 
+// GetDaemonExecs lists the execs of the node. Root reads them all, a caller
+// granted a role on some namespaces the ones of the objects of these
+// namespaces: the ones of the node are root's.
 func (a *DaemonAPI) GetDaemonExecs(ctx echo.Context, nodename string, params api.GetDaemonExecsParams) error {
-	if v, err := assertRoot(ctx); !v {
+	if v, err := assertSessionReader(ctx); !v {
 		return err
 	}
 	nodename = a.parseNodename(nodename)
@@ -23,7 +26,9 @@ func (a *DaemonAPI) GetDaemonExecs(ctx echo.Context, nodename string, params api
 		})
 	}
 
-	filter := session.Filter{}
+	// The execs the caller may not read are not waited for either: a wait
+	// would else say, by its length, what runs in another namespace.
+	filter := session.Filter{Readable: readableSessionPath(grantsFromContext(ctx))}
 	if params.States != nil {
 		for _, s := range *params.States {
 			filter.States = append(filter.States, session.State(s))
@@ -79,8 +84,12 @@ func (a *DaemonAPI) GetDaemonExecs(ctx echo.Context, nodename string, params api
 	return ctx.JSON(http.StatusOK, api.ExecList{Kind: api.ExecListKindExecList, Items: items})
 }
 
+// GetDaemonExec says how an exec went. Root reads any, a caller granted a
+// role on the namespace of the object the exec is of reads it, so whoever
+// asked an action of an object can wait for its end: the execs of the node
+// are root's.
 func (a *DaemonAPI) GetDaemonExec(ctx echo.Context, nodename string, execID uuid.UUID, params api.GetDaemonExecParams) error {
-	if v, err := assertRoot(ctx); !v {
+	if v, err := assertSessionReader(ctx); !v {
 		return err
 	}
 	nodename = a.parseNodename(nodename)
@@ -94,6 +103,16 @@ func (a *DaemonAPI) GetDaemonExec(ctx echo.Context, nodename string, execID uuid
 		return JSONProblemf(ctx, http.StatusBadRequest, "Invalid parameters", "%s", err)
 	}
 	defer cancel()
+
+	// An exec the caller may not read is answered as one not known, at once:
+	// it is not held for it, and the answer does not tell it exists. The path
+	// of an exec does not change.
+	if readable := readableSessionPath(grantsFromContext(ctx)); readable != nil {
+		if e, ok := session.GetExec(execID.String()); ok && !readable(e.Path) {
+			return JSONProblemf(ctx, http.StatusGone, "Exec no longer known",
+				"exec %s has been dropped, or never ran on this node", execID)
+		}
+	}
 
 	var (
 		e  session.Exec

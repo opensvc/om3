@@ -280,6 +280,18 @@ func FlagDuration(flags *pflag.FlagSet, p *time.Duration) {
 	flags.DurationVar(p, "duration", 0*time.Second, "duration")
 }
 
+// DaemonShutdownDuration is the default duration of a daemon shutdown, a
+// little less than the TimeoutStopSec of the unit, 5m: an instance that
+// does not shut down in time fails the shutdown, and is given back its
+// local expect, before systemd kills the daemon under it.
+const DaemonShutdownDuration = 4*time.Minute + 30*time.Second
+
+// FlagDaemonShutdownDuration is the duration of a daemon shutdown, which
+// waits for every instance to shut down, the action running ending first.
+func FlagDaemonShutdownDuration(flags *pflag.FlagSet, p *time.Duration) {
+	flags.DurationVar(p, "duration", DaemonShutdownDuration, "maximum duration of the shutdown, 0 for none: past it, the shutdown fails, the instances asked are given back their local expect, and the daemon goes on")
+}
+
 func FlagEnv(flags *pflag.FlagSet, p *[]string) {
 	RawStringSliceVar(flags, p, "env", []string{}, "export the variable in the action environment")
 }
@@ -326,6 +338,12 @@ func FlagForceAffinity(flags *pflag.FlagSet, p *bool) {
 
 func FlagForce(flags *pflag.FlagSet, p *bool) {
 	flags.BoolVar(p, "force", false, "allow dangerous operations")
+}
+
+// FlagRestartForce is the force of an orchestrated restart, which restarts
+// the standby resources too, where a restart leaves them running.
+func FlagRestartForce(flags *pflag.FlagSet, p *bool) {
+	flags.BoolVar(p, "force", false, "restart the standby resources too: shut the instances down rather than stop them, then start them, or start only the standby resources of an instance found stdby up")
 }
 
 // FlagForceAway is the force of a purge, a delete or an unprovision to go on

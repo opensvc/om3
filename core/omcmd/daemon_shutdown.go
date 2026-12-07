@@ -31,7 +31,13 @@ func (t *CmdDaemonShutdown) Run() error {
 }
 
 func (t *CmdDaemonShutdown) doNodes() error {
-	c, err := client.New(client.WithTimeout(t.Timeout))
+	// The client waits a little longer than the shutdown, so the answer of
+	// one that failed on its duration, the instances reverted, is read.
+	clientTimeout := t.Timeout
+	if clientTimeout > 0 {
+		clientTimeout += 30 * time.Second
+	}
+	c, err := client.New(client.WithTimeout(clientTimeout))
 	if err != nil {
 		return err
 	}
@@ -93,6 +99,11 @@ func (t *CmdDaemonShutdown) doRemote(ctx context.Context, c *client.T, nodename 
 			err = fmt.Errorf("%s", resp.JSON403)
 		case 500:
 			err = fmt.Errorf("%s", resp.JSON500)
+		default:
+			// Any other answer, as a 400, is no shutdown: taken for a
+			// success, it had the unit stop return before the daemon
+			// shut down.
+			err = fmt.Errorf("node %s: unexpected response: %s", nodename, resp.Status())
 		}
 	}
 	if err != nil {

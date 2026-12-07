@@ -136,3 +136,21 @@ func TestLogStartErrorStatus(t *testing.T) {
 		}
 	}
 }
+
+// The filter example of the spec is a journal match the logs carry: the
+// "sid=<uuid>" it gave matched no entry, the commands logging their session
+// id as the SESSION_ID field, journald upper-casing the fields (card 349).
+func TestTheLogFilterExampleOfTheSpecIsAJournalMatch(t *testing.T) {
+	spec, err := api.GetSwagger()
+	if err != nil {
+		t.Fatal(err)
+	}
+	example, _ := spec.Components.Parameters["LogFilter"].Value.Schema.Value.Items.Value.Example.(string)
+	field, _, err := parseLogFilter(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if field != "SESSION_ID" {
+		t.Errorf("expected the SESSION_ID field the commands log with, got %s", field)
+	}
+}

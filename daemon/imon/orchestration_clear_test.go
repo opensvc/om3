@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/time/rate"
 
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/naming"
@@ -440,4 +441,118 @@ func TestTheLeaderDoesNotWaitForANodeAway(t *testing.T) {
 	assert.False(t, m.hasNonLeaderProvisioned(), "node2 in maintenance, forced")
 	m.state.GlobalExpectOptions = instance.MonitorGlobalExpectOptionsPurged{Force: true}
 	assert.False(t, m.hasNonLeaderProvisioned(), "the same for a purge")
+}
+
+// abortRequest asks the abort of the orchestration of the object under a new
+// orchestration id.
+func abortRequest() *msgbus.SetInstanceMonitor {
+	aborted := instance.MonitorGlobalExpectAborted
+	return &msgbus.SetInstanceMonitor{
+		Value: instance.MonitorUpdate{GlobalExpect: &aborted, CandidateOrchestrationID: uuid.New()},
+	}
+}
+
+// A request received after an abort was accepted, before the pass that
+// orchestrates it, is held, then taken on as the abort ends: the abort is
+// accepted with nothing left to do but end, on the next pass, and a delete
+// asked in between, as right after the abort of an object whose restart had
+// already ended failed, was refused as already in progress (qatests 301.08).
+func TestARequestIsHeldUntilTheAbortAcceptedEnds(t *testing.T) {
+	pub := &pubSpy{}
+	m := newClearTestManager(pub)
+	m.ctx = context.Background()
+	m.updateLimiter = rate.NewLimiter(rate.Inf, 1)
+	t.Cleanup(func() { instance.MonitorData.Unset(m.path, m.localhost) })
+	m.waitConvergedOrchestrationMsg = make(map[string]string)
+	m.scopeNodes = []string{m.localhost}
+	m.nodeStatus = map[string]node.Status{m.localhost: {}}
+	m.nodeMonitor = map[string]node.Monitor{m.localhost: {State: node.MonitorStateIdle}}
+	m.instStatus[m.localhost] = instance.Status{Avail: status.Down, Provisioned: provisioned.True}
+	// The restart ended failed: no orchestration is left, the failure
+	// lingers.
+	m.state.State = instance.MonitorStateStartFailure
+
+	abort := abortRequest()
+	m.onSetInstanceMonitor(abort)
+	require.NotNil(t, acceptedWith(pub, abort.Value.CandidateOrchestrationID))
+	require.Equal(t, abort.Value.CandidateOrchestrationID, m.state.OrchestrationID)
+	require.False(t, m.state.OrchestrationIsDone, "the abort is orchestrated on the next pass")
+
+	c := stopRequest()
+	m.onSetInstanceMonitor(c)
+	assert.Nil(t, refusedWith(pub, c.Value.CandidateOrchestrationID), "held, not refused")
+	assert.Nil(t, acceptedWith(pub, c.Value.CandidateOrchestrationID))
+	require.Same(t, c, m.heldRequest)
+
+	// The pass the abort is orchestrated on, and ends on.
+	m.onDelayTimer()
+	e := ended(pub)
+	require.NotNil(t, e, "the abort ends")
+	assert.Equal(t, abort.Value.CandidateOrchestrationID.String(), e.ID)
+	assert.Nil(t, m.heldRequest)
+	assert.NotNil(t, acceptedWith(pub, c.Value.CandidateOrchestrationID), "then the request is taken on")
+	assert.Equal(t, c.Value.CandidateOrchestrationID, m.state.OrchestrationID)
+	assert.Equal(t, instance.MonitorGlobalExpectStopped, m.state.GlobalExpect)
+}
+
+// A request held for an abort that does not end, as one a peer has not
+// adopted, is refused as already in progress after the timeout.
+func TestARequestHeldForAnAbortIsRefusedOnTimeout(t *testing.T) {
+	pub := &pubSpy{}
+	m := newClearTestManager(pub)
+	m.onSetInstanceMonitor(abortRequest())
+	c := stopRequest()
+	m.onSetInstanceMonitor(c)
+	require.Same(t, c, m.heldRequest)
+	m.heldRequestSince = time.Now().Add(-heldRequestTimeout)
+	m.onOrchestrationClearCheck()
+	r := refusedWith(pub, c.Value.CandidateOrchestrationID)
+	require.NotNil(t, r)
+	assert.Contains(t, r.Reason, "already in progress")
+	assert.Nil(t, m.heldRequest)
+}
+
+// An abort with nothing to abort, as one coming after a restart that ended
+// failed, leaves the failure where it is: an abort is no clear, and the
+// start failed of the restart was erased by it. Nor does that failure, not
+// one of the abort, fail the abort.
+func TestAnAbortWithNothingToAbortLeavesTheFailure(t *testing.T) {
+	pub := &pubSpy{}
+	m := newClearTestManager(pub)
+	m.ctx = context.Background()
+	m.updateLimiter = rate.NewLimiter(rate.Inf, 1)
+	t.Cleanup(func() { instance.MonitorData.Unset(m.path, m.localhost) })
+	m.waitConvergedOrchestrationMsg = make(map[string]string)
+	m.scopeNodes = []string{m.localhost}
+	m.nodeStatus = map[string]node.Status{m.localhost: {}}
+	m.nodeMonitor = map[string]node.Monitor{m.localhost: {State: node.MonitorStateIdle}}
+	m.instStatus[m.localhost] = instance.Status{Avail: status.Down, Provisioned: provisioned.True}
+	m.state.State = instance.MonitorStateStartFailure
+
+	abort := abortRequest()
+	m.onSetInstanceMonitor(abort)
+	require.NotNil(t, acceptedWith(pub, abort.Value.CandidateOrchestrationID))
+	assert.Equal(t, instance.MonitorStateStartFailure, m.state.State, "the failure stays as the abort is accepted")
+
+	m.onDelayTimer()
+	e := ended(pub)
+	require.NotNil(t, e, "the abort ends")
+	assert.False(t, e.Failed, "the failure is not one of the abort: %s", e.Error)
+	assert.Equal(t, instance.MonitorStateStartFailure, m.state.State, "the failure stays once the abort ended")
+}
+
+// An abort of an orchestration in progress puts the instance back to idle,
+// as before: the failure is the one of the orchestration aborted.
+func TestAnAbortOfAnOrchestrationInProgressResetsTheFailure(t *testing.T) {
+	pub := &pubSpy{}
+	m := newClearTestManager(pub)
+	m.state.State = instance.MonitorStateStartFailure
+	m.state.OrchestrationID = uuid.New()
+	m.state.GlobalExpect = instance.MonitorGlobalExpectStarted
+	assert.False(t, m.abortLeavesState(instance.MonitorGlobalExpectAborted))
+	m.state.OrchestrationID = uuid.Nil
+	assert.True(t, m.abortLeavesState(instance.MonitorGlobalExpectAborted))
+	assert.False(t, m.abortLeavesState(instance.MonitorGlobalExpectStopped), "only an abort leaves it")
+	m.state.State = instance.MonitorStateWaitParents
+	assert.False(t, m.abortLeavesState(instance.MonitorGlobalExpectAborted), "only a failure is left")
 }

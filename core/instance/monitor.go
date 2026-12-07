@@ -79,6 +79,12 @@ type (
 
 		// CandidateOrchestrationID is a candidate orchestration id for a new imon orchestration.
 		CandidateOrchestrationID uuid.UUID `json:"orchestration_id"`
+
+		// RevertShutdownID is the id of a daemon shutdown that failed,
+		// to undo: a monitor still in the local expect shutdown this
+		// shutdown asked goes back to the local expect it left for it,
+		// and any other monitor is left as it is.
+		RevertShutdownID uuid.UUID `json:"revert_shutdown_id"`
 	}
 
 	// ResourceMonitor describes the restart states maintained by the daemon
@@ -460,6 +466,9 @@ func (t MonitorUpdate) String() string {
 	}
 	if t.GlobalExpectOptions != nil {
 		s += fmt.Sprintf(" GlobalExpectOptions=%#v", t.GlobalExpectOptions)
+	}
+	if t.RevertShutdownID != uuid.Nil {
+		s += fmt.Sprintf(" RevertShutdownID=%s", t.RevertShutdownID)
 	}
 	return fmt.Sprintf("instance.MonitorUpdate{%s}", s)
 }

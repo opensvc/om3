@@ -3318,6 +3318,11 @@ paths:
         GetDaemonExec says so for a single id, where an empty list here
         cannot.
 
+        Root reads every one. A caller granted a role on a namespace reads
+        the ones of the objects of that namespace, as it reads their events
+        and their log entries, so whoever asked an action follows it. The
+        ones of the node, of no object, are root's.
+
         A running exec also carries the pid and the resource id of the
         process running it, so this answers both what is running now and what
         has run, in one shape.
@@ -3423,6 +3428,12 @@ paths:
 
         An exec the daemon ran and has since dropped is answered 410, which a
         poller must not read as the exec never having existed.
+
+        Root reads every one. A caller granted a role on a namespace reads
+        the ones of the objects of that namespace, as it reads their events
+        and their log entries, so whoever asked an action follows it. The
+        ones of the node, of no object, are root's. An exec the caller may
+        not read is answered 410 too, as one not known.
       parameters:
         - $ref: '#/components/parameters/inPathNodeName'
         - $ref: '#/components/parameters/inPathExecID'
@@ -3455,6 +3466,11 @@ paths:
       operationId: GetDaemonOrchestrations
       description: |
         List the orchestrations the monitor accepted, and is running.
+
+        Root reads every one. A caller granted a role on a namespace reads
+        the ones of the objects of that namespace, as it reads their events
+        and their log entries, so whoever asked an action follows it. The
+        ones of the node, of no object, are root's.
       parameters:
         - $ref: '#/components/parameters/inPathNodeName'
         - $ref: '#/components/parameters/inQueryExecState'
@@ -3489,6 +3505,12 @@ paths:
         410. The sessions it ran under it are listed by GetSessions filtered
         on its id, which is unambiguous only because this says whether the
         orchestration itself is still known.
+
+        Root reads every one. A caller granted a role on a namespace reads
+        the ones of the objects of that namespace, as it reads their events
+        and their log entries, so whoever asked an action follows it. The
+        ones of the node, of no object, are root's. An orchestration the
+        caller may not read is answered 410 too, as one not known.
 
         Every node of the object answers, whether or not it accepted the
         orchestration: the instance monitors carrying its id reach every node,
@@ -13258,6 +13280,13 @@ components:
       properties:
         force:
           type: boolean
+          description: |
+            Restart the standby resources too, which a restart leaves
+            running: the instances are shut down rather than stopped, then
+            started. An instance found stdby up, as the one of a failover
+            object on a node not running it, gets its standby resources
+            started only, a start there bringing the object up on a second
+            node.
 
     PostObjectActionSwitch:
       type: object
@@ -13406,7 +13435,10 @@ components:
           description: The state the orchestration is for. An object is asked by a global expect; a node by a global one to freeze and a local one to drain.
         state:
           type: string
-          description: One of running, succeeded, aborted, refused.
+          description: |
+            One of running, succeeded, failed, aborted, refused. An
+            orchestration ends failed when an instance, or a node, ended it
+            on a failure, which error names, as "start failed on node1".
         error:
           type: string
         started_at:
@@ -14848,13 +14880,21 @@ components:
     LogFilter:
       name: filter
       in: query
-      description: list of log filter
+      description: |
+        The journal matches the log entries are filtered by, one FIELD=value
+        per filter parameter. An entry is reported when it matches every
+        field given, and one of the values of a field given several times.
+
+        The field is a journal field, in upper case, as SESSION_ID, EXEC_ID,
+        ORCHESTRATION_ID, REQUEST_ID, OBJ_PATH, OBJ_NAMESPACE, OBJ_KIND,
+        OBJ_NAME, RID, NODE, LEVEL or PKG. A field no entry carries reports
+        no entry.
       schema:
         type: array
         items:
           type: string
-          description: "a filter expression: label=value[,label=value]..."
-          example: sid=9a8e04e6-bc12-43e6-83d1-fe10d5363ea7
+          description: "A journal match: FIELD=value."
+          example: SESSION_ID=9a8e04e6-bc12-43e6-83d1-fe10d5363ea7
 
     LogGrep:
       name: grep

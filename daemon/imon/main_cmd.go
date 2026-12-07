@@ -33,6 +33,7 @@ import (
 	"github.com/opensvc/om3/v3/util/errcontext"
 	"github.com/opensvc/om3/v3/util/pubsub"
 	"github.com/opensvc/om3/v3/util/stringslice"
+	"github.com/opensvc/om3/v3/util/xsession"
 )
 
 // statusRunner is a goroutine that ensures status updates are processed sequentially based on priority.
@@ -252,6 +253,8 @@ func (t *Manager) onRelationObjectStatusUpdated(c *msgbus.ObjectStatusUpdated) {
 	}
 	if changes {
 		t.change = true
+		t.onChange()
+	} else if t.isShutdownWaitingLocalChild(c) {
 		t.onChange()
 	}
 }
@@ -585,13 +588,25 @@ func (t *Manager) onMyObjectStatusUpdated(c *msgbus.ObjectStatusUpdated) {
 // if state goes from stopping/shutting to idle and local expect is started, reset the
 // local expect, so the resource restart is disabled.
 func (t *Manager) onProgressInstanceMonitor(c *msgbus.ProgressInstanceMonitor) {
+	if c.IsOrphaned {
+		t.onOrphanedProgress(c)
+		return
+	}
 	if t.state.State == c.State {
+		// Another command runs the action a command already reported,
+		// or the same one reports it again: its process is watched
+		// too, and the end of the first one must not end its action.
+		// The action the monitor runs was reported by no command, and
+		// the end of one reporting the same does not end it.
+		if len(t.reporters) > 0 {
+			t.reporters[c.SessionID]++
+		}
 		return
 	}
 
 	// state change
 	if !t.state.SessionID.IsZero() && t.state.SessionID != c.SessionID {
-		t.log.Warnf("received progress instance monitor for wrong session_id state %s(%s) -> %s(%s)", t.state.State, t.state.SessionID, c.State, c.SessionID)
+		t.log.Warnf("received progress instance monitor for wrong session_id state %s(%s) -> %s(%s)", t.state.State, &t.state.SessionID, c.State, &c.SessionID)
 	}
 	t.log.Infof("progress instance monitor state %s -> %s", t.state.State, c.State)
 	t.change = true
@@ -600,6 +615,11 @@ func (t *Manager) onProgressInstanceMonitor(c *msgbus.ProgressInstanceMonitor) {
 		t.state.SessionID.Zero()
 	} else {
 		t.state.SessionID = c.SessionID
+	}
+	if c.State.IsDoing() {
+		t.reporters = map[xsession.ID]int{c.SessionID: 1}
+	} else {
+		t.reporters = nil
 	}
 
 	// local expect change ?
@@ -616,6 +636,58 @@ func (t *Manager) onProgressInstanceMonitor(c *msgbus.ProgressInstanceMonitor) {
 
 	t.onChange()
 	t.updateIfChange()
+}
+
+// onOrphanedProgress ends the action of a command whose process ended
+// without reporting the end of its action, as a command killed.
+//
+// The state of the action was kept for good: the daemon shutdown waited for
+// its end until its timeout, and the orchestrations for an instance idle,
+// until the instance was cleared by hand. The instance goes back to idle,
+// as a clear does and as the instance monitor starts, not to the failure
+// of the action, which nothing reported: the orchestrations decide from the
+// status, refreshed here as the action did not evaluate the one it left.
+//
+// The process of every command ends, most after they reported the end of
+// their action: the instance left the state of the action then, cleared
+// maybe, and may be in the one of another command or of an action the
+// monitor runs, which the end of this process says nothing of. Nor does it
+// say the end of the same action another command still runs: the action
+// ends with the last of the processes that reported it.
+func (t *Manager) onOrphanedProgress(c *msgbus.ProgressInstanceMonitor) {
+	if !t.state.State.IsDoing() || t.reporters[c.SessionID] == 0 {
+		return
+	}
+	if t.reporters[c.SessionID]--; t.reporters[c.SessionID] == 0 {
+		delete(t.reporters, c.SessionID)
+	}
+	if len(t.reporters) > 0 {
+		t.log.Infof("a command that reported %s ended without reporting the end of its action (session_id %s): another command still runs it", t.state.State, &c.SessionID)
+		return
+	}
+	t.log.Warnf("the command that reported %s ended without reporting the end of its action (session_id %s): set instance monitor state %s -> %s", t.state.State, &c.SessionID, t.state.State, c.State)
+	t.change = true
+	t.state.State = c.State
+	t.state.SessionID.Zero()
+	t.reporters = nil
+	t.requestStatusRefresh(t.instConfig.Priority)
+	t.onChange()
+	t.updateIfChange()
+}
+
+// clearShutdownOrchestrationID drops the id of the daemon shutdown of the
+// node when the local expect leaves shutdown, as the revert of a shutdown that
+// failed. The id named no orchestration: nothing would end it, so it stayed,
+// the monitoring of the instance up was never enabled again, and the peers
+// read it as an orchestration running here. The id of a global expect is
+// kept: the shutdown did not set it.
+func (t *Manager) clearShutdownOrchestrationID() {
+	if t.state.GlobalExpect != instance.MonitorGlobalExpectNone || t.state.OrchestrationID == uuid.Nil {
+		return
+	}
+	t.state.OrchestrationID = uuid.Nil
+	t.state.OrchestrationIsDone = false
+	t.logSetOrchestrationID(uuid.Nil)
 }
 
 func (t *Manager) onSetInstanceMonitor(c *msgbus.SetInstanceMonitor) {
@@ -642,6 +714,7 @@ func (t *Manager) onSetInstanceMonitor(c *msgbus.SetInstanceMonitor) {
 			t.log.Infof("set instance monitor state %s -> %s", t.state.State, *c.Value.State)
 			t.change = true
 			t.state.State = *c.Value.State
+			t.reporters = nil
 		}
 		return nil
 	}
@@ -825,7 +898,9 @@ func (t *Manager) onSetInstanceMonitor(c *msgbus.SetInstanceMonitor) {
 			t.globalExpectSeenAt = time.Now()
 
 			// reset state to idle to allow the new orchestration to begin
-			t.state.State = instance.MonitorStateIdle
+			if !t.abortLeavesState(*c.Value.GlobalExpect) {
+				t.state.State = instance.MonitorStateIdle
+			}
 			t.state.OrchestrationIsDone = false
 		}
 		return nil
@@ -846,14 +921,60 @@ func (t *Manager) onSetInstanceMonitor(c *msgbus.SetInstanceMonitor) {
 			return err
 		}
 		target := *c.Value.LocalExpect
+		if target == instance.MonitorLocalExpectShutdown {
+			// The shutdown asked last is the one whose revert is
+			// taken. The local expect to give back is the one left
+			// for the first: a shutdown asked over another leaves
+			// nothing but shutdown.
+			if t.state.LocalExpect != target {
+				t.localExpectBeforeShutdown = t.state.LocalExpect
+			}
+			t.shutdownID = c.Value.CandidateOrchestrationID
+			t.takeShutdown()
+		}
 		if t.state.LocalExpect != target {
+			leavesShutdown := t.state.LocalExpect == instance.MonitorLocalExpectShutdown
 			t.setLocalExpect(target, "set instance monitor: update local expect to %s", target)
 			t.change = true
+			if leavesShutdown {
+				t.clearShutdownOrchestrationID()
+			}
 		}
 		return nil
 	}
 
-	err := errors.Join(doState(), doGlobalExpect(), doLocalExpect())
+	// doRevertShutdown undoes the local expect shutdown of a daemon shutdown
+	// that failed. The revert is decided here, where the local expect is
+	// owned: the requester reads a monitor published with a delay, and its
+	// request may be read after the ask it follows was dropped, another
+	// shutdown was asked, or the monitor was started again. A monitor not
+	// in shutdown, or in the one of another daemon shutdown, is left as
+	// it is.
+	doRevertShutdown := func() error {
+		id := c.Value.RevertShutdownID
+		if id == uuid.Nil {
+			return nil
+		}
+		if t.state.LocalExpect != instance.MonitorLocalExpectShutdown || t.shutdownID != id {
+			t.log.Infof("set instance monitor: no local expect shutdown of the daemon shutdown %s to revert", id)
+			return nil
+		}
+		// An instance the shutdown did take down is given none, not the
+		// started it left: started would have the resource restart start
+		// it again once the node is idle, where the operator is left to
+		// say what a daemon going on after a failed shutdown runs.
+		before := t.localExpectBeforeShutdown
+		if before == instance.MonitorLocalExpectStarted && !t.isLocalStarted() {
+			before = instance.MonitorLocalExpectNone
+		}
+		t.setLocalExpect(before, "set instance monitor: revert local expect %s to %s", instance.MonitorLocalExpectShutdown, before)
+		t.change = true
+		t.shutdownID = uuid.Nil
+		t.clearShutdownOrchestrationID()
+		return nil
+	}
+
+	err := errors.Join(doState(), doGlobalExpect(), doLocalExpect(), doRevertShutdown())
 
 	if v, ok := c.Err.(errcontext.ErrCloseSender); ok {
 		v.Send(err)
@@ -898,6 +1019,13 @@ func (t *Manager) onSetInstanceMonitor(c *msgbus.SetInstanceMonitor) {
 		// not: its end is announced before this one is accepted.
 		t.publishOrchestrationEnding()
 		t.savePendingOrchestration()
+		if t.state.LocalExpect == instance.MonitorLocalExpectShutdown && t.shutdownID == c.Value.CandidateOrchestrationID {
+			// The orchestration accepted here is dropped for the
+			// shutdown of the node, as one displaced: its requester
+			// is told now it is aborted, not left to wait for a
+			// daemon stopping.
+			t.publishOrchestrationAborted()
+		}
 		t.publishOrchestrationAccepted()
 		t.setNextPendingOrchestration()
 	}

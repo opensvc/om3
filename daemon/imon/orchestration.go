@@ -41,6 +41,15 @@ func (t *Manager) orchestrate() {
 		// Published before it runs, for the peers to see it.
 		return
 	}
+	if t.isShuttingDownWithNode() {
+		// Before the convergence of the global expect and the end of
+		// the orchestration, which wait for the peers: the shutdown
+		// of the node is decided on this node alone, and the
+		// orchestration the instance was in is dropped for it.
+		t.orchestrateLocalExpectShutdown()
+		t.updateIfChange()
+		return
+	}
 	if !t.isConvergedGlobalExpect() {
 		t.log.Tracef("orchestrate return on not isConvergedGlobalExpect")
 		return
@@ -65,14 +74,9 @@ func (t *Manager) orchestrate() {
 	switch t.nodeMonitor[t.localhost].State {
 	case node.MonitorStateIdle:
 		// default orchestrate
-	case node.MonitorStateShutdownProgress:
-		// accept only local expect shutdown orchestration
-		switch t.state.LocalExpect {
-		case instance.MonitorLocalExpectShutdown:
-			t.orchestrateLocalExpectShutdown()
-		}
-		return
 	default:
+		// A node shutting down runs the local expect shutdown only,
+		// which is orchestrated above.
 		t.log.Tracef("orchestrate return on nodeMonitor.State: %s", t.nodeMonitor[t.localhost].State)
 		return
 	}
@@ -179,9 +183,16 @@ func (t *Manager) setWaitParents() bool {
 // unprovisioned by an orchestration: the teardown is not waited for, it fails
 // with the reason, and true is returned as for a wait, the caller having
 // nothing left to do.
+//
+// The daemon shutdown of the node waits for the local instances of the
+// children only, down: see shutdownChildren.
 func (t *Manager) setWaitChildren() bool {
-	teardown := slices.Contains([]instance.MonitorGlobalExpect{instance.MonitorGlobalExpectPurged, instance.MonitorGlobalExpectUnprovisioned}, t.state.GlobalExpect)
+	shutting := t.isShuttingDownWithNode()
+	teardown := !shutting && slices.Contains([]instance.MonitorGlobalExpect{instance.MonitorGlobalExpectPurged, instance.MonitorGlobalExpectUnprovisioned}, t.state.GlobalExpect)
 	children := t.heldChildren()
+	if shutting {
+		children = t.shutdownChildren(children)
+	}
 	if teardown {
 		if reason := protectedChild(children); reason != "" {
 			t.failTeardownHeldByProtectedChild(reason)
@@ -298,6 +309,12 @@ func (t *Manager) setOrchestrationVerdict() {
 		if !ok {
 			continue
 		}
+		if t.orchestrationPending.GlobalExpect == instance.MonitorGlobalExpectAborted {
+			// An abort runs no action: a failure an instance holds is
+			// the one of the orchestration it aborted, or of one
+			// that ended before it, not its own.
+			continue
+		}
 		if instMon.State.IsOneOf(instance.MonitorStatesFailure...) {
 			failure := fmt.Sprintf("%s on %s", instMon.State, nodename)
 			if instMon.StateReason != "" {
@@ -376,7 +393,10 @@ func (t *Manager) orchestrationIsDoneOnAll() bool {
 			// be seen done.
 			continue
 		}
-		if !oImon.OrchestrationIsDone && oImon.OrchestrationID != uuid.Nil {
+		// The id of a peer shutting down is the one of its daemon
+		// shutdown, no orchestration it will ever say done: waited
+		// for, it held the orchestration until its data was dropped.
+		if !oImon.OrchestrationIsDone && globalExpectID(oImon) != uuid.Nil {
 			msg := fmt.Sprintf("state:%s orchestrationID:%s", oImon.State, oImon.OrchestrationID)
 			if t.waitConvergedOrchestrationMsg[nodename] != msg {
 				t.log.Infof("orchestration progress on node %s: %s", nodename, msg)
@@ -404,7 +424,10 @@ func (t *Manager) orchestrationIsDoneOnPeers() bool {
 		if nodename == t.localhost {
 			continue
 		}
-		if !oImon.OrchestrationIsDone && oImon.OrchestrationID != uuid.Nil {
+		// The id of a peer shutting down is the one of its daemon
+		// shutdown, no orchestration it will ever say done: waited
+		// for, it held the orchestration until its data was dropped.
+		if !oImon.OrchestrationIsDone && globalExpectID(oImon) != uuid.Nil {
 			msg := fmt.Sprintf("state:%s orchestrationID:%s", oImon.State, oImon.OrchestrationID)
 			if t.waitConvergedOrchestrationMsg[nodename] != msg {
 				t.log.Infof("orchestration progress on node %s: %s", nodename, msg)

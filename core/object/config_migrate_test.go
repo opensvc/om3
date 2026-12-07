@@ -633,3 +633,97 @@ func TestObjectMigrationReportsRegistryCreds(t *testing.T) {
 	assert.Contains(t, m.Refusals[0], "container#1.registry_creds = creds is kept: a registry object replaces it")
 	assert.Empty(t, m.Unsets)
 }
+
+// A task relying on the log default of v2, true, is given it: om defaults
+// log to false, and would no longer log the outputs of its runs. A task
+// saying what it wants is left alone, and one saying it for a node only is
+// given the default for the other nodes.
+func TestATaskSettingNoLogKeepsTheDefaultOfV2(t *testing.T) {
+	node := hostname.Hostname()
+	m := migrationOf(t, `
+[DEFAULT]
+nodes = `+node+`
+
+[task#default]
+type = host
+command = /bin/true
+
+[task#quiet]
+type = host
+command = /bin/true
+log = false
+
+[task#logged]
+type = docker
+image = alpine
+command = /bin/true
+log = true
+
+[task#scoped]
+type = host
+command = /bin/true
+log@`+node+` = false
+
+[app#1]
+start = /bin/true
+`)
+	for _, section := range []string{"task#default", "task#scoped"} {
+		v, ok := setOf(m, section+".log")
+		require.True(t, ok, "%s sets no log", section)
+		assert.Equal(t, "true", v)
+	}
+	for _, k := range []string{"task#quiet.log", "task#logged.log", "task#scoped.log@" + node, "app#1.log"} {
+		_, ok := setOf(m, k)
+		assert.False(t, ok, "%s is left alone", k)
+	}
+	notes := 0
+	for _, n := range m.Notes {
+		if strings.Contains(n, "the default of v2") {
+			notes++
+		}
+	}
+	assert.Equal(t, 2, notes, "%v", m.Notes)
+}
+
+// A task setting no log reads the one of the DEFAULT section, as it did in
+// v2: the object said what its tasks log, and a log = true written in the
+// task would win over it. A DEFAULT saying log for a node only is not
+// overridden either, and the task is reported, as the default of v2 is lost
+// on the other nodes.
+func TestATaskInheritingLogFromDefaultIsLeftAlone(t *testing.T) {
+	node := hostname.Hostname()
+	config := func(log string) string {
+		return `
+[DEFAULT]
+nodes = ` + node + `
+` + log + `
+
+[task#inherits]
+type = host
+command = /bin/true
+
+[task#says]
+type = host
+command = /bin/true
+log = true
+
+[task#scoped]
+type = host
+command = /bin/true
+log@` + node + ` = true
+`
+	}
+	for _, log := range []string{"log = false", "log = true", "log = {env.quiet}", "log = false\nlog@" + node + " = true"} {
+		m := migrationOf(t, config(log))
+		assert.Empty(t, m.Sets, "DEFAULT.%s", log)
+		assert.Empty(t, m.Notes, "DEFAULT.%s", log)
+		assert.Empty(t, m.Refusals, "DEFAULT.%s", log)
+	}
+	for _, scope := range []string{node, "nodes"} {
+		m := migrationOf(t, config("log@"+scope+" = false"))
+		assert.Empty(t, m.Sets, "DEFAULT.log@%s", scope)
+		require.Len(t, m.Refusals, 2, "%v", m.Refusals)
+		assert.Contains(t, m.Refusals[0], "task#inherits.log is not set to true, the default of v2: it would override DEFAULT.log@"+scope)
+		assert.Contains(t, m.Refusals[1], "task#scoped.log is not set to true")
+	}
+}

@@ -233,3 +233,34 @@ func TestTheUnprovisionLeaderIsNoNonLeader(t *testing.T) {
 	m.instStatus["node3"] = instance.Status{Avail: status.Down, Provisioned: provisioned.True}
 	assert.True(t, m.hasNonLeaderProvisioned(), "the placement leader is a non-leader of this unprovision")
 }
+
+// The revert of a daemon shutdown that failed drops the id the shutdown set
+// with the local expect: it named no orchestration, nothing ended it, and it
+// kept the monitoring of the instance up from being enabled again, and the
+// peers waiting for an orchestration running here. The id of a global
+// expect stays: the shutdown did not set it.
+func TestTheRevertOfAShutdownDropsItsOrchestrationID(t *testing.T) {
+	none := instance.MonitorLocalExpectNone
+	revert := func(m *Manager) {
+		m.onSetInstanceMonitor(&msgbus.SetInstanceMonitor{
+			Path:  m.path,
+			Node:  m.localhost,
+			Value: instance.MonitorUpdate{LocalExpect: &none},
+		})
+	}
+
+	m := newTestManager(&pubSpy{})
+	m.state.LocalExpect = instance.MonitorLocalExpectShutdown
+	m.state.OrchestrationID = uuid.New()
+	revert(m)
+	assert.Equal(t, instance.MonitorLocalExpectNone, m.state.LocalExpect)
+	assert.Equal(t, uuid.Nil, m.state.OrchestrationID, "the id of the shutdown is dropped")
+
+	m = newTestManager(&pubSpy{})
+	running := uuid.New()
+	m.state.LocalExpect = instance.MonitorLocalExpectShutdown
+	m.state.GlobalExpect = instance.MonitorGlobalExpectStarted
+	m.state.OrchestrationID = running
+	revert(m)
+	assert.Equal(t, running, m.state.OrchestrationID, "the id of a global expect stays")
+}

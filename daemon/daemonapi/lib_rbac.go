@@ -1352,6 +1352,46 @@ func assertRoot(ctx echo.Context) (bool, error) {
 	return assertGrant(ctx, rbac.GrantRoot)
 }
 
+// assertSessionReader asserts that the authenticated user reads some of the
+// execs and of the orchestrations: root reads them all, a role on a namespace
+// the ones of the objects of that namespace, see readableSessionPath.
+//
+// It is asked before the request is forwarded to a peer, which knows the
+// records and sorts them out with the same grants.
+func assertSessionReader(ctx echo.Context) (bool, error) {
+	if grants := grantsFromContext(ctx); grants.HasRole(rbac.RoleRoot) || hasObjectAccess(grants) {
+		return true, nil
+	}
+	return assertRoot(ctx)
+}
+
+// readableSessionPath returns what says an exec or an orchestration is one
+// the grants may read, from the path of the object it is of, nil when they
+// read all of them.
+//
+// A record is read by root, or by a role on the namespace of its object:
+// whoever may ask an action reads how it went, and a guest reads no more
+// than the Exec and ObjectOrchestrationEnd events and the log entries of
+// the object already tell it. A record of no object, as an action or an
+// orchestration of the node, is root's, as the log entries of the node are:
+// its command line is the node's.
+func readableSessionPath(grants rbac.Grants) func(string) bool {
+	if grants.HasRole(rbac.RoleRoot) {
+		return nil
+	}
+	isGuestOn := guestOn(grants)
+	return func(s string) bool {
+		if s == "" {
+			return false
+		}
+		p, err := naming.ParsePath(s)
+		if err != nil {
+			return false
+		}
+		return isGuestOn(p.Namespace)
+	}
+}
+
 // assertScraper asserts that the authenticated user can read every metric of
 // the node, which the "scraper" role allows with nothing else of the api, and
 // "root" along with the rest.

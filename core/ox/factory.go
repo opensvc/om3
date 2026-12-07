@@ -73,7 +73,7 @@ func newCmdDaemonShutdown() *cobra.Command {
 	}
 	flags := cmd.Flags()
 	addFlagsGlobal(flags, &options.OptsGlobal)
-	commoncmd.FlagDuration(flags, &options.Timeout)
+	commoncmd.FlagDaemonShutdownDuration(flags, &options.Timeout)
 	commoncmd.FlagNodeSelector(flags, &options.NodeSelector)
 	return cmd
 }
@@ -3938,7 +3938,7 @@ func newCmdObjectRestart(kind string) *cobra.Command {
 	flags := cmd.Flags()
 	addFlagsGlobal(flags, &options.OptsGlobal)
 	commoncmd.FlagsAsync(flags, &options.OptsAsync)
-	commoncmd.FlagForce(flags, &options.Force)
+	commoncmd.FlagRestartForce(flags, &options.Force)
 	return cmd
 }
 

@@ -440,6 +440,23 @@ func endsWithDeletion(id string) bool {
 	}
 }
 
+// runsNoAction says the orchestration of id is an abort of an object, which
+// runs no action on the instances: the failure a node drops its id with is
+// the one of the orchestration it aborted, or of one that ended before it,
+// which an abort with nothing to abort leaves in place. Counted, it ended the
+// abort failed here as the monitor dropped the id, before the node that
+// accepted the abort announced its end, which does not count it: the
+// requester waiting for the abort was answered failed (qatests 308.02.1).
+//
+// An abort of the nodes, which has no path, is not one: the node monitor
+// ends it failed on the failure state a node drops its id with, as a drain
+// failing as it is aborted, and the nodes that did not accept it, which get
+// no end, have only that state to say the same. The caller holds the lock.
+func runsNoAction(id string) bool {
+	o, ok := orchestrations[id]
+	return ok && o.Path != "" && o.Expect == instance.MonitorGlobalExpectAborted.String()
+}
+
 // join adds a node to an orchestration, and records the orchestration when it
 // is the first node to name it. The caller holds the lock.
 func join(id, path, node, expect string, updatedAt time.Time) {
@@ -480,7 +497,7 @@ func join(id, path, node, expect string, updatedAt time.Time) {
 // leave drops a node from an orchestration, and ends the orchestration when
 // it was the last. The caller holds the lock.
 func leave(id, node, failure string) {
-	if failure != "" {
+	if failure != "" && !runsNoAction(id) {
 		failures[id] = append(failures[id], failure)
 	}
 	if participants[id] != nil {
@@ -561,9 +578,16 @@ type Filter struct {
 
 	Node string
 	RID  string
+
+	// Readable, when set, says the path of a record is one the caller may
+	// read: the records it refuses are not listed, and not waited for.
+	Readable func(path string) bool
 }
 
 func (f Filter) match(s *Exec) bool {
+	if f.Readable != nil && !f.Readable(s.Path) {
+		return false
+	}
 	if f.ExecID != "" && s.ExecID != f.ExecID {
 		return false
 	}
@@ -616,6 +640,9 @@ func ListOrchestrations(f Filter) []Orchestration {
 	defer mu.RUnlock()
 	l := make([]Orchestration, 0, len(orchestrations))
 	for _, o := range orchestrations {
+		if f.Readable != nil && !f.Readable(o.Path) {
+			continue
+		}
 		if !naming.MatchPatterns(f.Path, o.Path) {
 			continue
 		}

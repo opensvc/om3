@@ -97,6 +97,13 @@ var ObjectMigrationRules = MigrationRules{
 			"Creating those objects, with their username and password, is a decision the rule leaves to the administrator.",
 		apply: reportRegistryCreds,
 	},
+	{
+		Doc: "A task setting no log keyword is given log = true, the default of v2: " +
+			"the outputs of its runs are logged, and so are its scheduled runs. " +
+			"om defaults log to false, so a task meant to run quiet sets log = false. " +
+			"A task is left alone when the DEFAULT section sets log, the value its tasks read.",
+		apply: migrateTaskLog,
+	},
 }
 
 // reportRegistryCreds reports the containers and the tasks pulling with the
@@ -376,6 +383,57 @@ func environmentLines(value string, kind naming.Kind) ([]string, error) {
 		l = append(l, fmt.Sprintf("%s from ./%s/%s key %s", name, kind, store, k))
 	}
 	return l, nil
+}
+
+// migrateTaskLog gives the tasks setting no log keyword the default v2 read
+// for it, true: the outputs of a task run were logged unless the task said
+// otherwise, and om logs them, as the scheduled runs of the task, only when
+// the task asks it.
+//
+// The rule can not tell a task written for v2 from one written for om: both
+// leave the keyword out. A task meant to run quiet says so, log = false, and
+// is left alone. A task setting log for some nodes only is given the
+// default for the others, the value of a node winning over it.
+//
+// A task reads log from the DEFAULT section when it does not set it, as it
+// did in v2, and a value written in the task would win over that one on
+// every node. So a task is left alone when DEFAULT says log for all nodes,
+// and refused when DEFAULT says it for some nodes only: the default of v2
+// can not be written in the task without overriding what DEFAULT says for
+// those nodes.
+func migrateTaskLog(cfg *xconfig.T, m *Migration) {
+	var (
+		unscoped bool
+		scoped   []string
+	)
+	for _, option := range cfg.Keys("DEFAULT") {
+		switch base, scope := cutScope(option); {
+		case base != "log":
+		case scope == "":
+			unscoped = true
+		default:
+			scoped = append(scoped, "DEFAULT."+option)
+		}
+	}
+	for _, section := range sectionsOf(cfg, "task") {
+		if section == "task" {
+			continue
+		}
+		k := key.New(section, "log")
+		if cfg.HasKey(k) {
+			continue
+		}
+		if unscoped {
+			continue
+		}
+		if len(scoped) > 0 {
+			m.Refusals = append(m.Refusals, fmt.Sprintf("%s is not set to true, the default of v2: it would override %s. "+
+				"om logs the outputs and the scheduled runs of a task setting log only, so set DEFAULT.log, or %s with the value of each node", k, strings.Join(scoped, ", "), k))
+			continue
+		}
+		m.Sets = append(m.Sets, set(section, "log", "true"))
+		m.Notes = append(m.Notes, fmt.Sprintf("%s is true, the default of v2: om logs the outputs and the scheduled runs of a task setting it only", k))
+	}
 }
 
 // MigrationRulesOf returns the rules the configuration of a kind of object is

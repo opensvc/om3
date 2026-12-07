@@ -10,8 +10,11 @@ import (
 	"github.com/opensvc/om3/v3/daemon/session"
 )
 
+// GetDaemonOrchestrations lists the orchestrations the node knows. Root reads
+// them all, a caller granted a role on some namespaces the ones of the
+// objects of these namespaces: the ones of the nodes are root's.
 func (a *DaemonAPI) GetDaemonOrchestrations(ctx echo.Context, nodename string, params api.GetDaemonOrchestrationsParams) error {
-	if v, err := assertRoot(ctx); !v {
+	if v, err := assertSessionReader(ctx); !v {
 		return err
 	}
 	nodename = a.parseNodename(nodename)
@@ -21,7 +24,7 @@ func (a *DaemonAPI) GetDaemonOrchestrations(ctx echo.Context, nodename string, p
 		})
 	}
 
-	filter := session.Filter{}
+	filter := session.Filter{Readable: readableSessionPath(grantsFromContext(ctx))}
 	if params.States != nil {
 		for _, s := range *params.States {
 			filter.States = append(filter.States, session.State(s))
@@ -38,8 +41,12 @@ func (a *DaemonAPI) GetDaemonOrchestrations(ctx echo.Context, nodename string, p
 	return ctx.JSON(http.StatusOK, api.OrchestrationList{Kind: api.OrchestrationListKindOrchestrationList, Items: items})
 }
 
+// GetDaemonOrchestration says how an orchestration went. Root reads any, a
+// caller granted a role on the namespace of the object orchestrated reads
+// it, so whoever asked an action with --wait is told its end: the
+// orchestrations of the nodes are root's.
 func (a *DaemonAPI) GetDaemonOrchestration(ctx echo.Context, nodename string, orchestrationID string, params api.GetDaemonOrchestrationParams) error {
-	if v, err := assertRoot(ctx); !v {
+	if v, err := assertSessionReader(ctx); !v {
 		return err
 	}
 	nodename = a.parseNodename(nodename)
@@ -53,6 +60,17 @@ func (a *DaemonAPI) GetDaemonOrchestration(ctx echo.Context, nodename string, or
 		return JSONProblemf(ctx, http.StatusBadRequest, "Invalid parameters", "%s", err)
 	}
 	defer cancel()
+
+	// An orchestration the caller may not read is answered as one not known,
+	// at once: it is not held for it, and the answer does not tell it exists.
+	// An orchestration is recorded with its object, or takes it from the
+	// first monitor naming it, and keeps it.
+	if readable := readableSessionPath(grantsFromContext(ctx)); readable != nil {
+		if o, ok := session.GetOrchestration(orchestrationID); ok && !readable(o.Path) {
+			return JSONProblemf(ctx, http.StatusGone, "Orchestration no longer known",
+				"orchestration %s has been dropped, or never ran on this node", orchestrationID)
+		}
+	}
 
 	var (
 		o  session.Orchestration

@@ -253,6 +253,9 @@ func (a *DaemonAPI) getLocalDaemonEvents(ctx echo.Context, params api.GetDaemonE
 		if !seesNetworks && isNetworkSetupEvent(msg) {
 			return false
 		}
+		if isNodeExecEvent(msg) {
+			return false
+		}
 		return isEventAllowedOn(allowedOn, msg)
 	}
 
@@ -651,6 +654,23 @@ func isNetworkSetupEvent(msg pubsub.Messager) bool {
 	default:
 		return false
 	}
+}
+
+// isNodeExecEvent says msg tells of an exec of the node, as an action of the
+// node or of its monitor, and of no object: it carries neither a namespace
+// nor a path, and would reach every user of the stream with its command line,
+// where the records and the log entries of these execs are root's.
+func isNodeExecEvent(msg pubsub.Messager) bool {
+	switch msg.(type) {
+	case *msgbus.Exec, *msgbus.ExecSuccess, *msgbus.ExecFailed:
+	default:
+		return false
+	}
+	labels := msg.GetLabels()
+	if _, ok := labels["namespace"]; ok {
+		return false
+	}
+	return labels["path"] == ""
 }
 
 // redactNodeData returns the event i as the user reads it: the node data of

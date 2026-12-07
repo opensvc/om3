@@ -48,6 +48,7 @@ import (
 	"github.com/opensvc/om3/v3/util/hostname"
 	"github.com/opensvc/om3/v3/util/plog"
 	"github.com/opensvc/om3/v3/util/pubsub"
+	"github.com/opensvc/om3/v3/util/xsession"
 )
 
 type (
@@ -238,6 +239,11 @@ type (
 		// provisioned after it succeeded: asked once.
 		unprovisionStatusAskedFor time.Time
 
+		// restartStatusAskedFor is the end of the failed action of a
+		// restart a status refresh was asked for, the status held being
+		// from before it: asked once.
+		restartStatusAskedFor time.Time
+
 		// statusQueued is true when a background status is running
 		// TODO: need review
 		statusQueued atomic.Bool
@@ -254,6 +260,13 @@ type (
 
 		// priors is the list of peer instance nodenames that need restarting before we can restart locally
 		priors []string
+
+		// restartStandbyOnly says the forced restart running found the
+		// local instance stdby up, its standby resources the only ones
+		// up: its start is a start of these, the instance left as it was
+		// found. The avail after the shutdown does not tell, stdby down
+		// either way.
+		restartStandbyOnly bool
 
 		sub *pubsub.Subscription
 
@@ -327,6 +340,35 @@ type (
 		// for monitoring as defined by the MonitorAction type.
 		// Its Value is created/refreshed during func initResourceMonitor.
 		initialMonitorAction instance.MonitorAction
+
+		// shutdownID is the id of the daemon shutdown that last asked
+		// the local expect shutdown, and localExpectBeforeShutdown the
+		// local expect left for it, which the revert of this shutdown
+		// gives back. Both are kept here, not read from the monitor
+		// published by the requester: published with a delay, it may
+		// be the one from before a change the shutdown was asked after.
+		shutdownID                uuid.UUID
+		localExpectBeforeShutdown instance.MonitorLocalExpect
+
+		// shutdownFromBusy says the daemon shutdown was asked while the
+		// instance was not idle, as during an action or at its end: the
+		// instance status held may be the one from before the action,
+		// and does not say the instance is shut down.
+		shutdownFromBusy bool
+
+		// reporters counts, by session, the reports of the state of the
+		// action running by commands whose process may still run, nil
+		// when the state is not one a command reported running: the
+		// end of the process of the last one, without a report of the
+		// end of the action, ends the action. Several commands may
+		// run the same action at once, as two freeze, which take no
+		// action lock, or two start with --nolock, and two of them may
+		// share a session, exported by a script: the end of one says
+		// nothing of the others. The session id of the monitor
+		// published does not say it: it outlives the failure a command
+		// reported, and a clear, so it may be the one of a command
+		// that ran before the action the monitor runs.
+		reporters map[xsession.ID]int
 
 		// monitorSwitchPaused says a monitor action switch was held for
 		// the pause of the orchestration, to plan again once it is over.
@@ -897,6 +939,7 @@ func (t *Manager) clearStaleStateReason() {
 func (t *Manager) transitionTo(newState instance.MonitorState) {
 	t.change = true
 	t.state.State = newState
+	t.reporters = nil
 	t.clearStaleStateReason()
 	t.updateIfChange()
 }

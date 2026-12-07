@@ -462,6 +462,63 @@ func TestAMonitorTakingANewOrchestrationLeavesTheDelete(t *testing.T) {
 	assert.Equal(t, StateRunning, o.State)
 }
 
+// An abort runs no action: the failure an instance holds as its monitor drops
+// the id of the abort is the one of the orchestration aborted, or of one that
+// ended before it, which an abort with nothing to abort leaves in place. The
+// monitor drops the id before the node that accepted the abort announces its
+// end, as these messages are published: the abort ended failed in between,
+// and its requester, woken then, was told the purge failed of the purge
+// before it (qatests 308.02.1).
+func TestAnAbortDoesNotEndOnTheFailureAnInstanceHolds(t *testing.T) {
+	reset()
+	m := &Manager{}
+	id := uuid.New()
+	p := naming.Path{Kind: naming.KindSvc, Name: "obj"}
+	held := instance.MonitorStatePurgeFailed
+
+	m.handle(&msgbus.ObjectOrchestrationAccepted{Path: p, Node: "n1", ID: id.String(), GlobalExpect: instance.MonitorGlobalExpectAborted})
+	m.handle(&msgbus.InstanceMonitorUpdated{Path: p, Node: "n1", Value: instance.Monitor{OrchestrationID: id, OrchestrationIsDone: true, GlobalExpect: instance.MonitorGlobalExpectAborted, State: held}})
+	m.handle(&msgbus.InstanceMonitorUpdated{Path: p, Node: "n1", Value: instance.Monitor{GlobalExpect: instance.MonitorGlobalExpectNone, State: held}})
+	o, ok := GetOrchestration(id.String())
+	require.True(t, ok)
+	assert.NotEqual(t, StateFailed, o.State, "the failure is not one of the abort")
+	assert.Empty(t, o.Error)
+
+	m.handle(&msgbus.ObjectOrchestrationEnd{Path: p, Node: "n1", ID: id.String(), GlobalExpect: instance.MonitorGlobalExpectAborted})
+	o, _ = GetOrchestration(id.String())
+	assert.Equal(t, StateSucceeded, o.State)
+
+	// A node that did not accept the abort knows it from the monitors alone.
+	reset()
+	m.handle(&msgbus.InstanceMonitorUpdated{Path: p, Node: "n1", Value: instance.Monitor{OrchestrationID: id, OrchestrationIsDone: true, GlobalExpect: instance.MonitorGlobalExpectAborted, State: held}})
+	m.handle(&msgbus.InstanceMonitorUpdated{Path: p, Node: "n1", Value: instance.Monitor{GlobalExpect: instance.MonitorGlobalExpectNone, State: held}})
+	o, ok = GetOrchestration(id.String())
+	require.True(t, ok)
+	assert.Equal(t, StateSucceeded, o.State)
+	assert.Empty(t, o.Error)
+}
+
+// An abort of the nodes ends failed on the failure state a node drops its id
+// with: the node monitor counts it in its verdict, as a drain failing as it
+// is aborted, where the instance monitor does not. A node that did not accept
+// the abort gets no end, and knows it failed from that state alone.
+func TestANodeAbortEndsOnTheFailureANodeHolds(t *testing.T) {
+	reset()
+	m := &Manager{}
+	id := uuid.New()
+
+	m.handle(&msgbus.NodeMonitorUpdated{Node: "n1", Value: node2.Monitor{OrchestrationID: id, GlobalExpect: node2.MonitorGlobalExpectAborted, State: node2.MonitorStateDrainProgress}})
+	o, ok := GetOrchestration(id.String())
+	require.True(t, ok)
+	assert.Equal(t, "aborted", o.Expect)
+	assert.Equal(t, "", o.Path)
+
+	m.handle(&msgbus.NodeMonitorUpdated{Node: "n1", Value: node2.Monitor{GlobalExpect: node2.MonitorGlobalExpectNone, State: node2.MonitorStateDrainFailure}})
+	o, _ = GetOrchestration(id.String())
+	assert.Equal(t, StateFailed, o.State)
+	assert.Equal(t, "drain failed on n1", o.Error)
+}
+
 // A refused orchestration says what was asked, as an accepted one does.
 func TestARefusedOrchestrationSaysWhatWasAsked(t *testing.T) {
 	reset()
