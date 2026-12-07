@@ -34,3 +34,18 @@ func TestLoadStatusFile(t *testing.T) {
 	_, err = LoadStatusFile(bad)
 	assert.Error(t, err)
 }
+
+// A status file of level 1 is read with its resources by the reader of that
+// level, the other keys by the names of this level.
+func TestLoadLevel1StatusFile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "status.json")
+	require.NoError(t, os.WriteFile(p, []byte(`{"avail":"up","resources":{"ip#1":{"status":"up","info":{"ipaddr":"10.0.0.5"}}}}`), 0o600))
+	data, err := LoadLevel1StatusFile(p)
+	require.NoError(t, err)
+	assert.Equal(t, "up", data.Avail.String())
+	require.Contains(t, data.Resources, "ip#1")
+	assert.Equal(t, "10.0.0.5", data.Resources["ip#1"].Info["ipaddr"])
+
+	_, err = LoadLevel1StatusFile(filepath.Join(t.TempDir(), "missing.json"))
+	assert.ErrorIs(t, err, os.ErrNotExist)
+}

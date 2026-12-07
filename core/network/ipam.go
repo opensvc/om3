@@ -205,8 +205,18 @@ func localReservations() ([]ipam.Reservation, error) {
 }
 
 // loadInstanceStatus reads the status an object cached, without evaluating it.
+//
+// A status written before an upgrade to another data format level is read
+// as of level 1: the network setup the daemon runs at start can come before
+// the instance monitors evaluate the status again, and an object whose status
+// was not read would hold no address, its addresses left out of the adoption.
 func loadInstanceStatus(p naming.Path) (instance.Status, error) {
-	return instance.LoadStatusFile(filepath.Join(p.VarDir(), "status.json"))
+	f := filepath.Join(p.VarDir(), "status.json")
+	status, err := instance.LoadStatusFile(f)
+	if errors.Is(err, instance.ErrStatusFileFormat) {
+		return instance.LoadLevel1StatusFile(f)
+	}
+	return status, err
 }
 
 // installedPaths returns the objects configured on this node, by path.
