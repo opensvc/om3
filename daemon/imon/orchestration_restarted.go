@@ -30,10 +30,10 @@ package imon
       |             |
       |             v
       |       +-----------+
-      |       |  stopped  |
-      |       +-----------+
-      |             |
-      |             |
+      |       |  stopped  |      a forced restart shuts down instead, its
+      |       +-----------+      standby resources too, and starts what it
+      |             |            found up: all of an instance up, the standby
+      |             |            resources of an instance stdby up.
       |             |
       |             v
       |      +------------+           +----------------+
@@ -140,6 +140,10 @@ func (t *Manager) orchestrateRestartedOnReady() {
 			t.enableMonitor("all prior instances are restarted, ready to restart")
 			t.createPendingWithDuration(stopDuration)
 			if t.restartedOptions().Force {
+				// The shutdown leaves stdby down the instance found up
+				// and the one found stdby up: what to start after it
+				// is decided here, from the avail it was found with.
+				t.restartStandbyOnly = instanceStatus.Avail.Is(status.StandbyUp)
 				t.queueAction(t.crmShutdown, instance.MonitorStateShutdownProgress, instance.MonitorStateShutdownSuccess, instance.MonitorStateShutdownFailure)
 			} else {
 				t.queueAction(t.crmStop, instance.MonitorStateStopProgress, instance.MonitorStateStopSuccess, instance.MonitorStateStopFailure)
@@ -184,8 +188,22 @@ func (t *Manager) orchestrateRestartedOnStopped() {
 	t.doTransitionAction(t.crmStart, instance.MonitorStateStartProgress, instance.MonitorStateRestarted, instance.MonitorStateStartFailure)
 }
 
+// orchestrateRestartedOnShutdown starts the instance a forced restart shut
+// down.
+//
+// The force is for the standby resources to be restarted too, which a stop
+// skips: the instance is started as the restart found it. One found up is
+// started, all of it, as the local restart --force does and as v2 did: a
+// start of its standby resources only left the others down, the object down
+// on a restart said done. One found stdby up, as the instance of a failover
+// object on the node not running it, gets its standby resources started, and
+// no more: a start there would bring the object up on a second node.
 func (t *Manager) orchestrateRestartedOnShutdown() {
-	t.doTransitionAction(t.crmStartStandby, instance.MonitorStateStartProgress, instance.MonitorStateRestarted, instance.MonitorStateStartFailure)
+	action := t.crmStart
+	if t.restartStandbyOnly {
+		action = t.crmStartStandby
+	}
+	t.doTransitionAction(action, instance.MonitorStateStartProgress, instance.MonitorStateRestarted, instance.MonitorStateStartFailure)
 }
 
 // orchestrateRestartedOnStopFailed ends the restart on the instance whose
@@ -200,6 +218,13 @@ func (t *Manager) orchestrateRestartedOnShutdown() {
 // An instance down is stopped all the same, and is started, as the stop half
 // of a placement does (see orchestratePlacedStopFromStopFailure).
 //
+// Stdby up is where a stop leaves an instance with standby resources, which
+// it skips, the others down: a stop that failed leaving it so did stop it,
+// as isLocalStopped reads it. The start that follows runs on the same node
+// and data, so nothing is lost by going on, unlike a placement, which hands
+// the object over to another node. A shutdown stops the standby resources
+// too, so stdby up is not where it ends, and its failure stands.
+//
 // Stdby down is the down of an instance with standby resources, all of them
 // down as the others: it is what a shutdown leaves of the instances a forced
 // restart is for, which are never plain down.
@@ -209,8 +234,8 @@ func (t *Manager) orchestrateRestartedOnStopFailed() {
 	}
 	avail := t.instStatus[t.localhost].Avail
 	switch {
-	case t.state.State == instance.MonitorStateStopFailure && avail.Is(status.Down, status.StandbyDown):
-		t.loggerWithState().Infof("instance is down, whatever its stop reported -> start")
+	case t.state.State == instance.MonitorStateStopFailure && avail.Is(status.Down, status.StandbyUp, status.StandbyDown):
+		t.loggerWithState().Infof("instance is %s, whatever its stop reported -> start", avail)
 		t.change = true
 		t.state.State = instance.MonitorStateStopSuccess
 	case t.state.State == instance.MonitorStateShutdownFailure && avail.Is(status.Down, status.StandbyDown):
@@ -250,15 +275,15 @@ func (t *Manager) orchestrateRestartedOnStartFailed() {
 // isLocalRestarted says the local instance is in the state the start of the
 // restart is to leave it in.
 //
-// A forced restart starts the standby resources only (see
-// orchestrateRestartedOnShutdown), so stdby up is where its start ends when
-// it succeeds, and where a failed one may have ended too. A restart not
-// forced starts the instance, which stdby up is not.
+// A forced restart of an instance found stdby up starts its standby resources
+// only (see orchestrateRestartedOnShutdown), so stdby up is where its start
+// ends when it succeeds, and where a failed one may have ended too. Any other
+// restart starts the instance, which stdby up is not.
 func (t *Manager) isLocalRestarted() bool {
 	if t.isLocalStarted() {
 		return true
 	}
-	return t.restartedOptions().Force && t.instStatus[t.localhost].Avail.Is(status.StandbyUp)
+	return t.restartedOptions().Force && t.restartStandbyOnly && t.instStatus[t.localhost].Avail.Is(status.StandbyUp)
 }
 
 func (t *Manager) orchestrateRestartedOnRestarted() {

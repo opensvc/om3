@@ -255,6 +255,13 @@ type (
 		// priors is the list of peer instance nodenames that need restarting before we can restart locally
 		priors []string
 
+		// restartStandbyOnly says the forced restart running found the
+		// local instance stdby up, its standby resources the only ones
+		// up: its start is a start of these, the instance left as it was
+		// found. The avail after the shutdown does not tell, stdby down
+		// either way.
+		restartStandbyOnly bool
+
 		sub *pubsub.Subscription
 
 		publisher pubsub.Publisher

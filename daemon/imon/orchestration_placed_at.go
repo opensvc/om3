@@ -267,6 +267,13 @@ func (t *Manager) skipPlacedStart() {
 //
 // An instance partly up is a stop failed half way, left to the operator, the
 // monitoring off.
+//
+// An instance stdby up is not read as stopped here, where a restart does (see
+// orchestrateRestartedOnStopFailed): it is the shape of the instances sending
+// their files to the destination once stopped, from a standby mount, and a
+// stop failing there may be that final sync failing, the start back of the
+// instance failing too. Going on would start the destination on the older
+// copy of the data: the placement ends failed, the operator to decide.
 func (t *Manager) orchestratePlacedStopFromStopFailure() {
 	instStatus := t.instStatus[t.localhost]
 	switch instStatus.Avail {

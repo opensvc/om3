@@ -100,6 +100,17 @@ func TestAPlacementStopFailedHalfWayKeepsTheMonitoringOff(t *testing.T) {
 	require.True(t, m.state.OrchestrationIsDone)
 }
 
+// A placement whose stop failed leaving the instance stdby up ends failed,
+// where a restart goes on: the stop may have failed on the final sync to the
+// destination, which must not start on the older copy of the data.
+func TestAPlacementStopFailedWithTheInstanceStandbyUpEndsFailed(t *testing.T) {
+	m := newPlacedAtTestManager(status.StandbyUp, status.StandbyUp, status.StandbyUp)
+	m.state.State = instance.MonitorStateStopFailure
+	m.orchestratePlacedStopFromStopFailure()
+	require.Equal(t, instance.MonitorStateStopFailure, m.state.State)
+	require.True(t, m.state.OrchestrationIsDone)
+}
+
 // newWaitFilesTestManager returns the manager of the destination of a
 // switch, node1, whose source node2 stopped listing the definition of a kvm
 // domain the destination has not fetched: the definition the object was
