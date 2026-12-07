@@ -520,7 +520,7 @@
                 "created_at": "2024-07-08T19:09:39.987877935+02:00",
                 "updated_at": "0001-01-01T00:00:00Z",
                 "type": "unicast",
-                "peers": {
+                "peer": {
                   "node2": {
                     "is_beating": true,
                     "last_at": "2024-07-08T19:10:07.888562019+02:00"
@@ -539,7 +539,7 @@
                 "created_at": "2024-07-08T19:09:39.988395081+02:00",
                 "updated_at": "0001-01-01T00:00:00Z",
                 "type": "unicast",
-                "peers": {
+                "peer": {
                   "node2": {
                     "is_beating": true,
                     "last_at": "2024-07-08T19:10:08.05359292+02:00"
@@ -999,7 +999,7 @@
                 "created_at": "2024-07-08T19:10:05.576980619+02:00",
                 "updated_at": "0001-01-01T00:00:00Z",
                 "type": "unicast",
-                "peers": {
+                "peer": {
                   "node1": {
                     "is_beating": true,
                     "last_at": "2024-07-08T19:10:05.99911514+02:00"
@@ -1018,7 +1018,7 @@
                 "created_at": "2024-07-08T19:10:05.577905315+02:00",
                 "updated_at": "0001-01-01T00:00:00Z",
                 "type": "unicast",
-                "peers": {
+                "peer": {
                   "node1": {
                     "is_beating": true,
                     "last_at": "2024-07-08T19:10:05.817878799+02:00"
@@ -1473,7 +1473,7 @@
                 "created_at": "2024-07-08T19:03:17.815684749+02:00",
                 "updated_at": "0001-01-01T00:00:00Z",
                 "type": "unicast",
-                "peers": {
+                "peer": {
                   "node1": {
                     "is_beating": true,
                     "last_at": "2024-07-08T19:03:19.921195525+02:00"
@@ -1492,7 +1492,7 @@
                 "created_at": "2024-07-08T19:03:17.821556419+02:00",
                 "updated_at": "0001-01-01T00:00:00Z",
                 "type": "unicast",
-                "peers": {
+                "peer": {
                   "node1": {
                     "is_beating": false,
                     "last_at": "2024-07-08T19:03:39.242869492+02:00"

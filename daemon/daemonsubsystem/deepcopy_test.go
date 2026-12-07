@@ -32,7 +32,7 @@ func TestDeepCopyKeepsCollectionsNonNil(t *testing.T) {
 	assert.Equal(t, []any{}, hb["last_messages"])
 	stream := hb["streams"].([]any)[0].(map[string]any)
 	assert.Equal(t, []any{}, stream["alerts"])
-	assert.Equal(t, map[string]any{}, stream["peers"])
+	assert.Equal(t, map[string]any{}, stream["peer"])
 	assert.Equal(t, []any{}, got["dns"].(map[string]any)["nameservers"])
 }
 

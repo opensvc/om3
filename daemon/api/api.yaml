@@ -10175,13 +10175,14 @@ components:
     DaemonHeartbeatStreamPeers:
       type: object
       required:
-        - peers
+        - peer
       properties:
-        peers:
+        peer:
           type: object
           description: map of peer names to daemon heartbeat stream peer status
           additionalProperties:
             $ref: '#/components/schemas/DaemonHeartbeatStreamPeerStatus'
+          x-go-name: Peers
 
     DaemonHeartbeatStreamType:
       type: object

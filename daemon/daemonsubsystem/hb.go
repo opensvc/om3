@@ -58,7 +58,7 @@ type (
 		Type string `json:"type"`
 
 		// Peers map of peer names to daemon hb stream peer status
-		Peers map[string]HeartbeatStreamPeerStatus `json:"peers"`
+		Peers map[string]HeartbeatStreamPeerStatus `json:"peer"`
 
 		Alerts []Alert `json:"alerts"`
 	}
