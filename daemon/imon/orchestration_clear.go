@@ -70,9 +70,10 @@ func (t *Manager) publishOrchestrationEnding() {
 
 // holdRequest holds a request for a new orchestration received while the
 // orchestration of this monitor is done here, and not cleared as its peers
-// are not seen done yet, rather than refuse it as already in progress: it
-// is taken on once the orchestration clears, as v2 took a new request once
-// the instances were idle. The requester is answered the request queued.
+// are not seen done yet, or is an abort, which only has to end, rather than
+// refuse it as already in progress: it is taken on once the orchestration
+// clears, as v2 took a new request once the instances were idle. The
+// requester is answered the request queued.
 func (t *Manager) holdRequest(c *msgbus.SetInstanceMonitor) bool {
 	v := c.Value
 	switch {
@@ -85,6 +86,12 @@ func (t *Manager) holdRequest(c *msgbus.SetInstanceMonitor) bool {
 	case t.orchestrationEnding != nil:
 		// Done here, its id cleared, its end held back while a peer
 		// still runs it: a request accepted now would end it early.
+	case t.state.OrchestrationID != uuid.Nil && t.state.GlobalExpect == instance.MonitorGlobalExpectAborted:
+		// An abort accepted has nothing left to do but end, which it
+		// does on the pass that orchestrates it, a delay after it was
+		// accepted, once its peers adopted it: a request received in
+		// between, as a delete right after the abort, was refused as
+		// already in progress, for an abort it had no way to wait for.
 	case t.state.OrchestrationID == uuid.Nil, !t.state.OrchestrationIsDone:
 		return false
 	}
