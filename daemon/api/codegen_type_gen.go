@@ -2670,7 +2670,7 @@ type NetworkAddress struct {
 
 	// Resources The addresses by resource id. A resource publishing none has
 	// an empty list.
-	Resources map[string][]string `json:"resources"`
+	Resources map[string][]string `json:"resource"`
 
 	// Version The modification time of the configuration of the object, the
 	// newest of the instances publishing an address, or of all its
@@ -3011,7 +3011,7 @@ type ObjectActor struct {
 
 	// Frozen Frozen is the aggregation of instances frozen states
 	Frozen      ObjectFrozen `json:"frozen"`
-	Instances   InstanceMap  `json:"instances"`
+	Instances   InstanceMap  `json:"instance"`
 	Orchestrate Orchestrate  `json:"orchestrate"`
 
 	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
@@ -3044,7 +3044,7 @@ type ObjectCfg = ObjectCore
 
 // ObjectCore defines model for ObjectCore.
 type ObjectCore struct {
-	Instances InstanceMap `json:"instances"`
+	Instances InstanceMap `json:"instance"`
 
 	// Priority Lower priority are orchestrated first.
 	Priority  Priority  `json:"priority"`
@@ -3132,7 +3132,7 @@ type ObjectSvc struct {
 
 	// Frozen Frozen is the aggregation of instances frozen states
 	Frozen      ObjectFrozen `json:"frozen"`
-	Instances   InstanceMap  `json:"instances"`
+	Instances   InstanceMap  `json:"instance"`
 	Orchestrate Orchestrate  `json:"orchestrate"`
 
 	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
@@ -3168,7 +3168,7 @@ type ObjectVol struct {
 
 	// Frozen Frozen is the aggregation of instances frozen states
 	Frozen      ObjectFrozen `json:"frozen"`
-	Instances   InstanceMap  `json:"instances"`
+	Instances   InstanceMap  `json:"instance"`
 	Orchestrate Orchestrate  `json:"orchestrate"`
 
 	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....

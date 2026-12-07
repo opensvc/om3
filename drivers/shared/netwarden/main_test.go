@@ -673,9 +673,9 @@ func TestApplyRecordsTheObjectsHoldingTheAddresses(t *testing.T) {
 	_, target := setup(t)
 	lookupObjects = func([]naming.Path, []string) (netrule.Objects, netrule.Identities, error) {
 		return answered(t, `{"kind": "NetworkAddressList", "items": [
-			{"path": "test/svc/db", "object_id": "db-id", "version": "2026-11-20T10:00:00.123456789+01:00", "resources": {"ip#1": ["10.0.1.5"]}},
-			{"path": "test/svc/bad", "object_id": "bad-id", "version": "2026-11-21T10:00:00Z", "resources": {"ip#1": ["10.0.1.9"]}},
-			{"path": "test/svc/anon", "resources": {"ip#1": ["10.0.1.7"]}}
+			{"path": "test/svc/db", "object_id": "db-id", "version": "2026-11-20T10:00:00.123456789+01:00", "resource": {"ip#1": ["10.0.1.5"]}},
+			{"path": "test/svc/bad", "object_id": "bad-id", "version": "2026-11-21T10:00:00Z", "resource": {"ip#1": ["10.0.1.9"]}},
+			{"path": "test/svc/anon", "resource": {"ip#1": ["10.0.1.7"]}}
 		]}`)
 	}
 	_, err := T{Rules: "deny object ./svc/bad\nallow object ./svc/db\nallow object ./svc/anon"}.Apply(target)
@@ -713,8 +713,8 @@ func TestApplyRecordsTheObjectPublishingEachAddress(t *testing.T) {
 			{"path": "test/svc/db", "object_id": "id2", "version": "2026-11-20T11:00:00Z", "holders": [
 				{"object_id": "id1", "version": "2026-11-20T10:00:00Z", "addresses": ["10.0.1.5"]},
 				{"object_id": "id2", "version": "2026-11-20T11:00:00Z", "addresses": ["10.0.1.6", "::ffff:10.0.1.8"]}
-			], "resources": {"ip#1": ["10.0.1.5", "10.0.1.6", "10.0.1.7", "10.0.1.8"]}},
-			{"path": "test/svc/none", "object_id": "id3", "version": "2026-11-20T11:00:00Z", "holders": [], "resources": {"ip#1": ["10.0.1.9"]}}
+			], "resource": {"ip#1": ["10.0.1.5", "10.0.1.6", "10.0.1.7", "10.0.1.8"]}},
+			{"path": "test/svc/none", "object_id": "id3", "version": "2026-11-20T11:00:00Z", "holders": [], "resource": {"ip#1": ["10.0.1.9"]}}
 		]}`)
 	}
 	_, err := T{Rules: "allow object ./svc/db\nallow object ./svc/none"}.Apply(target)
@@ -752,10 +752,10 @@ func TestIdentitiesOf(t *testing.T) {
 	_, identities, err := answered(t, `{"kind": "NetworkAddressList", "items": [
 		{"path": "test/svc/told", "object_id": "id2", "version": "2026-11-20T11:00:00Z", "holders": [
 			{"object_id": "id1", "version": "2026-11-20T10:00:00Z", "addresses": ["10.0.1.5", "not an address"]}
-		], "resources": {"ip#1": ["10.0.1.5", "10.0.1.6"]}},
-		{"path": "test/svc/empty", "holders": [], "resources": {"ip#1": ["10.0.1.7"]}},
-		{"path": "test/svc/older", "object_id": "id3", "version": "2026-11-20T10:00:00Z", "resources": {"ip#1": ["10.0.1.8"]}},
-		{"path": "test/svc/anon", "resources": {"ip#1": ["10.0.1.9"]}}
+		], "resource": {"ip#1": ["10.0.1.5", "10.0.1.6"]}},
+		{"path": "test/svc/empty", "holders": [], "resource": {"ip#1": ["10.0.1.7"]}},
+		{"path": "test/svc/older", "object_id": "id3", "version": "2026-11-20T10:00:00Z", "resource": {"ip#1": ["10.0.1.8"]}},
+		{"path": "test/svc/anon", "resource": {"ip#1": ["10.0.1.9"]}}
 	]}`)
 	require.NoError(t, err)
 	assert.Equal(t, netrule.Identities{
@@ -797,7 +797,7 @@ func TestApplyWithADaemonTellingNoIdentity(t *testing.T) {
 	s, target := setup(t)
 	lookupObjects = func([]naming.Path, []string) (netrule.Objects, netrule.Identities, error) {
 		return answered(t, `{"kind": "NetworkAddressList", "items": [
-			{"path": "test/svc/db", "resources": {"ip#1": ["10.0.1.5"]}}
+			{"path": "test/svc/db", "resource": {"ip#1": ["10.0.1.5"]}}
 		]}`)
 	}
 	net := T{Rules: "allow object ./svc/db"}

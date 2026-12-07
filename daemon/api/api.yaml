@@ -11865,7 +11865,7 @@ components:
         all the nodes together.
       required:
         - path
-        - resources
+        - resource
       properties:
         path:
           type: string
@@ -11899,7 +11899,7 @@ components:
             one of the object object_id and version tell.
           items:
             $ref: '#/components/schemas/NetworkAddressHolder'
-        resources:
+        resource:
           type: object
           description: |
             The addresses by resource id. A resource publishing none has
@@ -11908,6 +11908,7 @@ components:
             type: array
             items:
               type: string
+          x-go-name: Resources
 
     NetworkAddressHolder:
       type: object
@@ -12545,13 +12546,14 @@ components:
     ObjectCore:
       type: object
       required:
-        - instances
+        - instance
         - priority
         - scope
         - updated_at
       properties:
-        instances:
+        instance:
           $ref: '#/components/schemas/InstanceMap'
+          x-go-name: Instances
         priority:
           $ref: '#/components/schemas/Priority'
         scope:
