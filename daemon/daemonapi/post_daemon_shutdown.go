@@ -71,6 +71,10 @@ func (a *DaemonAPI) localPostDaemonShutdown(eCtx echo.Context, params api.PostDa
 		// was set to shut down. If the daemon fails to shut down, it won't be stopped,
 		// so we need to reset the "local expect" of the local instance to "none".
 		pathsToResetOnFailure = make([]naming.Path, 0)
+
+		// localExpectBefore is the local expect of each instance asked,
+		// read before the ask, which a revert gives back.
+		localExpectBefore = make(map[naming.Path]instance.MonitorLocalExpect)
 	)
 	if params.Duration != nil {
 		if v, err := converters.Duration.Convert(*params.Duration); err != nil {
@@ -113,6 +117,13 @@ func (a *DaemonAPI) localPostDaemonShutdown(eCtx echo.Context, params api.PostDa
 			// not waiting => skipped
 			return
 		}
+		if e.Value.OrchestrationID != orchestrationID {
+			// An update published before the instance monitor took this
+			// shutdown, as the shutdown failed state of a former one
+			// still queued, says nothing of this one: the monitor
+			// takes the id of the shutdown as it accepts it.
+			return
+		}
 		switch e.Value.State {
 		case instance.MonitorStateShutdownSuccess:
 			delete(shutdownWaiting, e.Path)
@@ -135,7 +146,6 @@ func (a *DaemonAPI) localPostDaemonShutdown(eCtx echo.Context, params api.PostDa
 	}
 
 	resetLocalExpectOnError := func(l ...naming.Path) {
-		localExpectNone := instance.MonitorLocalExpectNone
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 
@@ -152,17 +162,24 @@ func (a *DaemonAPI) localPostDaemonShutdown(eCtx echo.Context, params api.PostDa
 			// the one from before the request, and the instance was
 			// left shutting down under a daemon going on.
 			//
+			// The local expect is given back as it was before the ask,
+			// not set to none: an instance whose ask timed out may never
+			// have taken the shutdown, and keeps what it had, its
+			// monitoring on, while one that takes it later, the ask
+			// still queued, is reverted by this request queued after.
+			//
 			// No orchestration id: the one of the shutdown is the one
 			// the revert ends, which the instance monitor drops with the
 			// local expect shutdown.
-			value := instance.MonitorUpdate{LocalExpect: &localExpectNone}
+			before := localExpectBefore[p]
+			value := instance.MonitorUpdate{LocalExpect: &before}
 			msg, setImonErr := msgbus.NewSetInstanceMonitorWithErr(ctx, p, a.localhost, value)
 
-			naming.LogWithPath(log, p).Warnf("revert %s local expect %s to %s", p, instance.MonitorLocalExpectShutdown, localExpectNone)
+			naming.LogWithPath(log, p).Warnf("revert %s local expect %s to %s", p, instance.MonitorLocalExpectShutdown, before)
 			a.Bus.Pub(msg, pubsub.Label{"namespace", p.Namespace}, pubsub.Label{"path", p.String()}, labelOriginAPI)
 
 			if err := setImonErr.Receive(); err != nil {
-				log.Warnf("can't revert %s local expect %s to %s: %s", p, instance.MonitorLocalExpectShutdown, localExpectNone, err)
+				log.Warnf("can't revert %s local expect %s to %s: %s", p, instance.MonitorLocalExpectShutdown, before, err)
 			}
 		}
 	}
@@ -170,7 +187,9 @@ func (a *DaemonAPI) localPostDaemonShutdown(eCtx echo.Context, params api.PostDa
 	log.Infof("prepare objects to accept local expect shutdown")
 	for p, state := range getMonitorStates() {
 		logP := naming.LogWithPath(log, p)
-		if instance.ConfigData.GetByPathAndNode(p, a.localhost).IsDisabled {
+		// An instance whose configuration is not known, as one being
+		// deleted, is asked like the others: only a disabled one is not.
+		if cfg := instance.ConfigData.GetByPathAndNode(p, a.localhost); cfg != nil && cfg.ActorConfig != nil && cfg.IsDisabled {
 			logP.Tracef("shutdown skipped on disabled local instance")
 			continue
 		}
@@ -190,7 +209,15 @@ func (a *DaemonAPI) localPostDaemonShutdown(eCtx echo.Context, params api.PostDa
 			}
 			msg, setImonErr := msgbus.NewSetInstanceMonitorWithErr(ctx, p, a.localhost, value)
 
+			if mon := instance.MonitorData.GetByPathAndNode(p, a.localhost); mon != nil {
+				localExpectBefore[p] = mon.LocalExpect
+			}
 			a.Bus.Pub(msg, pubsub.Label{"namespace", p.Namespace}, pubsub.Label{"path", p.String()}, labelOriginAPI)
+
+			// Reverted on a failure whatever the answer: an ask not
+			// answered in time stays queued, and the instance monitor
+			// may take the shutdown after.
+			pathsToResetOnFailure = append(pathsToResetOnFailure, p)
 
 			err := setImonErr.Receive()
 			cancel()
@@ -198,13 +225,12 @@ func (a *DaemonAPI) localPostDaemonShutdown(eCtx echo.Context, params api.PostDa
 			if err != nil {
 				logP.Errorf("failure: %s refused local expect shutdown: %s", p, err)
 				a.announceNodeState(log, node.MonitorStateShutdownFailure)
-				// The instances asked before the one refusing are
+				// The instances asked, the one refusing included, are
 				// reverted: the daemon goes on running them.
 				resetLocalExpectOnError(pathsToResetOnFailure...)
 				return JSONProblemf(eCtx, http.StatusInternalServerError, "daemon shutdown failure",
 					"%s refused local expect shutdown: %s", p, err)
 			} else {
-				pathsToResetOnFailure = append(pathsToResetOnFailure, p)
 				shutdownWaiting[p] = struct{}{}
 			}
 		}
