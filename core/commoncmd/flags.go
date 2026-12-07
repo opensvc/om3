@@ -280,6 +280,18 @@ func FlagDuration(flags *pflag.FlagSet, p *time.Duration) {
 	flags.DurationVar(p, "duration", 0*time.Second, "duration")
 }
 
+// DaemonShutdownDuration is the default duration of a daemon shutdown, a
+// little less than the TimeoutStopSec of the unit, 5m: an instance that
+// does not shut down in time fails the shutdown, and is given back its
+// local expect, before systemd kills the daemon under it.
+const DaemonShutdownDuration = 4*time.Minute + 30*time.Second
+
+// FlagDaemonShutdownDuration is the duration of a daemon shutdown, which
+// waits for every instance to shut down, the action running ending first.
+func FlagDaemonShutdownDuration(flags *pflag.FlagSet, p *time.Duration) {
+	flags.DurationVar(p, "duration", DaemonShutdownDuration, "maximum duration of the shutdown, 0 for none: past it, the shutdown fails, the instances asked are given back their local expect, and the daemon goes on")
+}
+
 func FlagEnv(flags *pflag.FlagSet, p *[]string) {
 	RawStringSliceVar(flags, p, "env", []string{}, "export the variable in the action environment")
 }

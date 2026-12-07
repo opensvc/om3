@@ -31,7 +31,13 @@ func (t *CmdDaemonShutdown) Run() error {
 }
 
 func (t *CmdDaemonShutdown) doNodes() error {
-	c, err := client.New(client.WithTimeout(t.Timeout))
+	// The client waits a little longer than the shutdown, so the answer of
+	// one that failed on its duration, the instances reverted, is read.
+	clientTimeout := t.Timeout
+	if clientTimeout > 0 {
+		clientTimeout += 30 * time.Second
+	}
+	c, err := client.New(client.WithTimeout(clientTimeout))
 	if err != nil {
 		return err
 	}

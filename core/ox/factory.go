@@ -73,7 +73,7 @@ func newCmdDaemonShutdown() *cobra.Command {
 	}
 	flags := cmd.Flags()
 	addFlagsGlobal(flags, &options.OptsGlobal)
-	commoncmd.FlagDuration(flags, &options.Timeout)
+	commoncmd.FlagDaemonShutdownDuration(flags, &options.Timeout)
 	commoncmd.FlagNodeSelector(flags, &options.NodeSelector)
 	return cmd
 }
