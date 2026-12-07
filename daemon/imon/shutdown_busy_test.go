@@ -13,6 +13,7 @@ import (
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/node"
+	"github.com/opensvc/om3/v3/core/provisioned"
 	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 )
@@ -302,6 +303,76 @@ func TestAShutdownAskedWhileBusyDoesNotTrustTheStatusHeld(t *testing.T) {
 			assert.NotEqual(t, instance.MonitorStateShutdownSuccess, s.state.State, "the instance is not said shut down on the status held")
 		})
 	}
+}
+
+// An instance found down in the ready period or a wait of an orchestration
+// is shut down at once, as one found idle: no action runs in these states,
+// so the status held is the one of the instance. Its shutdown action ran
+// though, and with it the stop of the resources with no status, as an app
+// with no check, a second time.
+func TestAShutdownAskedInAWaitTrustsTheStatusHeld(t *testing.T) {
+	for _, state := range []instance.MonitorState{
+		instance.MonitorStateReady,
+		instance.MonitorStateWaitChildren,
+		instance.MonitorStateWaitParents,
+		instance.MonitorStateWaitPriors,
+		instance.MonitorStateWaitLeader,
+		instance.MonitorStateWaitNonLeader,
+		instance.MonitorStateWaitSyncs,
+		instance.MonitorStateWaitDestination,
+		instance.MonitorStateWaitFiles,
+		instance.MonitorStateWaitAffinity,
+	} {
+		for _, avail := range []status.T{status.Down, status.StandbyDown} {
+			t.Run(state.String()+" "+avail.String(), func(t *testing.T) {
+				s := newShuttingTest(t, state)
+				s.instStatus[s.localhost] = instance.Status{Avail: avail}
+				id := uuid.New()
+				s.ask(t, id)
+				s.orchestrate()
+				assert.Empty(t, s.queued, "nothing is left to shut down")
+				published := s.lastPublished(t)
+				assert.Equal(t, instance.MonitorStateShutdownSuccess, published.State)
+				assert.Equal(t, id, published.OrchestrationID)
+			})
+		}
+	}
+}
+
+// The agent of a container runs the resources of the service its host
+// drives through it, as the only node of an ha object. Its host stops them
+// with a command the monitor of the agent is told nothing of, then the
+// container: the instance found down is readied for the ha start, and the
+// stop of the agent with its system, promoted to a daemon shutdown, asks it
+// in its ready period. The shutdown action ran then, and the stop of the
+// resources again, after the host removed the address of the container.
+func TestAShutdownOfAnInstanceItsHostStoppedDoesNotStopItAgain(t *testing.T) {
+	s := newShuttingTest(t, instance.MonitorStateIdle)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	s.ctx = ctx
+	s.readyDuration = time.Hour
+	s.state.IsLeader = true
+	s.state.IsHALeader = true
+	s.objStatus.Orchestrate = "ha"
+	s.instConfig.Scope = []string{s.localhost}
+	s.nodeMonitor[s.localhost] = node.Monitor{State: node.MonitorStateIdle}
+	s.instStatus[s.localhost] = instance.Status{Avail: status.Down, Provisioned: provisioned.NotApplicable, UpdatedAt: time.Now()}
+	s.objStatus.Provisioned = provisioned.NotApplicable
+
+	s.orchestrate()
+	require.Equal(t, instance.MonitorStateReady, s.state.State, "the instance its host stopped is readied for the ha start")
+	require.Empty(t, s.queued)
+
+	s.nodeMonitor[s.localhost] = node.Monitor{State: node.MonitorStateShutdownProgress}
+	id := uuid.New()
+	s.ask(t, id)
+	s.orchestrate()
+	assert.Empty(t, s.queued, "the resources the host stopped are not stopped again")
+	assert.Nil(t, s.pendingCancel, "the ready period is dropped")
+	published := s.lastPublished(t)
+	assert.Equal(t, instance.MonitorStateShutdownSuccess, published.State)
+	assert.Equal(t, id, published.OrchestrationID)
 }
 
 // The states a former shutdown left, shutdown and shutdown failed, say

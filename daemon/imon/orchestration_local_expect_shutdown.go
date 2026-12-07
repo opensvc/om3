@@ -37,9 +37,7 @@ func (t *Manager) takeShutdown() {
 	// The done of the orchestration dropped is not the one of the
 	// shutdown, which takes its id.
 	t.state.OrchestrationIsDone = false
-	// The status held of an instance found down in the state a former
-	// shutdown left is trusted too: no action ran since.
-	t.shutdownFromBusy = !t.state.State.IsOneOf(instance.MonitorStateIdle, instance.MonitorStateShutdownSuccess)
+	t.shutdownFromBusy = !shutdownTrustsStatus(t.state.State)
 	if t.state.State.IsDoing() {
 		t.log.Infof("shutdown asked while %s: wait for the end of the action", t.state.State)
 		return
@@ -49,6 +47,38 @@ func (t *Manager) takeShutdown() {
 		t.state.State = instance.MonitorStateIdle
 	}
 	t.clearPending()
+}
+
+// shutdownTrustsStatus says the status held of an instance asked to shut down
+// in state is the one to decide on: no action of the instance runs in that
+// state, nor just ended.
+//
+// Idle and the state a former shutdown left are such states, and so are the
+// ready period and the waits of an orchestration, which the monitor entered
+// on the status held and runs no action in. The instance found down there is
+// shut down already: its shutdown action ran the stop of the resources
+// with no status, as an app with no check, a second time. The agent of a
+// container, whose host just stopped its resources before the container, was
+// asked so in the ready period of its own ha start, and ran their stop
+// again, the address of the container gone.
+//
+// The state of an action, and the ones an action ends on, are not: the
+// status the action ended with may not be read yet.
+func shutdownTrustsStatus(state instance.MonitorState) bool {
+	return state.IsOneOf(
+		instance.MonitorStateIdle,
+		instance.MonitorStateShutdownSuccess,
+		instance.MonitorStateReady,
+		instance.MonitorStateWaitChildren,
+		instance.MonitorStateWaitParents,
+		instance.MonitorStateWaitPriors,
+		instance.MonitorStateWaitLeader,
+		instance.MonitorStateWaitNonLeader,
+		instance.MonitorStateWaitSyncs,
+		instance.MonitorStateWaitDestination,
+		instance.MonitorStateWaitFiles,
+		instance.MonitorStateWaitAffinity,
+	)
 }
 
 // orchestrateLocalExpectShutdown handles orchestration for local expect
@@ -101,10 +131,10 @@ func (t *Manager) orchestrateLocalExpectShutdown() {
 }
 
 func (t *Manager) doShutdown() {
-	// An instance asked while busy is shut down whatever its status held:
-	// the one the action running then ended with may not be read yet, and
-	// the instance down before its start was said shut down, the daemon
-	// stopped under it up. The shutdown of an instance down changes nothing.
+	// An instance asked during an action, or in the state one ended on,
+	// is shut down whatever its status held: the one the action ended
+	// with may not be read yet, and the instance down before its start
+	// was said shut down, the daemon stopped under it up.
 	if !t.shutdownFromBusy && t.isLocalShutdown() {
 		t.log.Infof("shutdown reached")
 		t.transitionTo(instance.MonitorStateShutdownSuccess)
