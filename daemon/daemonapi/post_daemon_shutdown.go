@@ -2,6 +2,7 @@ package daemonapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/util/converters"
+	"github.com/opensvc/om3/v3/util/errcontext"
 	"github.com/opensvc/om3/v3/util/pubsub"
 )
 
@@ -62,7 +64,9 @@ func (a *DaemonAPI) PostDaemonShutdown(ctx echo.Context, nodename string, params
 //
 // It shuts down vol and svc objects then stop the daemon with following steps:
 //   - announces node monitor state shutting
-//   - sets local expect shutdown for vol and svc objects
+//   - sets local expect shutdown for vol and svc objects, whatever their
+//     monitor state: the instance monitor lets the action running end, and
+//     drops the orchestration in progress
 //   - waits for vol and svc objects to reach monitor state shutdown
 //   - announces node monitor state shutdown
 //   - publishes DaemonCtl stop
@@ -243,6 +247,13 @@ func (a *DaemonAPI) localPostDaemonShutdown(eCtx echo.Context, params api.PostDa
 	}
 
 	log.Infof("prepare objects to accept local expect shutdown")
+	// The asks are published first, then their answers are waited for
+	// together: an instance monitor running an action reads no request
+	// until the action ends, and waited for one after the other, each
+	// would delay the ask of the next ones.
+	askCtx, askCancel := context.WithTimeout(shutdownCtx, time.Second)
+	defer askCancel()
+	asks := make(map[naming.Path]errcontext.ErrReceiver)
 	for p, state := range getMonitorStates() {
 		logP := naming.LogWithPath(log, p)
 		// An instance whose configuration is not known, as one being
@@ -251,44 +262,50 @@ func (a *DaemonAPI) localPostDaemonShutdown(eCtx echo.Context, params api.PostDa
 			logP.Tracef("shutdown skipped on disabled local instance")
 			continue
 		}
-		// TODO: perhaps here we should shutdown all local instance that are not shutdown ?
-		//       if !state.Is(instance.MonitorStateShutdown)
-		if state.IsOneOf(instance.MonitorStateIdle) || state.IsOneOf(instance.MonitorStatesFailure...) {
-			logP.Infof("ask '%s' to shutdown (current state is %s)", p, state)
+		// Every instance is asked, whatever its state: one running an
+		// action, or in a step of an orchestration, was neither asked
+		// nor waited for, and the daemon was stopped under it. No
+		// state is set with the ask: the instance monitor knows if an
+		// action runs, which it lets end before the shutdown, and
+		// set idle under it, the shutdown ran along the action.
+		logP.Infof("ask '%s' to shutdown (current state is %s)", p, state)
 
-			ctx, cancel := context.WithTimeout(shutdownCtx, time.Second)
-
-			localExpectShutdown := instance.MonitorLocalExpectShutdown
-			stateIdle := instance.MonitorStateIdle
-			value := instance.MonitorUpdate{
-				CandidateOrchestrationID: orchestrationID,
-				LocalExpect:              &localExpectShutdown,
-				State:                    &stateIdle,
-			}
-			msg, setImonErr := msgbus.NewSetInstanceMonitorWithErr(ctx, p, a.localhost, value)
-
-			a.Bus.Pub(msg, pubsub.Label{"namespace", p.Namespace}, pubsub.Label{"path", p.String()}, labelOriginAPI)
-
-			// Reverted on a failure whatever the answer: an ask not
-			// answered in time stays queued, and the instance monitor
-			// may take the shutdown after.
-			pathsToResetOnFailure = append(pathsToResetOnFailure, p)
-
-			err := setImonErr.Receive()
-			cancel()
-
-			if err != nil {
-				logP.Errorf("failure: %s refused local expect shutdown: %s", p, err)
-				a.announceNodeState(log, node.MonitorStateShutdownFailure)
-				// The instances asked, the one refusing included, are
-				// reverted: the daemon goes on running them.
-				resetLocalExpectOnError(pathsToResetOnFailure...)
-				return JSONProblemf(eCtx, http.StatusInternalServerError, "daemon shutdown failure",
-					"%s refused local expect shutdown: %s", p, err)
-			} else {
-				shutdownWaiting[p] = struct{}{}
-			}
+		localExpectShutdown := instance.MonitorLocalExpectShutdown
+		value := instance.MonitorUpdate{
+			CandidateOrchestrationID: orchestrationID,
+			LocalExpect:              &localExpectShutdown,
 		}
+		msg, setImonErr := msgbus.NewSetInstanceMonitorWithErr(askCtx, p, a.localhost, value)
+
+		a.Bus.Pub(msg, pubsub.Label{"namespace", p.Namespace}, pubsub.Label{"path", p.String()}, labelOriginAPI)
+
+		// Reverted on a failure whatever the answer: an ask not
+		// answered in time stays queued, and the instance monitor
+		// may take the shutdown after.
+		pathsToResetOnFailure = append(pathsToResetOnFailure, p)
+		asks[p] = setImonErr
+	}
+	for p, setImonErr := range asks {
+		logP := naming.LogWithPath(log, p)
+		err := setImonErr.Receive()
+		switch {
+		case err == nil:
+		case errors.Is(err, context.DeadlineExceeded) && shutdownCtx.Err() == nil:
+			// The ask is not refused: it stays queued, and the
+			// instance monitor, as one running an action, takes it
+			// when it reads it. The instance is waited for like the
+			// others, within the duration of the shutdown.
+			logP.Infof("%s did not answer the local expect shutdown yet: wait for it", p)
+		default:
+			logP.Errorf("failure: %s refused local expect shutdown: %s", p, err)
+			a.announceNodeState(log, node.MonitorStateShutdownFailure)
+			// The instances asked, the one refusing included, are
+			// reverted: the daemon goes on running them.
+			resetLocalExpectOnError(pathsToResetOnFailure...)
+			return JSONProblemf(eCtx, http.StatusInternalServerError, "daemon shutdown failure",
+				"%s refused local expect shutdown: %s", p, err)
+		}
+		shutdownWaiting[p] = struct{}{}
 	}
 
 	if len(shutdownWaiting) == 0 {

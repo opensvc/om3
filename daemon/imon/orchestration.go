@@ -41,6 +41,15 @@ func (t *Manager) orchestrate() {
 		// Published before it runs, for the peers to see it.
 		return
 	}
+	if t.isShuttingDownWithNode() {
+		// Before the convergence of the global expect and the end of
+		// the orchestration, which wait for the peers: the shutdown
+		// of the node is decided on this node alone, and the
+		// orchestration the instance was in is dropped for it.
+		t.orchestrateLocalExpectShutdown()
+		t.updateIfChange()
+		return
+	}
 	if !t.isConvergedGlobalExpect() {
 		t.log.Tracef("orchestrate return on not isConvergedGlobalExpect")
 		return
@@ -65,14 +74,9 @@ func (t *Manager) orchestrate() {
 	switch t.nodeMonitor[t.localhost].State {
 	case node.MonitorStateIdle:
 		// default orchestrate
-	case node.MonitorStateShutdownProgress:
-		// accept only local expect shutdown orchestration
-		switch t.state.LocalExpect {
-		case instance.MonitorLocalExpectShutdown:
-			t.orchestrateLocalExpectShutdown()
-		}
-		return
 	default:
+		// A node shutting down runs the local expect shutdown only,
+		// which is orchestrated above.
 		t.log.Tracef("orchestrate return on nodeMonitor.State: %s", t.nodeMonitor[t.localhost].State)
 		return
 	}

@@ -344,6 +344,12 @@ type (
 		shutdownID                uuid.UUID
 		localExpectBeforeShutdown instance.MonitorLocalExpect
 
+		// shutdownFromBusy says the daemon shutdown was asked while the
+		// instance was not idle, as during an action or at its end: the
+		// instance status held may be the one from before the action,
+		// and does not say the instance is shut down.
+		shutdownFromBusy bool
+
 		// monitorSwitchPaused says a monitor action switch was held for
 		// the pause of the orchestration, to plan again once it is over.
 		monitorSwitchPaused bool

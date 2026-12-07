@@ -3,6 +3,7 @@ package daemonapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -207,16 +208,121 @@ func TestARefusedDaemonShutdownRevertsAnInstanceWhoseShutdownIsNotPublishedYet(t
 	f.requireReverted()
 }
 
-// An instance whose shutdown was not answered in time is reverted too: the
-// ask stays queued, and the instance monitor may take the shutdown after,
-// the revert queued behind it undoing it. One that never took it has no
-// shutdown to undo, and keeps what it has.
+// An instance whose shutdown is not answered is waited for, the ask staying
+// queued, and reverted too when the shutdown times out: the instance monitor
+// may take the shutdown after, the revert queued behind it undoing it. One
+// that never took it has no shutdown to undo, and keeps what it has.
 func TestADaemonShutdownRevertsAnInstanceWhoseAskTimedOut(t *testing.T) {
 	f := newShutdownFixture(t, shutdownTestPaths(), true, func(_ *shutdownFixture, n int, _ *msgbus.SetInstanceMonitor) (error, bool) {
 		return nil, n == 1
 	})
-	require.Equal(t, http.StatusInternalServerError, f.shutdown())
+	require.Equal(t, http.StatusInternalServerError, f.shutdownWithin(context.Background(), "1200ms").Code)
 	f.requireReverted()
+}
+
+// An instance whose monitor does not answer the ask in time is not one
+// refusing the shutdown: a monitor running an action reads no request until
+// the action ends, and takes the ask then. It is waited for like the
+// others, where the shutdown failed on it after a second, and where, its
+// state the one of its action, it was not asked at all.
+func TestADaemonShutdownWaitsForAnInstanceAnsweringLate(t *testing.T) {
+	paths := shutdownTestPaths()
+	f := newShutdownFixture(t, paths, true, func(f *shutdownFixture, n int, c *msgbus.SetInstanceMonitor) (error, bool) {
+		if n == 1 {
+			go func() {
+				// Longer than the wait for the answers.
+				time.Sleep(1200 * time.Millisecond)
+				f.publish(c, instance.MonitorStateShutdownSuccess)
+			}()
+			return nil, false
+		}
+		go f.publish(c, instance.MonitorStateShutdownSuccess)
+		return nil, true
+	})
+	require.Equal(t, http.StatusOK, f.shutdown())
+	asked, _, stops, reverts := f.seen()
+	assert.Equal(t, len(paths), asked)
+	assert.Equal(t, 1, stops)
+	assert.Zero(t, reverts)
+}
+
+// Every instance is asked to shut down and waited for, whatever the state of
+// its monitor: only the idle ones and the ones in a failure state were, so
+// the daemon was stopped under the action running of an instance starting,
+// and under the instances up in a step of an orchestration, as one waiting
+// for its parents, said shut down though none was. No state is set with the
+// ask: set idle, an instance was shut down along the action it runs.
+func TestADaemonShutdownAsksAndWaitsForTheInstancesInAnyState(t *testing.T) {
+	states := []instance.MonitorState{
+		instance.MonitorStateStartProgress,
+		instance.MonitorStateStopProgress,
+		instance.MonitorStateShutdownProgress,
+		instance.MonitorStateProvisionProgress,
+		instance.MonitorStateRunning,
+		instance.MonitorStateSyncing,
+		instance.MonitorStateWaitParents,
+		instance.MonitorStateWaitChildren,
+		instance.MonitorStateWaitPriors,
+		instance.MonitorStateWaitLeader,
+		instance.MonitorStateReady,
+		instance.MonitorStateRestarted,
+		instance.MonitorStateStartSuccess,
+		instance.MonitorStateStopSuccess,
+		instance.MonitorStateShutdownSuccess,
+		instance.MonitorStateStartFailure,
+		instance.MonitorStateIdle,
+	}
+	var paths []naming.Path
+	for i := range states {
+		paths = append(paths, naming.Path{Namespace: "ns1", Kind: naming.KindSvc, Name: fmt.Sprintf("shutdown%d", i)})
+	}
+	asks := make(chan *msgbus.SetInstanceMonitor, len(paths))
+	f := newShutdownFixture(t, paths, true, func(_ *shutdownFixture, _ int, c *msgbus.SetInstanceMonitor) (error, bool) {
+		asks <- c
+		return nil, true
+	})
+	stateOf := make(map[naming.Path]instance.MonitorState)
+	for i, p := range paths {
+		stateOf[p] = states[i]
+		instance.MonitorData.Set(p, shutdownTestNode, &instance.Monitor{State: states[i], LocalExpect: instance.MonitorLocalExpectStarted})
+	}
+	answered := make(chan int, 1)
+	go func() { answered <- f.shutdown() }()
+
+	asked := make(map[naming.Path]*msgbus.SetInstanceMonitor)
+	for len(asked) < len(paths) {
+		select {
+		case c := <-asks:
+			asked[c.Path] = c
+			assert.Nil(t, c.Value.State, "%s: the instance monitor is left to say when the instance is ready to shut down", stateOf[c.Path])
+		case code := <-answered:
+			var missed []string
+			for _, p := range paths {
+				if asked[p] == nil {
+					missed = append(missed, stateOf[p].String())
+				}
+			}
+			_, _, stops, _ := f.seen()
+			t.Fatalf("the shutdown is answered %d, %d daemon stop asked, the instances in these states not asked: %s", code, stops, missed)
+		case <-time.After(3 * time.Second):
+			t.Fatalf("%d instances asked out of %d", len(asked), len(paths))
+		}
+	}
+	for i, p := range paths {
+		select {
+		case code := <-answered:
+			t.Fatalf("the shutdown is answered %d, %d instances not shut down yet", code, len(paths)-i)
+		case <-time.After(10 * time.Millisecond):
+		}
+		_, _, stops, _ := f.seen()
+		require.Zero(t, stops, "the daemon is not stopped under the instances not shut down yet")
+		f.publish(asked[p], instance.MonitorStateShutdownSuccess)
+	}
+	require.Equal(t, http.StatusOK, <-answered)
+	require.Eventually(t, func() bool {
+		_, _, stops, _ := f.seen()
+		return stops == 1
+	}, 3*time.Second, 10*time.Millisecond, "the daemon is stopped once every instance is shut down")
 }
 
 // A shutdown failed state published before the instance monitor took this

@@ -870,6 +870,7 @@ func (t *Manager) onSetInstanceMonitor(c *msgbus.SetInstanceMonitor) {
 				t.localExpectBeforeShutdown = t.state.LocalExpect
 			}
 			t.shutdownID = c.Value.CandidateOrchestrationID
+			t.takeShutdown()
 		}
 		if t.state.LocalExpect != target {
 			leavesShutdown := t.state.LocalExpect == instance.MonitorLocalExpectShutdown
@@ -958,6 +959,13 @@ func (t *Manager) onSetInstanceMonitor(c *msgbus.SetInstanceMonitor) {
 		// not: its end is announced before this one is accepted.
 		t.publishOrchestrationEnding()
 		t.savePendingOrchestration()
+		if t.state.LocalExpect == instance.MonitorLocalExpectShutdown && t.shutdownID == c.Value.CandidateOrchestrationID {
+			// The orchestration accepted here is dropped for the
+			// shutdown of the node, as one displaced: its requester
+			// is told now it is aborted, not left to wait for a
+			// daemon stopping.
+			t.publishOrchestrationAborted()
+		}
 		t.publishOrchestrationAccepted()
 		t.setNextPendingOrchestration()
 	}

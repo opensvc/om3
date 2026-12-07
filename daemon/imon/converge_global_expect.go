@@ -66,6 +66,19 @@ func (t *Manager) convergeGlobalExpectFromRemote() {
 		t.state.GlobalExpectUpdatedAt = t.instMonitor[mostRecentNode].GlobalExpectUpdatedAt
 		t.globalExpectSeenAt = time.Now()
 		t.state.GlobalExpectOptions = t.instMonitor[mostRecentNode].GlobalExpectOptions
+		if t.state.LocalExpect == instance.MonitorLocalExpectShutdown {
+			// The instance shuts down with its node, under the id
+			// of the daemon shutdown, whose requester counts the
+			// monitors carrying it: the id of the peer is not
+			// taken, nor the state reset to idle under the
+			// shutdown action. The global expect is adopted, for
+			// the peers to see it converged here, and for a
+			// shutdown that failed, once reverted, to go on with
+			// it.
+			t.log.Infof("fetch global expect from node %s -> %s updated at %s: the instance is shutting down, its orchestration id is kept",
+				mostRecentNode, t.state.GlobalExpect, mostRecentUpdated)
+			return
+		}
 		if adopted := t.instMonitor[mostRecentNode].OrchestrationID; t.orchestrationPending != nil && t.orchestrationPending.ID != adopted.String() {
 			// The orchestration accepted here is displaced by the one
 			// of a peer, as of a request accepted there at once and
