@@ -121,7 +121,15 @@ func HTTPUnixFile() string {
 // the members of the listener.ux_owner_group group. It is in a directory of
 // its own beside the run directory, /run/opensvc-ux by default: the var and
 // the run directories, where the root socket is, only root reaches.
+//
+// An agent run under a root path, as the daemon of a test, has it beside its
+// listener directory instead: the run directory is not under the root path,
+// and the user socket of a test daemon was the one of the daemon of the
+// node, which its start and its stop removed.
 func HTTPUserUnixFile() string {
+	if rawconfig.Paths.Root != "" {
+		return filepath.Join(rawconfig.Paths.Lsnr+"-ux", HTTPUnixFileBasename)
+	}
 	return filepath.Join(rawconfig.Paths.Run+"-ux", HTTPUnixFileBasename)
 }
 
