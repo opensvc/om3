@@ -684,3 +684,46 @@ start = /bin/true
 	}
 	assert.Equal(t, 2, notes, "%v", m.Notes)
 }
+
+// A task setting no log reads the one of the DEFAULT section, as it did in
+// v2: the object said what its tasks log, and a log = true written in the
+// task would win over it. A DEFAULT saying log for a node only is not
+// overridden either, and the task is reported, as the default of v2 is lost
+// on the other nodes.
+func TestATaskInheritingLogFromDefaultIsLeftAlone(t *testing.T) {
+	node := hostname.Hostname()
+	config := func(log string) string {
+		return `
+[DEFAULT]
+nodes = ` + node + `
+` + log + `
+
+[task#inherits]
+type = host
+command = /bin/true
+
+[task#says]
+type = host
+command = /bin/true
+log = true
+
+[task#scoped]
+type = host
+command = /bin/true
+log@` + node + ` = true
+`
+	}
+	for _, log := range []string{"log = false", "log = true", "log = {env.quiet}", "log = false\nlog@" + node + " = true"} {
+		m := migrationOf(t, config(log))
+		assert.Empty(t, m.Sets, "DEFAULT.%s", log)
+		assert.Empty(t, m.Notes, "DEFAULT.%s", log)
+		assert.Empty(t, m.Refusals, "DEFAULT.%s", log)
+	}
+	for _, scope := range []string{node, "nodes"} {
+		m := migrationOf(t, config("log@"+scope+" = false"))
+		assert.Empty(t, m.Sets, "DEFAULT.log@%s", scope)
+		require.Len(t, m.Refusals, 2, "%v", m.Refusals)
+		assert.Contains(t, m.Refusals[0], "task#inherits.log is not set to true, the default of v2: it would override DEFAULT.log@"+scope)
+		assert.Contains(t, m.Refusals[1], "task#scoped.log is not set to true")
+	}
+}

@@ -2463,8 +2463,8 @@ which share the same executor.
     In v2, the outputs of a task run were logged by default. They are logged
     with `log = true` only, which logs the scheduled runs of the task too.
     `om <path> config migrate` sets `log = true` on the tasks setting no
-    `log`, so a v2 task keeps its outputs logged: a task meant to run quiet
-    sets `log = false`.
+    `log` and reading none from the `DEFAULT` section, so a v2 task keeps
+    its outputs logged: a task meant to run quiet sets `log = false`.
 
 * **A container task logs its run output as a host task does:**
     With `log = true`, the stdout lines of the container are logged at info
