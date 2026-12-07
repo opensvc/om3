@@ -170,7 +170,7 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
 ### Orchestration & Management
 
-* **Upgrades across a data format level**: the nodes exchange their data over the heartbeats in a format of a level, `data_compat` in the header of every message, 1 so far. A release changing that format bumps the level, which its notes say, and a node reads the data of the nodes of its level only: during the upgrade of a cluster to such a release, the nodes upgraded and the others ignore each other, keeping the data they last applied of each other, which `is_compat` false in the cluster status says, and `data_compat` and `is_ignored` in the `last_messages` of the heartbeat status, per node. Meanwhile:
+* **Upgrades across a data format level**: the nodes exchange their data over the heartbeats in a format of a level, `data_compat` in the header of every message, 2 since the maps were named in the singular, see the breaking changes. A release changing that format bumps the level, which its notes say, and a node reads the data of the nodes of its level only: during the upgrade of a cluster to such a release, the nodes upgraded and the others ignore each other, keeping the data they last applied of each other, which `is_compat` false in the cluster status says, and `data_compat` and `is_ignored` in the `last_messages` of the heartbeat status, per node. Meanwhile:
 
     * the ha orchestration of an object is paused while a node of its scope is ignored, and an orchestration of it is refused but the abort, the `--local` actions staying possible;
     * a freeze or a thaw of the cluster, a join, a leave and the rotation of the heartbeat secret are refused;
@@ -830,6 +830,20 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 * **Light key derivation for the encrypted disks om keys**: A `disk.crypt` resource whose passphrase om generates, `manage_passphrase = true` as by default, formats its volume with `--pbkdf pbkdf2 --iter-time 100`. The default LUKS2 derivation, argon2, takes up to a gigabyte of memory and several threads for seconds at each provision and each start, which stalled a small node long enough for its daemon to miss the systemd watchdog, and makes a random 256-character passphrase no harder to guess. A passphrase the user supplies, `manage_passphrase = false`, keeps the derivation cryptsetup chooses. The new provisioning keywords `pbkdf` (`pbkdf2`, `argon2i` or `argon2id`), `pbkdf_memory` (a count of KiB or a size), `pbkdf_parallel` and `iter_time` (milliseconds) set the derivation of both, `pbkdf_memory` and `pbkdf_parallel` being refused with `pbkdf = pbkdf2`. The volumes formatted already keep their derivation, which the open reads from their header.
 
 ## Breaking Changes
+
+### Data format level 2 and api 5.0.0: the maps named in the singular
+
+* **A map of the data the daemon publishes is named in the singular**, as `cluster.node.<node>.instance.<path>` already was: read with its key, the path says what it points at. A field mirroring a configuration keyword keeps its name: `labels`, and the `parents` and `children` lists of the instance config. The Go names are kept. The nodes exchange part of these maps over the heartbeats: their data format level goes to 2, and the api to 5.0.0. Renamed:
+
+    * `resources` to `resource` in the instance config, monitor and status, `subsets` to `subset` in the instance config, `parents` and `children` to `parent` and `child` in the instance monitor, the status of each parent or child by path;
+    * `claims` to `claim` in the instance config and the compute claim request, `charges` to `charge` in the instance config of a vol and a pool volume, `holds` to `hold` in a resource config and status;
+    * `arbitrators` to `arbitrator` in the node status, `peers` to `peer` in a heartbeat stream status, `events` to `event` in a heartbeat message, `ux_groups` to `ux_group` in the cluster config;
+    * `instances` to `instance` in an object of `GET /api/object`, `resources` to `resource` in a network address;
+    * `gens` to `gen` in a `NodeStatusGenUpdates` event, `installed_gens` to `installed_gen` in a `HeartbeatMessageTypeUpdated` event, `rows` to `row` in the report of `om node push stats`.
+
+    The readers of these keys, the web interface, the collector, the `ox template` templates, the `--filter` of the event commands, the scripts reading `-o json` or `-o yaml`, read the new names: `.instance_status.resources."fs#1".avail` is now `.instance_status.resource."fs#1".avail`. The `instances` of `om <path> print status` are a list: they keep their name.
+
+    The files a node keeps are read under both names, a save writing the new ones: the client contexts of `~/.config/opensvc/contexts`, the sync states of the `sync.zfs` and `sync.btrfs` resources, the endpoint owners. An instance status cached at level 1 is evaluated again.
 
 ### Cluster and Node Configuration
 
