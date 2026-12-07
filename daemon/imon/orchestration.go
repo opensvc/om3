@@ -376,7 +376,10 @@ func (t *Manager) orchestrationIsDoneOnAll() bool {
 			// be seen done.
 			continue
 		}
-		if !oImon.OrchestrationIsDone && oImon.OrchestrationID != uuid.Nil {
+		// The id of a peer shutting down is the one of its daemon
+		// shutdown, no orchestration it will ever say done: waited
+		// for, it held the orchestration until its data was dropped.
+		if !oImon.OrchestrationIsDone && globalExpectID(oImon) != uuid.Nil {
 			msg := fmt.Sprintf("state:%s orchestrationID:%s", oImon.State, oImon.OrchestrationID)
 			if t.waitConvergedOrchestrationMsg[nodename] != msg {
 				t.log.Infof("orchestration progress on node %s: %s", nodename, msg)
@@ -404,7 +407,10 @@ func (t *Manager) orchestrationIsDoneOnPeers() bool {
 		if nodename == t.localhost {
 			continue
 		}
-		if !oImon.OrchestrationIsDone && oImon.OrchestrationID != uuid.Nil {
+		// The id of a peer shutting down is the one of its daemon
+		// shutdown, no orchestration it will ever say done: waited
+		// for, it held the orchestration until its data was dropped.
+		if !oImon.OrchestrationIsDone && globalExpectID(oImon) != uuid.Nil {
 			msg := fmt.Sprintf("state:%s orchestrationID:%s", oImon.State, oImon.OrchestrationID)
 			if t.waitConvergedOrchestrationMsg[nodename] != msg {
 				t.log.Infof("orchestration progress on node %s: %s", nodename, msg)

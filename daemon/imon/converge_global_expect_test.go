@@ -119,3 +119,31 @@ func TestAShutdownIsNotOrderedWithTheShutdownOfAPeer(t *testing.T) {
 	}
 }
 
+// An orchestration ends without a peer shutting down: the id the peer holds
+// is the one of its daemon shutdown, which it never says done, and waited
+// for it held the orchestration of the node until the data of the peer was
+// dropped. A peer still running the orchestration is waited for.
+func TestAnOrchestrationEndsWithoutAPeerShuttingDown(t *testing.T) {
+	m := newTestManager(&pubSpy{})
+	m.waitConvergedOrchestrationMsg = make(map[string]string)
+	m.scopeNodes = []string{"node1", "node2"}
+	running := uuid.New()
+	m.state.GlobalExpect = instance.MonitorGlobalExpectStarted
+	m.state.OrchestrationID = running
+	m.state.OrchestrationIsDone = true
+	m.instMonitor["node2"] = instance.Monitor{
+		LocalExpect:     instance.MonitorLocalExpectShutdown,
+		OrchestrationID: uuid.New(),
+		State:           instance.MonitorStateShutdownProgress,
+	}
+	assert.True(t, m.orchestrationIsDoneOnAll(), "the peer shutting down is not waited for")
+	assert.True(t, m.orchestrationIsDoneOnPeers(), "the peer shutting down is not waited for")
+
+	m.instMonitor["node2"] = instance.Monitor{
+		GlobalExpect:    instance.MonitorGlobalExpectStarted,
+		OrchestrationID: running,
+		State:           instance.MonitorStateStartProgress,
+	}
+	assert.False(t, m.orchestrationIsDoneOnAll(), "the peer running the orchestration is waited for")
+	assert.False(t, m.orchestrationIsDoneOnPeers(), "the peer running the orchestration is waited for")
+}
