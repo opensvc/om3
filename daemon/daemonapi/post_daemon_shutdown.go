@@ -140,24 +140,29 @@ func (a *DaemonAPI) localPostDaemonShutdown(eCtx echo.Context, params api.PostDa
 		defer cancel()
 
 		for _, p := range l {
-			mon := instance.MonitorData.GetByPathAndNode(p, a.localhost)
-			if mon == nil {
+			// The instance monitor is gone with its instance: nothing
+			// is left to revert, nor to answer.
+			if instance.MonitorData.GetByPathAndNode(p, a.localhost) == nil {
 				continue
 			}
-			if mon.LocalExpect != instance.MonitorLocalExpectShutdown {
-				continue
-			}
+			// The local expect of the monitor published is not read:
+			// the instance monitor took the shutdown of every path
+			// given here, and publishes it with its next delayed update,
+			// after it answered. Read before, the monitor published is
+			// the one from before the request, and the instance was
+			// left shutting down under a daemon going on.
+			//
 			// No orchestration id: the one of the shutdown is the one
 			// the revert ends, which the instance monitor drops with the
 			// local expect shutdown.
 			value := instance.MonitorUpdate{LocalExpect: &localExpectNone}
 			msg, setImonErr := msgbus.NewSetInstanceMonitorWithErr(ctx, p, a.localhost, value)
 
-			naming.LogWithPath(log, p).Warnf("revert %s local expect %s to %s", p, mon.LocalExpect, localExpectNone)
+			naming.LogWithPath(log, p).Warnf("revert %s local expect %s to %s", p, instance.MonitorLocalExpectShutdown, localExpectNone)
 			a.Bus.Pub(msg, pubsub.Label{"namespace", p.Namespace}, pubsub.Label{"path", p.String()}, labelOriginAPI)
 
 			if err := setImonErr.Receive(); err != nil {
-				log.Warnf("can't revert %s local expect %s to %s: %s", p, mon.LocalExpect, localExpectNone, err)
+				log.Warnf("can't revert %s local expect %s to %s: %s", p, instance.MonitorLocalExpectShutdown, localExpectNone, err)
 			}
 		}
 	}
