@@ -356,15 +356,19 @@ type (
 		// and does not say the instance is shut down.
 		shutdownFromBusy bool
 
-		// reporterSessionID is the session of the command the state
-		// of the action running was reported by, zero when the state
-		// is not one a command reported running: the end of its
-		// process without a report of the end of the action ends the
-		// action. The session id of the monitor published does not
-		// say it: it outlives the failure a command reported, and a
-		// clear, so it may be the one of a command that ran before
-		// the action the monitor runs.
-		reporterSessionID xsession.ID
+		// reporters counts, by session, the reports of the state of the
+		// action running by commands whose process may still run, nil
+		// when the state is not one a command reported running: the
+		// end of the process of the last one, without a report of the
+		// end of the action, ends the action. Several commands may
+		// run the same action at once, as two freeze, which take no
+		// action lock, or two start with --nolock, and two of them may
+		// share a session, exported by a script: the end of one says
+		// nothing of the others. The session id of the monitor
+		// published does not say it: it outlives the failure a command
+		// reported, and a clear, so it may be the one of a command
+		// that ran before the action the monitor runs.
+		reporters map[xsession.ID]int
 
 		// monitorSwitchPaused says a monitor action switch was held for
 		// the pause of the orchestration, to plan again once it is over.
@@ -935,7 +939,7 @@ func (t *Manager) clearStaleStateReason() {
 func (t *Manager) transitionTo(newState instance.MonitorState) {
 	t.change = true
 	t.state.State = newState
-	t.reporterSessionID.Zero()
+	t.reporters = nil
 	t.clearStaleStateReason()
 	t.updateIfChange()
 }

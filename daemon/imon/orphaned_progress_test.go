@@ -133,3 +133,61 @@ func TestTheEndOfACommandThatReportedItsEndChangesNothing(t *testing.T) {
 		})
 	}
 }
+
+// Two commands may run the same action on an instance at once, as two
+// freeze, which take no action lock, or two start with --nolock: the end of
+// the process of one killed does not end the action the other still runs,
+// whichever reported first, and the end of the last one does.
+func TestTheEndOfACommandKilledDoesNotEndTheSameActionOfAnother(t *testing.T) {
+	first := xsession.NewSessionID(uuid.New())
+	second := xsession.NewSessionID(uuid.New())
+	for name, tc := range map[string]struct {
+		killed, left xsession.ID
+	}{
+		"the first to report killed":  {killed: first, left: second},
+		"the second to report killed": {killed: second, left: first},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newShuttingTest(t, instance.MonitorStateIdle)
+			s.nodeMonitor[s.localhost] = node.Monitor{State: node.MonitorStateIdle}
+			s.progress(first, instance.MonitorStateStartProgress)
+			s.progress(second, instance.MonitorStateStartProgress)
+
+			s.orphaned(tc.killed)
+			require.Equal(t, instance.MonitorStateStartProgress, s.state.State, "the other command still runs the action")
+
+			s.orphaned(tc.left)
+			assert.Equal(t, instance.MonitorStateIdle, s.state.State, "no command runs the action")
+		})
+	}
+}
+
+// A command sharing the session of another, as two commands of a script
+// that exports its session id, is another process: its end is not the end
+// of the other.
+func TestTheEndOfACommandKilledDoesNotEndTheActionOfAnotherOfItsSession(t *testing.T) {
+	s := newShuttingTest(t, instance.MonitorStateIdle)
+	s.nodeMonitor[s.localhost] = node.Monitor{State: node.MonitorStateIdle}
+	sessionID := xsession.NewSessionID(uuid.New())
+	s.progress(sessionID, instance.MonitorStateFreezeProgress)
+	s.progress(sessionID, instance.MonitorStateFreezeProgress)
+
+	s.orphaned(sessionID)
+	require.Equal(t, instance.MonitorStateFreezeProgress, s.state.State)
+	s.orphaned(sessionID)
+	assert.Equal(t, instance.MonitorStateIdle, s.state.State)
+}
+
+// The action the monitor runs was reported by no command: a command
+// reporting the same action, as a start with --nolock during the start of
+// the monitor, does not make its end the end of the action of the monitor.
+func TestTheEndOfACommandKilledDoesNotEndTheSameActionOfTheMonitor(t *testing.T) {
+	s := newShuttingTest(t, instance.MonitorStateIdle)
+	s.nodeMonitor[s.localhost] = node.Monitor{State: node.MonitorStateIdle}
+	s.transitionTo(instance.MonitorStateStartProgress)
+	sessionID := xsession.NewSessionID(uuid.New())
+	s.progress(sessionID, instance.MonitorStateStartProgress)
+
+	s.orphaned(sessionID)
+	assert.Equal(t, instance.MonitorStateStartProgress, s.state.State)
+}

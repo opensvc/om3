@@ -33,6 +33,7 @@ import (
 	"github.com/opensvc/om3/v3/util/errcontext"
 	"github.com/opensvc/om3/v3/util/pubsub"
 	"github.com/opensvc/om3/v3/util/stringslice"
+	"github.com/opensvc/om3/v3/util/xsession"
 )
 
 // statusRunner is a goroutine that ensures status updates are processed sequentially based on priority.
@@ -592,12 +593,20 @@ func (t *Manager) onProgressInstanceMonitor(c *msgbus.ProgressInstanceMonitor) {
 		return
 	}
 	if t.state.State == c.State {
+		// Another command runs the action a command already reported,
+		// or the same one reports it again: its process is watched
+		// too, and the end of the first one must not end its action.
+		// The action the monitor runs was reported by no command, and
+		// the end of one reporting the same does not end it.
+		if len(t.reporters) > 0 {
+			t.reporters[c.SessionID]++
+		}
 		return
 	}
 
 	// state change
 	if !t.state.SessionID.IsZero() && t.state.SessionID != c.SessionID {
-		t.log.Warnf("received progress instance monitor for wrong session_id state %s(%s) -> %s(%s)", t.state.State, t.state.SessionID, c.State, c.SessionID)
+		t.log.Warnf("received progress instance monitor for wrong session_id state %s(%s) -> %s(%s)", t.state.State, &t.state.SessionID, c.State, &c.SessionID)
 	}
 	t.log.Infof("progress instance monitor state %s -> %s", t.state.State, c.State)
 	t.change = true
@@ -608,9 +617,9 @@ func (t *Manager) onProgressInstanceMonitor(c *msgbus.ProgressInstanceMonitor) {
 		t.state.SessionID = c.SessionID
 	}
 	if c.State.IsDoing() {
-		t.reporterSessionID = c.SessionID
+		t.reporters = map[xsession.ID]int{c.SessionID: 1}
 	} else {
-		t.reporterSessionID.Zero()
+		t.reporters = nil
 	}
 
 	// local expect change ?
@@ -642,16 +651,25 @@ func (t *Manager) onProgressInstanceMonitor(c *msgbus.ProgressInstanceMonitor) {
 // The process of every command ends, most after they reported the end of
 // their action: the instance left the state of the action then, cleared
 // maybe, and may be in the one of another command or of an action the
-// monitor runs, which the end of this process says nothing of.
+// monitor runs, which the end of this process says nothing of. Nor does it
+// say the end of the same action another command still runs: the action
+// ends with the last of the processes that reported it.
 func (t *Manager) onOrphanedProgress(c *msgbus.ProgressInstanceMonitor) {
-	if !t.state.State.IsDoing() || t.reporterSessionID.IsZero() || t.reporterSessionID != c.SessionID {
+	if !t.state.State.IsDoing() || t.reporters[c.SessionID] == 0 {
 		return
 	}
-	t.log.Warnf("the command that reported %s ended without reporting the end of its action (session_id %s): set instance monitor state %s -> %s", t.state.State, c.SessionID, t.state.State, c.State)
+	if t.reporters[c.SessionID]--; t.reporters[c.SessionID] == 0 {
+		delete(t.reporters, c.SessionID)
+	}
+	if len(t.reporters) > 0 {
+		t.log.Infof("a command that reported %s ended without reporting the end of its action (session_id %s): another command still runs it", t.state.State, &c.SessionID)
+		return
+	}
+	t.log.Warnf("the command that reported %s ended without reporting the end of its action (session_id %s): set instance monitor state %s -> %s", t.state.State, &c.SessionID, t.state.State, c.State)
 	t.change = true
 	t.state.State = c.State
 	t.state.SessionID.Zero()
-	t.reporterSessionID.Zero()
+	t.reporters = nil
 	t.requestStatusRefresh(t.instConfig.Priority)
 	t.onChange()
 	t.updateIfChange()
@@ -696,7 +714,7 @@ func (t *Manager) onSetInstanceMonitor(c *msgbus.SetInstanceMonitor) {
 			t.log.Infof("set instance monitor state %s -> %s", t.state.State, *c.Value.State)
 			t.change = true
 			t.state.State = *c.Value.State
-			t.reporterSessionID.Zero()
+			t.reporters = nil
 		}
 		return nil
 	}
