@@ -13428,7 +13428,10 @@ components:
           description: The state the orchestration is for. An object is asked by a global expect; a node by a global one to freeze and a local one to drain.
         state:
           type: string
-          description: One of running, succeeded, aborted, refused.
+          description: |
+            One of running, succeeded, failed, aborted, refused. An
+            orchestration ends failed when an instance, or a node, ended it
+            on a failure, which error names, as "start failed on node1".
         error:
           type: string
         started_at:
@@ -14870,13 +14873,21 @@ components:
     LogFilter:
       name: filter
       in: query
-      description: list of log filter
+      description: |
+        The journal matches the log entries are filtered by, one FIELD=value
+        per filter parameter. An entry is reported when it matches every
+        field given, and one of the values of a field given several times.
+
+        The field is a journal field, in upper case, as SESSION_ID, EXEC_ID,
+        ORCHESTRATION_ID, REQUEST_ID, OBJ_PATH, OBJ_NAMESPACE, OBJ_KIND,
+        OBJ_NAME, RID, NODE, LEVEL or PKG. A field no entry carries reports
+        no entry.
       schema:
         type: array
         items:
           type: string
-          description: "a filter expression: label=value[,label=value]..."
-          example: sid=9a8e04e6-bc12-43e6-83d1-fe10d5363ea7
+          description: "A journal match: FIELD=value."
+          example: SESSION_ID=9a8e04e6-bc12-43e6-83d1-fe10d5363ea7
 
     LogGrep:
       name: grep

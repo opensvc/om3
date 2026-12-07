@@ -3228,7 +3228,9 @@ type OrchestrationItem struct {
 	Path      *string   `json:"path,omitempty"`
 	StartedAt time.Time `json:"started_at"`
 
-	// State One of running, succeeded, aborted, refused.
+	// State One of running, succeeded, failed, aborted, refused. An
+	// orchestration ends failed when an instance, or a node, ended it
+	// on a failure, which error names, as "start failed on node1".
 	State string `json:"state"`
 }
 
@@ -6181,7 +6183,14 @@ type PostInstanceFileDownloadParams struct {
 
 // GetInstanceLogsParams defines parameters for GetInstanceLogs.
 type GetInstanceLogsParams struct {
-	// Filter list of log filter
+	// Filter The journal matches the log entries are filtered by, one FIELD=value
+	// per filter parameter. An entry is reported when it matches every
+	// field given, and one of the values of a field given several times.
+	//
+	// The field is a journal field, in upper case, as SESSION_ID, EXEC_ID,
+	// ORCHESTRATION_ID, REQUEST_ID, OBJ_PATH, OBJ_NAMESPACE, OBJ_KIND,
+	// OBJ_NAME, RID, NODE, LEVEL or PKG. A field no entry carries reports
+	// no entry.
 	Filter *LogFilter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Grep list of log message filtering patterns
@@ -6247,7 +6256,14 @@ type DeleteNodeLockParams struct {
 
 // GetNodeLogsParams defines parameters for GetNodeLogs.
 type GetNodeLogsParams struct {
-	// Filter list of log filter
+	// Filter The journal matches the log entries are filtered by, one FIELD=value
+	// per filter parameter. An entry is reported when it matches every
+	// field given, and one of the values of a field given several times.
+	//
+	// The field is a journal field, in upper case, as SESSION_ID, EXEC_ID,
+	// ORCHESTRATION_ID, REQUEST_ID, OBJ_PATH, OBJ_NAMESPACE, OBJ_KIND,
+	// OBJ_NAME, RID, NODE, LEVEL or PKG. A field no entry carries reports
+	// no entry.
 	Filter *LogFilter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Grep list of log message filtering patterns
