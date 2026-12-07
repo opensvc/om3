@@ -2,6 +2,7 @@ package hbtype
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -65,11 +66,13 @@ func TestDecodeErrors(t *testing.T) {
 	_, err = Decode([]byte(`not json`))
 	assert.ErrorContains(t, err, "header")
 
-	msg, err := Decode([]byte(`{"kind":"full","nodename":"n2","node_data":{"monitor":"not a monitor"}}`))
+	// A body is decoded at the level of this node only: the messages say it.
+	level := fmt.Sprintf(`"data_compat":%d`, node.DataCompat)
+	msg, err := Decode([]byte(`{"kind":"full","nodename":"n2",` + level + `,"node_data":{"monitor":"not a monitor"}}`))
 	assert.ErrorContains(t, err, "node data")
 	assert.Equal(t, "n2", msg.Nodename, "the header decoded")
 
-	_, err = Decode([]byte(`{"kind":"patch","nodename":"n2","events":["not events"]}`))
+	_, err = Decode([]byte(`{"kind":"patch","nodename":"n2",` + level + `,"events":["not events"]}`))
 	assert.ErrorContains(t, err, "events")
 }
 
