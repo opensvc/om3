@@ -38,13 +38,15 @@ const (
 // never for a key added: the agents of different levels do not read each
 // other's data. A message saying none is of level 1, the first one, from an
 // agent before the level.
-const DataCompat uint64 = 1
+//
+// Level 2 names the maps in the singular, see CONTRIBUTING.md.
+const DataCompat uint64 = 2
 
 type (
 	Status struct {
 		Agent        string                      `json:"agent"`
 		APIVersion   string                      `json:"api_version"`
-		Arbitrators  map[string]ArbitratorStatus `json:"arbitrators"`
+		Arbitrators  map[string]ArbitratorStatus `json:"arbitrator"`
 		Compat       uint64                      `json:"compat"`
 		FrozenAt     time.Time                   `json:"frozen_at"`
 		Gen          Gen                         `json:"gen"`

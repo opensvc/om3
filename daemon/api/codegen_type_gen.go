@@ -2987,7 +2987,7 @@ type NodeStatus struct {
 	// APIVersion The version of the api the node serves, the info.version of its
 	// spec.
 	APIVersion  string                      `json:"api_version"`
-	Arbitrators map[string]ArbitratorStatus `json:"arbitrators"`
+	Arbitrators map[string]ArbitratorStatus `json:"arbitrator"`
 	Compat      uint64                      `json:"compat"`
 	FrozenAt    time.Time                   `json:"frozen_at"`
 

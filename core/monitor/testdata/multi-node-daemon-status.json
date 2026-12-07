@@ -416,7 +416,7 @@
                 "status": {
                     "agent": "v3.0.0-alpha10-466-g85614ef4",
                     "api": 0,
-                    "arbitrators": {},
+                    "arbitrator": {},
                     "compat": 0,
                     "frozen_at": "0001-01-01T00:00:00Z",
                     "gen": {
@@ -895,7 +895,7 @@
                 "status": {
                     "agent": "v3.0.0-alpha10-466-g85614ef4",
                     "api": 0,
-                    "arbitrators": {},
+                    "arbitrator": {},
                     "compat": 0,
                     "frozen_at": "0001-01-01T00:00:00Z",
                     "gen": {
@@ -1366,7 +1366,7 @@
                 "status": {
                     "agent": "v3.0.0-alpha10-466-g85614ef4",
                     "api": 0,
-                    "arbitrators": {},
+                    "arbitrator": {},
                     "compat": 0,
                     "frozen_at": "0001-01-01T00:00:00Z",
                     "gen": {

@@ -94,7 +94,7 @@
   "status": {
     "agent": "3.0-0",
     "api": 8,
-    "arbitrators": {},
+    "arbitrator": {},
     "compat": 12,
     "env": "",
     "frozen_at": "0001-01-01T00:00:00Z",
