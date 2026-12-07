@@ -511,3 +511,48 @@ func TestARequestHeldForAnAbortIsRefusedOnTimeout(t *testing.T) {
 	assert.Contains(t, r.Reason, "already in progress")
 	assert.Nil(t, m.heldRequest)
 }
+
+// An abort with nothing to abort, as one coming after a restart that ended
+// failed, leaves the failure where it is: an abort is no clear, and the
+// start failed of the restart was erased by it. Nor does that failure, not
+// one of the abort, fail the abort.
+func TestAnAbortWithNothingToAbortLeavesTheFailure(t *testing.T) {
+	pub := &pubSpy{}
+	m := newClearTestManager(pub)
+	m.ctx = context.Background()
+	m.updateLimiter = rate.NewLimiter(rate.Inf, 1)
+	t.Cleanup(func() { instance.MonitorData.Unset(m.path, m.localhost) })
+	m.waitConvergedOrchestrationMsg = make(map[string]string)
+	m.scopeNodes = []string{m.localhost}
+	m.nodeStatus = map[string]node.Status{m.localhost: {}}
+	m.nodeMonitor = map[string]node.Monitor{m.localhost: {State: node.MonitorStateIdle}}
+	m.instStatus[m.localhost] = instance.Status{Avail: status.Down, Provisioned: provisioned.True}
+	m.state.State = instance.MonitorStateStartFailure
+
+	abort := abortRequest()
+	m.onSetInstanceMonitor(abort)
+	require.NotNil(t, acceptedWith(pub, abort.Value.CandidateOrchestrationID))
+	assert.Equal(t, instance.MonitorStateStartFailure, m.state.State, "the failure stays as the abort is accepted")
+
+	m.onDelayTimer()
+	e := ended(pub)
+	require.NotNil(t, e, "the abort ends")
+	assert.False(t, e.Failed, "the failure is not one of the abort: %s", e.Error)
+	assert.Equal(t, instance.MonitorStateStartFailure, m.state.State, "the failure stays once the abort ended")
+}
+
+// An abort of an orchestration in progress puts the instance back to idle,
+// as before: the failure is the one of the orchestration aborted.
+func TestAnAbortOfAnOrchestrationInProgressResetsTheFailure(t *testing.T) {
+	pub := &pubSpy{}
+	m := newClearTestManager(pub)
+	m.state.State = instance.MonitorStateStartFailure
+	m.state.OrchestrationID = uuid.New()
+	m.state.GlobalExpect = instance.MonitorGlobalExpectStarted
+	assert.False(t, m.abortLeavesState(instance.MonitorGlobalExpectAborted))
+	m.state.OrchestrationID = uuid.Nil
+	assert.True(t, m.abortLeavesState(instance.MonitorGlobalExpectAborted))
+	assert.False(t, m.abortLeavesState(instance.MonitorGlobalExpectStopped), "only an abort leaves it")
+	m.state.State = instance.MonitorStateWaitParents
+	assert.False(t, m.abortLeavesState(instance.MonitorGlobalExpectAborted), "only a failure is left")
+}

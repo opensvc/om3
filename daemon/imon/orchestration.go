@@ -309,6 +309,12 @@ func (t *Manager) setOrchestrationVerdict() {
 		if !ok {
 			continue
 		}
+		if t.orchestrationPending.GlobalExpect == instance.MonitorGlobalExpectAborted {
+			// An abort runs no action: a failure an instance holds is
+			// the one of the orchestration it aborted, or of one
+			// that ended before it, not its own.
+			continue
+		}
 		if instMon.State.IsOneOf(instance.MonitorStatesFailure...) {
 			failure := fmt.Sprintf("%s on %s", instMon.State, nodename)
 			if instMon.StateReason != "" {

@@ -88,8 +88,10 @@ func (t *Manager) convergeGlobalExpectFromRemote() {
 			t.orchestrationPending.Aborted = true
 			t.publishOrchestrationEnded()
 		}
+		if !t.abortLeavesState(t.state.GlobalExpect) {
+			t.state.State = instance.MonitorStateIdle
+		}
 		t.state.OrchestrationID = t.instMonitor[mostRecentNode].OrchestrationID
-		t.state.State = instance.MonitorStateIdle
 		strVal := t.instMonitor[mostRecentNode].GlobalExpect.String()
 		if strVal == "" {
 			strVal = "unset"

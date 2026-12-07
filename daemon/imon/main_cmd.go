@@ -880,7 +880,9 @@ func (t *Manager) onSetInstanceMonitor(c *msgbus.SetInstanceMonitor) {
 			t.globalExpectSeenAt = time.Now()
 
 			// reset state to idle to allow the new orchestration to begin
-			t.state.State = instance.MonitorStateIdle
+			if !t.abortLeavesState(*c.Value.GlobalExpect) {
+				t.state.State = instance.MonitorStateIdle
+			}
 			t.state.OrchestrationIsDone = false
 		}
 		return nil
