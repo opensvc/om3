@@ -124,7 +124,10 @@ func Test_daemon(t *testing.T) {
 			require.Nil(t, err)
 			return cli.PostPeerActionDrain(ctx, hostname.Hostname())
 		}
-		checkRun(t, timeout, apiCall, http.StatusOK, node.MonitorStateDrainProgress, node.MonitorStateDrainSuccess, node.MonitorStateIdle)
+		// The drain shuts the instance of the object down too: 2s was
+		// short of it on a loaded runner with -race, as for the drain of
+		// a node with no object.
+		checkRun(t, 10*time.Second, apiCall, http.StatusOK, node.MonitorStateDrainProgress, node.MonitorStateDrainSuccess, node.MonitorStateIdle)
 	})
 	require.False(t, t.Failed(), "abort test")
 }
