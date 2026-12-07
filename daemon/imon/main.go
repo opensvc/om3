@@ -48,6 +48,7 @@ import (
 	"github.com/opensvc/om3/v3/util/hostname"
 	"github.com/opensvc/om3/v3/util/plog"
 	"github.com/opensvc/om3/v3/util/pubsub"
+	"github.com/opensvc/om3/v3/util/xsession"
 )
 
 type (
@@ -349,6 +350,16 @@ type (
 		// instance status held may be the one from before the action,
 		// and does not say the instance is shut down.
 		shutdownFromBusy bool
+
+		// reporterSessionID is the session of the command the state
+		// of the action running was reported by, zero when the state
+		// is not one a command reported running: the end of its
+		// process without a report of the end of the action ends the
+		// action. The session id of the monitor published does not
+		// say it: it outlives the failure a command reported, and a
+		// clear, so it may be the one of a command that ran before
+		// the action the monitor runs.
+		reporterSessionID xsession.ID
 
 		// monitorSwitchPaused says a monitor action switch was held for
 		// the pause of the orchestration, to plan again once it is over.
@@ -919,6 +930,7 @@ func (t *Manager) clearStaleStateReason() {
 func (t *Manager) transitionTo(newState instance.MonitorState) {
 	t.change = true
 	t.state.State = newState
+	t.reporterSessionID.Zero()
 	t.clearStaleStateReason()
 	t.updateIfChange()
 }

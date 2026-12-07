@@ -1206,6 +1206,13 @@ type (
 		State      instance.MonitorState `json:"instance_monitor_state" yaml:"instance_monitor_state"`
 		SessionID  xsession.ID           `json:"session_id" yaml:"session_id"`
 		IsPartial  bool                  `json:"is_partial" yaml:"is_partial"`
+
+		// IsOrphaned says the process that reported the action of
+		// SessionID running ended, and State is the idle its action
+		// is given if it did not report its end: a command killed
+		// reports none, and the instance would stay in its action
+		// for good.
+		IsOrphaned bool `json:"is_orphaned" yaml:"is_orphaned"`
 	}
 
 	NodeRejoin struct {

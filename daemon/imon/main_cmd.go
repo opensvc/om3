@@ -587,6 +587,10 @@ func (t *Manager) onMyObjectStatusUpdated(c *msgbus.ObjectStatusUpdated) {
 // if state goes from stopping/shutting to idle and local expect is started, reset the
 // local expect, so the resource restart is disabled.
 func (t *Manager) onProgressInstanceMonitor(c *msgbus.ProgressInstanceMonitor) {
+	if c.IsOrphaned {
+		t.onOrphanedProgress(c)
+		return
+	}
 	if t.state.State == c.State {
 		return
 	}
@@ -603,6 +607,11 @@ func (t *Manager) onProgressInstanceMonitor(c *msgbus.ProgressInstanceMonitor) {
 	} else {
 		t.state.SessionID = c.SessionID
 	}
+	if c.State.IsDoing() {
+		t.reporterSessionID = c.SessionID
+	} else {
+		t.reporterSessionID.Zero()
+	}
 
 	// local expect change ?
 	switch c.State {
@@ -616,6 +625,34 @@ func (t *Manager) onProgressInstanceMonitor(c *msgbus.ProgressInstanceMonitor) {
 		}
 	}
 
+	t.onChange()
+	t.updateIfChange()
+}
+
+// onOrphanedProgress ends the action of a command whose process ended
+// without reporting the end of its action, as a command killed.
+//
+// The state of the action was kept for good: the daemon shutdown waited for
+// its end until its timeout, and the orchestrations for an instance idle,
+// until the instance was cleared by hand. The instance goes back to idle,
+// as a clear does and as the instance monitor starts, not to the failure
+// of the action, which nothing reported: the orchestrations decide from the
+// status, refreshed here as the action did not evaluate the one it left.
+//
+// The process of every command ends, most after they reported the end of
+// their action: the instance left the state of the action then, cleared
+// maybe, and may be in the one of another command or of an action the
+// monitor runs, which the end of this process says nothing of.
+func (t *Manager) onOrphanedProgress(c *msgbus.ProgressInstanceMonitor) {
+	if !t.state.State.IsDoing() || t.reporterSessionID.IsZero() || t.reporterSessionID != c.SessionID {
+		return
+	}
+	t.log.Warnf("the command that reported %s ended without reporting the end of its action (session_id %s): set instance monitor state %s -> %s", t.state.State, c.SessionID, t.state.State, c.State)
+	t.change = true
+	t.state.State = c.State
+	t.state.SessionID.Zero()
+	t.reporterSessionID.Zero()
+	t.requestStatusRefresh(t.instConfig.Priority)
 	t.onChange()
 	t.updateIfChange()
 }
@@ -659,6 +696,7 @@ func (t *Manager) onSetInstanceMonitor(c *msgbus.SetInstanceMonitor) {
 			t.log.Infof("set instance monitor state %s -> %s", t.state.State, *c.Value.State)
 			t.change = true
 			t.state.State = *c.Value.State
+			t.reporterSessionID.Zero()
 		}
 		return nil
 	}

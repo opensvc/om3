@@ -92,6 +92,9 @@ func (t *T) Start(ctx context.Context) error {
 		lsnrhttpux.New(
 			ctx,
 			lsnrhttpux.WithAddr(daemonenv.HTTPUnixFile()),
+			// The process of a command reporting the action it
+			// runs is watched, to know of its end if killed.
+			lsnrhttpux.WithPeerCred(),
 		),
 		lsnrhttpinet.New(
 			ctx,
