@@ -814,8 +814,10 @@ func selectInstances(p naming.Path, core api.ObjectCore, nodenames map[string]an
 	return selected
 }
 
-// DoRemote posts the action to a peer node agent API, for synchronous
-// execution.
+// DoRemote posts the action to the agent API of the selected nodes. A node
+// answers once the action is started there, with the session it runs in:
+// the action is done when the command returns only with --wait, which waits
+// for the end of these sessions.
 func (t T) DoRemote() error {
 	if t.RemoteFunc == nil {
 		return fmt.Errorf("no remote function defined")
