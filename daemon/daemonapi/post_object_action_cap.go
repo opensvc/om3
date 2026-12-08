@@ -75,13 +75,12 @@ func (a *DaemonAPI) PostObjectActionCap(eCtx echo.Context, namespace string, kin
 	if len(ops) > 0 {
 		log := naming.LogWithPath(LogHandler(eCtx, "postObjectActionCap"), p)
 		u, err := prepareConfigUpdate(eCtx, log, p, nil, nil, ops, false)
-		switch {
-		case errors.Is(err, ErrDenied) || errors.Is(err, ErrClaimOverrun):
-			return JSONProblemf(eCtx, http.StatusForbidden, "Forbidden", "%s", err)
-		case errors.Is(err, ErrInvalidConfig):
-			return JSONProblemf(eCtx, http.StatusBadRequest, "Cap", "%s", err)
-		case err != nil:
-			return JSONProblemf(eCtx, http.StatusInternalServerError, "Cap", "%s", err)
+		if err != nil {
+			status, title := configUpdateStatus(err), "Cap"
+			if status == http.StatusForbidden {
+				title = "Forbidden"
+			}
+			return JSONProblemf(eCtx, status, title, "%s", err)
 		}
 		options.ConfigUpdatedAt = time.Time{}
 		if u.changed {
