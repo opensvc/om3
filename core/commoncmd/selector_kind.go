@@ -35,9 +35,25 @@ func GuessSubsystem(s string) string {
 
 // intersectionKind returns the kind the path patterns of an intersection
 // name, or KindInvalid when they name none, or more than one.
+//
+// A negated term names the objects it excludes, of whatever kind the others
+// are: it names no kind, and alone selects objects of every kind. A filter on
+// the configuration is a term the listings selecting with SelectOfKind can
+// not evaluate, the things they list having no configuration to read: the
+// any command evaluates it, as it did of the objects of the kind.
 func intersectionKind(s string) naming.Kind {
-	var kind naming.Kind
+	var (
+		kind   naming.Kind
+		filter bool
+	)
 	for _, part := range strings.Split(s, "+") {
+		if strings.ContainsAny(part, selectorFilterChars) {
+			filter = true
+			continue
+		}
+		if strings.HasPrefix(part, "!") {
+			continue
+		}
 		k := patternKind(part)
 		switch {
 		case k == naming.KindInvalid:
@@ -47,7 +63,20 @@ func intersectionKind(s string) naming.Kind {
 			kind = k
 		}
 	}
+	if filter && selectsWithoutConfig(kind) {
+		return naming.KindInvalid
+	}
 	return kind
+}
+
+// selectsWithoutConfig says the listings of the kind select with
+// SelectOfKind, which refuses a filter on the configuration.
+func selectsWithoutConfig(kind naming.Kind) bool {
+	switch kind {
+	case naming.KindArray, naming.KindNetwork, naming.KindPool, naming.KindStore, naming.KindSwitch:
+		return true
+	}
+	return false
 }
 
 // patternKind returns the kind a path pattern <namespace>/<kind>/<name>

@@ -24,6 +24,18 @@ func TestGuessSubsystem(t *testing.T) {
 		"*":                        "any",
 		"test/svc/*+test/vol/*":    "any",
 		"system/network/*,label=x": "any",
+		// A negation alone excludes from the objects of every kind.
+		"!system/network/*":                   "any",
+		"!test/svc/s1":                        "any",
+		"test/svc/*,!test/svc/s1":             "any",
+		"test/svc/*+!test/svc/s1":             "svc",
+		"test/svc/*+!test/vol/v1":             "svc",
+		"system/network/*+!system/network/lo": "network",
+		// A listing of networks, pools, stores, arrays or switches
+		// evaluates no filter on the configuration.
+		"system/network/*+network=10.0.0.0/8":  "any",
+		"system/pool/*+type=zpool":             "any",
+		"system/network/*+!network=10.0.0.0/8": "any",
 	} {
 		assert.Equal(t, want, GuessSubsystem(selector), selector)
 	}
