@@ -441,8 +441,8 @@ func TestTheHeaderCompatIsTheAgentOne(t *testing.T) {
 	msg, err := d.getHbMessage()
 	require.NoError(t, err)
 	assert.Equal(t, "ping", msg.Kind)
-	assert.Equal(t, agentinfo.ConfigCompat, msg.Compat)
 	assert.Equal(t, agentinfo.DataCompat, msg.DataCompat)
+	assert.Equal(t, agentinfo.Local(), msg.Agent)
 }
 
 // The node data says what the agent is from the daemon start.

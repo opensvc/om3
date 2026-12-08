@@ -19,8 +19,8 @@ import (
 func TestDecodeReadsWhatWasMarshalled(t *testing.T) {
 	in := Msg{
 		Kind:       "full",
-		Compat:     agentinfo.ConfigCompat,
 		DataCompat: agentinfo.DataCompat,
+		Agent:      agentinfo.Local(),
 		Gen:        node.Gen{"n1": 4, "n2": 7},
 		UpdatedAt:  time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC),
 		Nodename:   "n1",
@@ -36,7 +36,7 @@ func TestDecodeReadsWhatWasMarshalled(t *testing.T) {
 	out, err := Decode(b)
 	require.NoError(t, err)
 	assert.Equal(t, in.Kind, out.Kind)
-	assert.Equal(t, in.Compat, out.Compat)
+	assert.Equal(t, agentinfo.Local(), out.Agent)
 	assert.Equal(t, agentinfo.DataCompat, out.DataCompat)
 	assert.Equal(t, in.Gen, out.Gen)
 	assert.True(t, in.UpdatedAt.Equal(out.UpdatedAt))
@@ -56,6 +56,39 @@ func TestDecodeAMessageWithoutDataCompat(t *testing.T) {
 	assert.Equal(t, uint64(1), out.DataCompat)
 	assert.Equal(t, "ping", out.Kind)
 	assert.Nil(t, out.Events)
+	assert.Equal(t, agentinfo.T{DataCompat: 1}, out.Agent, "the agent is known of its level only")
+}
+
+// The header says the agent of the sender, read whatever its level, its
+// data level being the one of the message.
+func TestTheAgentIsReadWhateverTheLevel(t *testing.T) {
+	b := []byte(`{"kind":"ping","data_compat":3,"agent":{"version":"3.1.0","api":"6.0.0","config_compat":4,"data_compat":3,"later":"a field added"},"nodename":"n2"}`)
+	out, err := decode(b, 2)
+	require.NoError(t, err)
+	assert.True(t, out.BodyIgnored)
+	assert.Equal(t, agentinfo.T{Version: "3.1.0", API: "6.0.0", ConfigCompat: 4, DataCompat: 3}, out.Agent)
+
+	// The data level of the message is the reference.
+	out, err = decode([]byte(`{"kind":"ping","data_compat":2,"agent":{"version":"3.1.0","data_compat":5},"nodename":"n2"}`), 2)
+	require.NoError(t, err)
+	assert.Equal(t, uint64(2), out.Agent.DataCompat)
+}
+
+// A message keeps the keys of its header an agent of level 1 reads: the
+// data_compat it decides on, and no compat of another type than the integer
+// it decodes, which would fail the whole message.
+func TestTheHeaderStaysReadableByLevel1(t *testing.T) {
+	b, err := json.Marshal(Msg{Kind: "ping", DataCompat: agentinfo.DataCompat, Agent: agentinfo.Local(), Nodename: "n1"})
+	require.NoError(t, err)
+	var level1 struct {
+		Kind       string `json:"kind"`
+		Compat     uint64 `json:"compat"`
+		DataCompat uint64 `json:"data_compat"`
+		Nodename   string `json:"nodename"`
+	}
+	require.NoError(t, json.Unmarshal(b, &level1))
+	assert.Equal(t, agentinfo.DataCompat, level1.DataCompat)
+	assert.Equal(t, "n1", level1.Nodename)
 }
 
 // A header that does not decode, or a body, fails the message, which the

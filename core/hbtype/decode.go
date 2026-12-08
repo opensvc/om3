@@ -14,13 +14,13 @@ import (
 // the agent reads, whatever the level of the format of its data. The body,
 // the events and the node data, is kept to decode next.
 type header struct {
-	Kind       string    `json:"kind"`
-	Compat     uint64    `json:"compat"`
-	DataCompat uint64    `json:"data_compat"`
-	Gen        node.Gen  `json:"gen"`
-	UpdatedAt  time.Time `json:"updated_at"`
-	Nodename   string    `json:"nodename"`
-	RunID      string    `json:"run_id,omitempty"`
+	Kind       string       `json:"kind"`
+	DataCompat uint64       `json:"data_compat"`
+	Agent      *agentinfo.T `json:"agent"`
+	Gen        node.Gen     `json:"gen"`
+	UpdatedAt  time.Time    `json:"updated_at"`
+	Nodename   string       `json:"nodename"`
+	RunID      string       `json:"run_id,omitempty"`
 
 	Events   json.RawMessage `json:"event,omitempty"`
 	NodeData json.RawMessage `json:"node_data,omitempty"`
@@ -45,7 +45,6 @@ func decode(b []byte, local uint64) (Msg, error) {
 	}
 	msg := Msg{
 		Kind:       h.Kind,
-		Compat:     h.Compat,
 		DataCompat: h.DataCompat,
 		Gen:        h.Gen,
 		UpdatedAt:  h.UpdatedAt,
@@ -55,6 +54,10 @@ func decode(b []byte, local uint64) (Msg, error) {
 	if msg.DataCompat == 0 {
 		msg.DataCompat = 1
 	}
+	if h.Agent != nil {
+		msg.Agent = *h.Agent
+	}
+	msg.Agent.DataCompat = msg.DataCompat
 	if msg.DataCompat != local {
 		msg.BodyIgnored = true
 		return msg, nil

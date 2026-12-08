@@ -62,6 +62,26 @@ func (d *data) acceptPeerCompat(msg *hbtype.Msg) bool {
 	return true
 }
 
+// setPeerAgent records what the agent of peer is, as the header of its
+// messages says it, and publishes it when it changed. It is read before the
+// body of the message is accepted: the agent of a peer whose data this node
+// ignores is known too. A full data applied after says the same. A message
+// decoded says the data level of its sender at least: one saying nothing
+// tells nothing.
+func (d *data) setPeerAgent(peer string, v agentinfo.T) {
+	if v == (agentinfo.T{}) {
+		return
+	}
+	nodeData := d.clusterData.Cluster.Node[peer]
+	if nodeData.Agent == v {
+		return
+	}
+	nodeData.Agent = v
+	d.clusterData.Cluster.Node[peer] = nodeData
+	node.AgentData.Set(peer, v.DeepCopy())
+	d.publisher.Pub(&msgbus.NodeAgentUpdated{Node: peer, Value: v}, pubsub.Label{"node", peer}, labelFromPeer)
+}
+
 // onPeerFullApplied ends the wait of the full data of a peer ignored back at
 // the level of this node: its data is applied again. It is told after the
 // events of the full data are published, so a reader of both learns the

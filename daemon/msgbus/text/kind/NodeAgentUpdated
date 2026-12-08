@@ -1,0 +1,3 @@
+What the agent of a node is changed: its version, the version of its api, the levels of the configurations it reads and of the data it exchanges.
+
+Published by the daemon data for a peer, from the header of its hb messages, read whatever the data format level of the peer: a node knows what its peers run, the ones whose data it ignores included. The agent of this node is in its data from the daemon start.

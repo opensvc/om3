@@ -12,7 +12,7 @@ import (
 // monitor no node read, and a message of an older version still carrying
 // it decodes, the key ignored.
 func TestTheMonitorKeyIsGone(t *testing.T) {
-	b, err := json.Marshal(Msg{Kind: "ping", Compat: 2, Nodename: "n1"})
+	b, err := json.Marshal(Msg{Kind: "ping", Nodename: "n1"})
 	require.NoError(t, err)
 	var keys map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(b, &keys))
@@ -25,6 +25,5 @@ func TestTheMonitorKeyIsGone(t *testing.T) {
 	var msg Msg
 	require.NoError(t, json.Unmarshal([]byte(old), &msg))
 	assert.Equal(t, "n2", msg.Nodename)
-	assert.Equal(t, uint64(1), msg.Compat)
 	assert.Equal(t, uint64(3), msg.Gen["n2"])
 }

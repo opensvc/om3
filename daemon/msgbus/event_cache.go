@@ -50,6 +50,8 @@ func (data *ClusterData) ExtractEvents(m any, labels pubsub.Labels) ([]any, erro
 		return data.nodeMonitorUpdated(labels)
 	case *NodeOsPathsUpdated:
 		return data.nodeOsPathsUpdated(labels)
+	case *NodeAgentUpdated:
+		return data.nodeAgentUpdated(labels)
 	case *NodeStatsUpdated:
 		return data.nodeStatsUpdated(labels)
 	case *NodeStale:
@@ -69,7 +71,7 @@ var (
 	//
 	// Keep ordered with NodeDataUpdated first, then with other events in the natural
 	// emission order.
-	ExtractableEvents = [26]any{
+	ExtractableEvents = [27]any{
 		&NodeDataUpdated{},
 		&NodePoolStatusUpdated{},
 		&NodeNetworkStatusUpdated{},
@@ -77,6 +79,7 @@ var (
 		&NodeAlive{},
 		&NodeStale{},
 
+		&NodeAgentUpdated{},
 		&NodeConfigUpdated{},
 		&NodeMonitorUpdated{},
 		&NodeOsPathsUpdated{},
