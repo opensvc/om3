@@ -5,7 +5,6 @@
 package agentinfo
 
 import (
-	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/util/version"
 )
 
@@ -76,16 +75,11 @@ func Version() string {
 	return version.Version()
 }
 
-// API returns the version of the api the agent serves.
-func API() string {
-	return api.Version()
-}
-
 // Local returns what the agent running here is.
 func Local() T {
 	return T{
 		Version:      Version(),
-		API:          API(),
+		API:          API,
 		ConfigCompat: ConfigCompat,
 		DataCompat:   DataCompat,
 	}
