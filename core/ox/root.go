@@ -14,7 +14,6 @@ import (
 	"github.com/opensvc/om3/v3/core/clientcontext"
 	"github.com/opensvc/om3/v3/core/commoncmd"
 	"github.com/opensvc/om3/v3/core/env"
-	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/util/version"
 )
@@ -122,7 +121,7 @@ func setExecuteArgs(args []string) []string {
 		// command not found... try with args[1] as a selector.
 		if len(lookupArgs) > 0 {
 			selectorFlag = lookupArgs[0]
-			subsystem := guessSubsystem(selectorFlag)
+			subsystem := commoncmd.GuessSubsystem(selectorFlag)
 			args := append([]string{}, cobraArgs...)
 			args = append(args, subsystem)
 			args = append(args, "-s", selectorFlag)
@@ -172,13 +171,6 @@ func init() {
 	root.PersistentFlags().StringVarP(&selectorFlag, "selector", "s", "", "object selector")
 	root.PersistentFlags().Lookup("selector").Hidden = true
 	root.AddCommand(newCmdTUI("svc"))
-}
-
-func guessSubsystem(s string) string {
-	if p, err := naming.ParsePath(s); err == nil {
-		return p.Kind.String()
-	}
-	return "any"
 }
 
 // mergeSelector returns the selector from argv[1], or falls back to
