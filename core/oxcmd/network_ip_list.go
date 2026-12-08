@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/opensvc/om3/v3/core/client"
+	"github.com/opensvc/om3/v3/core/commoncmd"
 	"github.com/opensvc/om3/v3/core/output"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/daemon/api"
@@ -33,6 +34,16 @@ func (t *CmdNetworkIPList) Run() error {
 	var pb api.Problem
 	switch resp.StatusCode() {
 	case 200:
+		// The addresses of the networks the selector names, as the path
+		// form "om system/network/backend1 ip list" does: a network of the
+		// system namespace is named by its name, one of another by its
+		// path. The selector names networks, not the objects holding the
+		// addresses, and a network holding none is an empty listing.
+		items, err := commoncmd.SelectNetworkRows(c, resp.JSON200.Items, func(item api.NetworkIP) string { return item.Network.Name }, t.ObjectSelector)
+		if err != nil {
+			return err
+		}
+		resp.JSON200.Items = items
 		return output.Renderer{
 			DefaultOutput: "tab=OBJECT:path,NODE:node,RID:rid,IP:ip,NET_NAME:network.name,NET_TYPE:network.type",
 			Output:        t.Output,
