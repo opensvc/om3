@@ -5,9 +5,18 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
+	"time"
 
 	"github.com/opensvc/om3/v3/util/capabilities"
+	"github.com/opensvc/om3/v3/util/plog"
 )
+
+// libvirtProbeTimeout bounds the probes of the capabilities asking
+// libvirtd, which the daemon start waits for. At boot, libvirtd answers once
+// it probed the qemu binaries, which a probe hung, as seen on a nested
+// hypervisor, makes never: the daemon was killed by the start timeout of its
+// unit. A variable for the tests.
+var libvirtProbeTimeout = 30 * time.Second
 
 func init() {
 	capabilities.Register(capabilitiesScanner)
@@ -28,16 +37,32 @@ func capabilitiesScanner(ctx context.Context) ([]string, error) {
 	if isPartitionsCapable(ctx) && partitionsRefusal(systemdVersion()) == "" {
 		l = append(l, drvCap+".partitions")
 	}
-	if isHVMCapable(ctx) {
+	libvirtCtx, cancel := context.WithTimeout(ctx, libvirtProbeTimeout)
+	defer cancel()
+	if probeLibvirt(libvirtCtx, drvCap+".hvm", isHVMCapable) {
 		l = append(l, drvCap+".hvm")
 	}
-	if isSerialLogCapable(ctx) {
+	if probeLibvirt(libvirtCtx, drvCap+serialLogCap, isSerialLogCapable) {
 		l = append(l, drvCap+serialLogCap)
 	}
 	for _, suffix := range virtInstCaps(ctx) {
 		l = append(l, drvCap+suffix)
 	}
 	return l, nil
+}
+
+// probeLibvirt says what probe, asking libvirtd, says of the capability
+// name, or what the previous scan said when libvirtd did not answer by the
+// deadline of ctx, the probes sharing it: a libvirtd slow to start does not
+// take its capabilities from a node, which the next scan says again.
+func probeLibvirt(ctx context.Context, name string, probe func(context.Context) bool) bool {
+	v := probe(ctx)
+	if ctx.Err() == nil {
+		return v
+	}
+	kept := capabilities.Has(name)
+	plog.NewDefaultLogger().Attr("pkg", "drivers/rescontainerkvm").Warnf("capabilities: libvirtd did not answer within %s: %s kept as the previous scan found it: %t", libvirtProbeTimeout, name, kept)
+	return kept
 }
 
 // The capabilities of the options of virt-install the driver uses when the
