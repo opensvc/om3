@@ -253,10 +253,14 @@ func (t *T) isPinging() (bool, error) {
 }
 
 func (t *T) define(ctx context.Context) error {
+	return t.defineFile(ctx, t.configFile())
+}
+
+func (t *T) defineFile(ctx context.Context, file string) error {
 	cmd := command.New(
 		command.WithContext(ctx),
 		command.WithName("virsh"),
-		command.WithVarArgs("define", t.configFile()),
+		command.WithVarArgs("define", file),
 		command.WithLogger(t.Log()),
 		command.WithCommandLogLevel(zerolog.InfoLevel),
 		command.WithStdoutLogLevel(zerolog.InfoLevel),
@@ -445,9 +449,11 @@ func (t *T) partition() string {
 // withPartition returns the virt-install command placing the guest in the
 // process group of the resource from its first start.
 //
-// A virt-install older than 3.0 has no --xml option to say it with: the
-// guest it starts runs in the partition libvirt gives it, out of the caps,
-// until its next start places it, as v2 did. The provision is refused when a
+// A virt-install older than 3.0 has no --xml option to say it with. A guest
+// it imports is defined and started by the provision instead, see
+// provisionDefined. One it installs, from a cdrom, a location or the network,
+// runs its installer in the partition libvirt gives it, out of the caps,
+// until its next start places it, as v2 did: the provision is refused when a
 // claim or a cap counts on the guest being capped, and goes on otherwise,
 // saying so.
 func (t *T) withPartition(args []string) ([]string, error) {
@@ -467,6 +473,90 @@ func (t *T) withPartition(args []string) ([]string, error) {
 		return args, nil
 	}
 	return append(slices.Clone(args), "--xml", "./resource/partition="+partition), nil
+}
+
+// installerOptions are the options of virt-install naming an installer the
+// guest boots first, on a definition that is not the one it keeps.
+var installerOptions = []string{"--cdrom", "-c", "--location", "-l", "--pxe", "--install", "--unattended"}
+
+// importsADisk says the virt-install command makes a guest with no install
+// phase, booting the disk it is given: the definition --print-xml prints is
+// then the one virt-install would have defined and started. A command that
+// prints or tries already is left as it is.
+func importsADisk(args []string) bool {
+	if !isVirtInstall(args) || !slices.Contains(args, "--import") {
+		return false
+	}
+	for _, arg := range args[1:] {
+		name, _, _ := strings.Cut(arg, "=")
+		if slices.Contains(installerOptions, name) || name == "--print-xml" || name == "--print-step" || name == "--dry-run" {
+			return false
+		}
+	}
+	return true
+}
+
+// definesWithoutXML says the provision makes the guest itself, from the
+// definition virt-install prints: the guest is to run in its process group,
+// the virt-install of the node has no --xml option to say so, and the guest
+// has no install phase.
+func (t *T) definesWithoutXML(args []string) bool {
+	return t.partition() != "" && !hasVirtInstXML() && importsADisk(args)
+}
+
+// printXMLCommand returns the virt-install command printing the definition
+// of the guest instead of defining and starting it. --print-xml is as old as
+// virt-install 0.x, takes an optional step, so it is said last, and makes
+// the storage the command asks for as a plain run does.
+func printXMLCommand(args []string) []string {
+	return append(slices.Clone(args), "--print-xml")
+}
+
+// provisionDefined does what virt-install does of a guest it imports, with
+// the partition of the process group in the definition: virt-install prints
+// the definition, the partition is written in it, and virsh defines and
+// starts it. The guest runs capped from its first boot, on a virt-install
+// with no --xml option to say the partition.
+func (t *T) provisionDefined(ctx context.Context, args []string) error {
+	partition := t.partition()
+	t.Log().Infof("the virt-install of this node has no --xml option: define and start the guest it describes, in its process group")
+	printXML := printXMLCommand(args)
+	cmd := command.New(
+		command.WithContext(ctx),
+		command.WithName(printXML[0]),
+		command.WithArgs(printXML[1:]),
+		command.WithLogger(t.Log()),
+		command.WithCommandLogLevel(zerolog.InfoLevel),
+		command.WithBufferedStdout(),
+		command.WithStderrLogLevel(zerolog.WarnLevel),
+	)
+	if err := cmd.Run(); err != nil {
+		return err
+	}
+	definition := cmd.Stdout()
+	if n := bytes.Count(definition, []byte("<domain")); n != 1 {
+		return fmt.Errorf("%s --print-xml printed %d domains, where one is expected of a guest with no install phase", virtInstall, n)
+	}
+	definition, err := definitionWithPartition(definition, partition)
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp("", "om-kvm-define-*.xml")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+	if _, err := f.Write(definition); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := t.defineFile(ctx, f.Name()); err != nil {
+		return err
+	}
+	return t.start(ctx)
 }
 
 var _ resource.ProvisionStarter = (*T)(nil)
@@ -1169,7 +1259,11 @@ func (t *T) ProvisionAsLeader(ctx context.Context) (err error) {
 	if err := t.ApplyPG(ctx); err != nil {
 		return err
 	}
-	virtInst, err := t.withPartition(t.virtInstWithVsock(ctx, base))
+	virtInst := t.virtInstWithVsock(ctx, base)
+	if t.definesWithoutXML(virtInst) {
+		return t.provisionDefined(ctx, virtInst)
+	}
+	virtInst, err = t.withPartition(virtInst)
 	if err != nil {
 		return err
 	}
