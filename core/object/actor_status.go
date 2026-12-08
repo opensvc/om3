@@ -227,6 +227,36 @@ func overallContribution(group driver.Group, s status.T) status.T {
 	}
 }
 
+// addStatusGroup adds the status of a resource of group to the status of
+// its group. The optional resources count too, as the group says what its
+// resources are. A disabled resource, or one tagged nostatus, is n/a and adds
+// nothing, as to the avail status, but the group is said, n/a, as the
+// instance has resources of it.
+func addStatusGroup(data *instance.Status, group driver.Group, s status.T) {
+	groupStatus, ok := data.StatusGroup[group.String()]
+	if !ok {
+		groupStatus = status.NotApplicable
+	}
+	groupStatus.Add(overallContribution(group, s))
+	data.StatusGroup[group.String()] = groupStatus
+}
+
+// promoteStandbyGroups says up the groups of standby resources up of an
+// instance up: a group holding only standby resources, as the disks a
+// standby node keeps active, is up with the rest of the instance, which the
+// avail status says up too, and stays stdby up on an instance whose other
+// resources are down. v2 said the same.
+func promoteStandbyGroups(data *instance.Status) {
+	if data.Avail != status.StandbyUpWithUp {
+		return
+	}
+	for group, s := range data.StatusGroup {
+		if s == status.StandbyUp {
+			data.StatusGroup[group] = status.Up
+		}
+	}
+}
+
 func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, monitoredOnly bool) error {
 	// The resources are configured once here, and not again before each of
 	// them is evaluated.
@@ -249,7 +279,9 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 	if !monitoredOnly {
 		data.Resources = make(instance.ResourceStatuses)
 	}
+	data.StatusGroup = make(map[string]status.T)
 	doResourceStatus := func(group driver.Group, resourceStatus resource.Status) {
+		addStatusGroup(data, group, resourceStatus.Status)
 		if tm := resourceStatus.OutdatedAt; !tm.IsZero() && (data.OutdatedAt.IsZero() || tm.Before(data.OutdatedAt)) {
 			data.OutdatedAt = tm
 		}
@@ -389,6 +421,7 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 	if data.Overall == status.Undef {
 		data.Overall = status.NotApplicable
 	}
+	promoteStandbyGroups(data)
 	sb.Post("avail", data.Avail, false)
 	sb.Post("overall", data.Overall, false)
 	mu.Unlock()

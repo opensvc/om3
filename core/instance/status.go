@@ -1,6 +1,7 @@
 package instance
 
 import (
+	"maps"
 	"sort"
 	"time"
 
@@ -26,6 +27,16 @@ type (
 		Provisioned   provisioned.T            `json:"provisioned"`
 		Resources     ResourceStatuses         `json:"resource,omitempty"`
 		Running       resource.RunningInfoList `json:"running,omitempty"`
+
+		// StatusGroup is the status of the resources of each driver group
+		// the instance has resources of, as ip, disk, fs or app, aggregated
+		// by the rules of the avail status, for the clients showing a status
+		// per group to show the one the agent judges, and not judge it
+		// again with rules of their own. The optional resources count in
+		// their group, a sync up is n/a and a sync down warn, as in the
+		// overall status, and a group of standby resources up is up when
+		// the instance is, as v2 said it.
+		StatusGroup map[string]status.T `json:"status_group,omitempty"`
 
 		// StoppedAt is when the instance was stopped on purpose, and zero
 		// when it was not. It says the daemon must not start the instance
@@ -161,6 +172,7 @@ func (t Status) DeepCopy() *Status {
 	n.Running = append(resource.RunningInfoList{}, t.Running...)
 	n.Resources = t.Resources.DeepCopy()
 	n.Encap = t.Encap.DeepCopy()
+	n.StatusGroup = maps.Clone(t.StatusGroup)
 	if t.Usage != nil {
 		usage := *t.Usage
 		n.Usage = &usage
@@ -279,6 +291,9 @@ func (t Status) Unstructured() map[string]any {
 	}
 	if len(t.Resources) > 0 {
 		m["resource"] = t.Resources.Unstructured()
+	}
+	if len(t.StatusGroup) > 0 {
+		m["status_group"] = t.StatusGroup
 	}
 	if !t.FrozenAt.IsZero() {
 		m["frozen_at"] = t.FrozenAt
