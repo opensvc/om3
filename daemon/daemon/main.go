@@ -76,6 +76,10 @@ type (
 		stopFuncs []func() error
 		wg        sync.WaitGroup
 
+		// stopHeartbeats stops the heartbeats, one of the stopFuncs, which
+		// Stop calls first: see stopComponents.
+		stopHeartbeats func() error
+
 		// stopMu protects starting and stopRequested, which a stop
 		// requested during the startup reads and sets.
 		stopMu sync.Mutex
@@ -333,6 +337,9 @@ func (t *T) Start(ctx context.Context) error {
 		if err := t.startComponent(t.ctx, s); err != nil {
 			return err
 		}
+		if _, ok := s.(*hb.T); ok {
+			t.stopHeartbeats = t.stopFuncs[len(t.stopFuncs)-1]
+		}
 		if t.isStopRequestedDuringStart() {
 			return t.stopDuringStart()
 		}
@@ -376,18 +383,43 @@ func (t *T) Stop() error {
 	t.publisher.Pub(&msgbus.DaemonStatusUpdated{Node: localhost, Version: version.Version(), Status: "stopping"}, pubsub.Label{"node", localhost})
 	time.Sleep(300 * time.Millisecond)
 	defer t.logTransition("❌ stopped")
-	for i := len(t.stopFuncs) - 1; i >= 0; i-- {
-		if err := t.stopFuncs[i](); err != nil {
-			t.log.Errorf("stop component %d: %s", i, err)
-			errs = errors.Join(errs, errs)
-		}
-	}
+	errs = t.stopComponents()
 	t.stopFuncs = make([]func() error, 0)
+	t.stopHeartbeats = nil
 
 	t.cancel()
 	t.cancel = nil
 
 	t.wg.Wait()
+	return errs
+}
+
+// stopComponents stops the heartbeats first, then the components in the
+// reverse order of their start, and returns their errors.
+//
+// The components stopping publish the end of what they followed, as the
+// node monitor deletes the node monitor of the node, and discover the
+// instances of the node. The heartbeats are started early, to carry the
+// startup, so they used to stop late, and send all that to the peers: a
+// peer took the node in maintenance for a node without a node monitor, a
+// state no longer saying maintenance, and dropped its data as soon as its
+// heartbeats went stale, instead of keeping it for the maintenance grace
+// period, and took its instances for gone (card 307). Stopped first, the
+// heartbeats leave the peers the last data of the node, the state its stop
+// announced included, as OpenSVC v2 does.
+func (t *T) stopComponents() error {
+	var errs error
+	if t.stopHeartbeats != nil {
+		// Its error is reported by the loop below, which calls it again:
+		// a stop function returns the result of its first call.
+		_ = t.stopHeartbeats()
+	}
+	for i := len(t.stopFuncs) - 1; i >= 0; i-- {
+		if err := t.stopFuncs[i](); err != nil {
+			t.log.Errorf("stop component %d: %s", i, err)
+			errs = errors.Join(errs, err)
+		}
+	}
 	return errs
 }
 
@@ -529,14 +561,16 @@ func (t *T) startComponent(ctx context.Context, a startStopper) error {
 		return err
 	}
 	t.wg.Add(1)
-	t.stopFuncs = append(t.stopFuncs, func() error {
+	// Once: Stop calls the stop of the heartbeats before the others, and
+	// again with them.
+	t.stopFuncs = append(t.stopFuncs, sync.OnceValue(func() error {
 		defer t.wg.Done()
 		if err := a.Stop(); err != nil {
 			t.log.Errorf("stopping component: %s", err)
 			return err
 		}
 		return nil
-	})
+	}))
 	return nil
 }
 

@@ -292,6 +292,13 @@ jobs:
           # "excluded" scope, which says a component is not in the delivered
           # artifact. An action missing from the list below fails the step:
           # add its SPDX license id there.
+          #
+          # syft reads every license file of a module, documentation ones
+          # included: go-digest licenses its code under Apache-2.0 (LICENSE)
+          # and its README and CONTRIBUTING under CC-BY-SA-4.0
+          # (LICENSE.docs), which syft lists as licenses of the module. Only
+          # its code is built into om3: code_licenses says the license of the
+          # code of such modules, which replaces the ones syft read.
           jq --arg version "${{ github.ref_name }}" '
             def om3: (.purl // "") | startswith("pkg:golang/github.com/opensvc/om3/v3");
             def license: [{"license": {"id": "Apache-2.0"}}];
@@ -312,6 +319,10 @@ jobs:
             def action_license:
               action_repo as $repo
               | action_licenses[$repo] // error("no license known for the GitHub Action " + $repo + ": add it to the SBOM step");
+            def module_purl: ((.purl // "") | split("@")[0]) // "";
+            def code_licenses: {
+              "pkg:golang/github.com/opencontainers/go-digest": "Apache-2.0"
+            };
             .metadata.component |= (
               .type = "application"
               | .name = "github.com/opensvc/om3/v3"
@@ -326,6 +337,8 @@ jobs:
               elif action then
                 .licenses //= [{"license": {"id": action_license}}]
                 | .scope = "excluded"
+              elif code_licenses[module_purl] then
+                .licenses = [{"license": {"id": code_licenses[module_purl]}}]
               else . end
             )
           ' sbom.syft.json > sbom.json

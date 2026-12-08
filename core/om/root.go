@@ -16,7 +16,6 @@ import (
 
 	"github.com/opensvc/om3/v3/core/commoncmd"
 	"github.com/opensvc/om3/v3/core/env"
-	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/osagentservice"
 	"github.com/opensvc/om3/v3/core/rawconfig"
@@ -222,7 +221,7 @@ func setExecuteArgs(args []string) []string {
 		// command not found... try with args[1] as a selector.
 		if len(lookupArgs) > 0 {
 			selectorFlag = lookupArgs[0]
-			subsystem := guessSubsystem(selectorFlag)
+			subsystem := commoncmd.GuessSubsystem(selectorFlag)
 			args := append([]string{}, cobraArgs...)
 			args = append(args, subsystem)
 			args = append(args, "-s", selectorFlag)
@@ -257,13 +256,6 @@ func ExecuteArgs(args []string) {
 		}
 		os.Exit(xc)
 	}
-}
-
-func guessSubsystem(s string) string {
-	if p, err := naming.ParsePath(s); err == nil {
-		return p.Kind.String()
-	}
-	return "any"
 }
 
 func init() {

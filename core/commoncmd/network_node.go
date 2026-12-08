@@ -18,11 +18,12 @@ type (
 	// CmdNetworkNodeList lists what the last setup of each network made on
 	// each node.
 	CmdNetworkNodeList struct {
-		Color        string
-		Output       string
-		Sort         string
-		Name         string
-		NodeSelector string
+		Color          string
+		Output         string
+		Sort           string
+		Name           string
+		NodeSelector   string
+		ObjectSelector string
 	}
 
 	// CmdNetworkPeerList lists how each node reaches each other node of
@@ -57,6 +58,7 @@ func (t *CmdNetworkNodeList) flags(cmd *cobra.Command) {
 	FlagOutput(flags, &t.Output)
 	FlagSort(flags, &t.Sort)
 	flags.StringVar(&t.Name, "name", "", "the name of a network")
+	FlagObjectSelector(flags, &t.ObjectSelector)
 	FlagNodeSelectorFilter(flags, &t.NodeSelector)
 }
 
@@ -115,6 +117,16 @@ func (t *CmdNetworkNodeList) get() (*api.NetworkNodeList, error) {
 	}
 	switch resp.StatusCode() {
 	case 200:
+		// The networks the selector names, as the path form "om
+		// system/network/backend1 node list" does: a network, an object of
+		// the system namespace only, is named by its name or its path
+		// system/network/<name>, and a network no node set up yet is an
+		// empty listing.
+		items, err := SelectNetworkRows(c, resp.JSON200.Items, func(item api.NetworkNode) string { return item.Name }, t.ObjectSelector)
+		if err != nil {
+			return nil, err
+		}
+		resp.JSON200.Items = items
 		return resp.JSON200, nil
 	case 401:
 		return nil, fmt.Errorf("%s", resp.JSON401)

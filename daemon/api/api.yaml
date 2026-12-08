@@ -11282,6 +11282,16 @@ components:
             $ref: '#/components/schemas/RunningInfo'
         scale:
           type: integer
+        status_group:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/Status'
+          description: |
+            the status of the resources of each driver group the instance has
+            resources of, as ip, disk, fs or app, aggregated by the agent with
+            the rules of the avail status: the optional resources count in
+            their group, a sync up is n/a and a sync down warn, and a group of
+            standby resources up is up when the instance is up.
         stopped_at:
           type: string
           format: date-time
