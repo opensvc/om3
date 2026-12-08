@@ -24,7 +24,7 @@ type (
 		Optional      status.T                 `json:"optional,omitempty"`
 		Overall       status.T                 `json:"overall"`
 		Provisioned   provisioned.T            `json:"provisioned"`
-		Resources     ResourceStatuses         `json:"resources,omitempty"`
+		Resources     ResourceStatuses         `json:"resource,omitempty"`
 		Running       resource.RunningInfoList `json:"running,omitempty"`
 
 		// StoppedAt is when the instance was stopped on purpose, and zero
@@ -278,7 +278,7 @@ func (t Status) Unstructured() map[string]any {
 		m["encap"] = t.Encap.Unstructured()
 	}
 	if len(t.Resources) > 0 {
-		m["resources"] = t.Resources.Unstructured()
+		m["resource"] = t.Resources.Unstructured()
 	}
 	if !t.FrozenAt.IsZero() {
 		m["frozen_at"] = t.FrozenAt

@@ -3,15 +3,15 @@ package commoncmd
 import (
 	"context"
 	_ "embed"
-	"encoding/json"
 	"fmt"
-	"github.com/opensvc/om3/v3/util/hostname"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/opensvc/om3/v3/util/hostname"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -565,13 +565,7 @@ func getRIDsFromStatus(status instance.Status) []string {
 
 // loadStatusFromFile loads instance.Status from a status.json file
 func loadStatusFromFile(statusFile string) (instance.Status, error) {
-	var status instance.Status
-	data, err := os.ReadFile(statusFile)
-	if err != nil {
-		return status, err
-	}
-	err = json.Unmarshal(data, &status)
-	return status, err
+	return instance.LoadStatusFile(statusFile)
 }
 
 // getRIDsForSelector returns RIDs for a given selector if it's a valid path

@@ -6,7 +6,9 @@
       "nodes": [
         "node3"
       ],
-      "dns": ["192.168.0.2"],
+      "dns": [
+        "192.168.0.2"
+      ],
       "ca_sec_paths": []
     },
     "status": {
@@ -16,6 +18,12 @@
     "object": {},
     "node": {
       "node3": {
+        "agent": {
+          "version": "3.0-0",
+          "api": "",
+          "config_compat": 12,
+          "data_compat": 2
+        },
         "instance": {},
         "monitor": {
           "state": "idle",
@@ -34,10 +42,8 @@
           "swap_total": 1961
         },
         "status": {
-          "agent": "3.0-0",
           "api": 8,
-          "arbitrators": {},
-          "compat": 12,
+          "arbitrator": {},
           "env": "",
           "frozen_at": "2023-02-07T18:49:21.985310975+01:00",
           "gen": {

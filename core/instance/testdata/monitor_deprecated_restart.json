@@ -4,7 +4,7 @@
   "local_expect": "started",
   "local_expect_updated_at": "2020-03-04T16:33:23.16700383+01:00",
   "placement": "",
-  "resources": {
+  "resource": {
     "fs#1": {
       "restart": {
         "remaining": 1,

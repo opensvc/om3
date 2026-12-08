@@ -1,4 +1,10 @@
 {
+  "agent": {
+    "version": "3.0-0",
+    "api": "",
+    "config_compat": 12,
+    "data_compat": 2
+  },
   "instance": {
     "foo": {
       "config": {
@@ -33,7 +39,7 @@
         "kind": "svc",
         "provisioned": "true",
         "updated_at": "2022-12-29T13:45:06.978675685+01:00",
-        "resources": {
+        "resource": {
           "fs#1": {
             "label": "flag /dev/shm/opensvc/svc/foo/fs#1.flag",
             "status": "down",
@@ -92,10 +98,8 @@
     "swap_total": 979
   },
   "status": {
-    "agent": "3.0-0",
     "api": 8,
-    "arbitrators": {},
-    "compat": 12,
+    "arbitrator": {},
     "env": "",
     "frozen_at": "0001-01-01T00:00:00Z",
     "gen": {

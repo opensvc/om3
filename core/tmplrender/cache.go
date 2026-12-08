@@ -301,7 +301,7 @@ func instanceItem(data *clusterdump.Data, path, node string) (Item, error) {
 		if item, err = asItem(inst.Status); err != nil {
 			return nil, err
 		}
-		delete(item, "resources")
+		delete(item, "resource")
 	}
 	if inst.Config != nil {
 		item["scope"] = inst.Config.Scope
@@ -404,7 +404,7 @@ func nodeItem(name string, data *clusterdump.Data) Item {
 		"name":          name,
 		"labels":        labels,
 		"env":           n.Config.Env,
-		"agent":         n.Status.Agent,
+		"agent":         n.Agent.Version,
 		"booted_at":     n.Status.BootedAt,
 		"frozen_at":     n.Status.FrozenAt,
 		"frozen_scope":  n.Status.FrozenScope,

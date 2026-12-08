@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/event"
 	"github.com/opensvc/om3/v3/core/node"
 )
@@ -12,17 +13,23 @@ import (
 type (
 	// Msg struct holds all kinds of hb message
 	Msg struct {
-		Kind   string `json:"kind"`
-		Compat uint64 `json:"compat"`
+		Kind string `json:"kind"`
 
-		// DataCompat is the node.DataCompat of the sender, the level of the
+		// DataCompat is the agentinfo.DataCompat of the sender, the level of the
 		// format of its data. Decode reads a message saying none as of
-		// level 1.
+		// level 1. Every agent reads it to decide whether it applies the
+		// body of the message: it never moves nor changes type.
 		DataCompat uint64 `json:"data_compat"`
+
+		// Agent is what the agent of the sender is, read before the body
+		// whatever the level, so that a node knows what its peers run, the
+		// ones whose data it ignores included. Decode makes it of the
+		// DataCompat of the message alone for a sender saying none.
+		Agent agentinfo.T `json:"agent"`
 
 		Gen       node.Gen                 `json:"gen"`
 		UpdatedAt time.Time                `json:"updated_at"`
-		Events    map[string][]event.Event `json:"events,omitempty"`
+		Events    map[string][]event.Event `json:"event,omitempty"`
 		NodeData  node.Node                `json:"node_data,omitempty"`
 		Nodename  string                   `json:"nodename"`
 

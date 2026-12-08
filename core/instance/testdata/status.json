@@ -7,7 +7,7 @@
   "kind": "svc",
   "provisioned": "mixed",
   "updated_at": "2022-12-28T11:21:45.800780633Z",
-  "resources": {
+  "resource": {
     "volume#1": {
       "label": "data2",
       "log": [

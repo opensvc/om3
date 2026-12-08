@@ -39,7 +39,7 @@ type (
 		Batches int `json:"batches"`
 
 		// Rows is the number of rows read, by group.
-		Rows map[string]int `json:"rows"`
+		Rows map[string]int `json:"row"`
 
 		Series   int      `json:"series"`
 		Points   int      `json:"points"`

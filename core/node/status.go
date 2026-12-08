@@ -8,44 +8,9 @@ import (
 	"github.com/opensvc/om3/v3/core/status"
 )
 
-// Compat is the compatibility level of the agent, which the nodes publish
-// in their status: a cluster whose nodes say different ones runs agents
-// that do not read the same configurations. om cluster config migrate waits
-// for every node to say the level of a kind before it writes objects of it.
-const Compat uint64 = CompatSwitchKind
-
-const (
-	// CompatStoreKind is the level of the agent knowing the registry and
-	// the store object kinds.
-	CompatStoreKind uint64 = 1
-
-	// CompatNetworkKind is the level of the agent knowing the network
-	// object kind.
-	CompatNetworkKind uint64 = 2
-
-	// CompatArrayKind is the level of the agent knowing the array and
-	// the pool object kinds, which came with the network one.
-	CompatArrayKind uint64 = 2
-
-	// CompatSwitchKind is the level of the agent knowing the switch
-	// object kind.
-	CompatSwitchKind uint64 = 3
-)
-
-// DataCompat is the level of the format of the data the nodes exchange in
-// their hb messages, which every message says in its header. It goes up
-// when a key of that data is renamed, removed, or changes type or meaning,
-// never for a key added: the agents of different levels do not read each
-// other's data. A message saying none is of level 1, the first one, from an
-// agent before the level.
-const DataCompat uint64 = 1
-
 type (
 	Status struct {
-		Agent        string                      `json:"agent"`
-		APIVersion   string                      `json:"api_version"`
-		Arbitrators  map[string]ArbitratorStatus `json:"arbitrators"`
-		Compat       uint64                      `json:"compat"`
+		Arbitrators  map[string]ArbitratorStatus `json:"arbitrator"`
 		FrozenAt     time.Time                   `json:"frozen_at"`
 		Gen          Gen                         `json:"gen"`
 		IsLeader     bool                        `json:"is_leader"`

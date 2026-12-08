@@ -73,6 +73,7 @@ Receive only events matching the filtering expression formatted as:
 ### Node
 
      EnterOverloadPeriod, LeaveOverloadPeriod
+     NodeAgentUpdated
      NodeAlive, NodeStale
      NodeConfigUpdated, NodeDataUpdated, NodeFrozen
      NodeFrozenFileRemoved, NodeFrozenFileUpdated
@@ -127,4 +128,4 @@ Receive only events matching the filtering expression formatted as:
     InstanceStatusUpdated,path=svc1,node=n1,.instance_status.frozen_at="0001-01-01T00:00:00Z"
     InstanceStatusUpdated,path=svc1,node=n1,.instance_status.frozen_at>"0001-01-01T00:00:00Z"
     InstanceStatusUpdated,path=svc1,node=n1,.instance_status.avail="up"
-    InstanceStatusUpdated,path=svc1,node=n1,.instance_status.resources."fs#1".avail="up"
+    InstanceStatusUpdated,path=svc1,node=n1,.instance_status.resource."fs#1".avail="up"

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -63,6 +64,25 @@ func TestEndpointOwnersWhileTheDaemonIsDown(t *testing.T) {
 	assert.True(t, ok, "and the ones known from before")
 	require.Len(t, notices, 1)
 	assert.Contains(t, notices[0], "the daemon does not answer")
+}
+
+// Owners kept before the map of the objects was named in the singular,
+// saying them "objects", are read with their objects while the daemon does
+// not answer.
+func TestEndpointOwnersKeptUnderTheOldName(t *testing.T) {
+	testhelper.Setup(t)
+	replace(t, &endpointOwnersNotice, func(string) {})
+	replace(t, &lookupNodeAddrs, func() ([]netip.Addr, error) { return nil, nil })
+	replace(t, &lookupObjectOwners, func() (map[string][]string, error) {
+		return nil, errors.New("the daemon does not answer")
+	})
+	require.NoError(t, os.MkdirAll(filepath.Dir(endpointOwnersFile()), 0o755))
+	require.NoError(t, os.WriteFile(endpointOwnersFile(), []byte(`{"updated_at":"2026-12-01T10:00:00Z","nodes":["10.0.0.1"],"objects":{"10.1.0.5":["ns1"]}}`), 0o600))
+
+	lazy := &lazyOwners{}
+	ok, err := lazy.IsObjectOf(netip.MustParseAddr("10.1.0.5"), "ns1")
+	require.NoError(t, err)
+	assert.True(t, ok)
 }
 
 // An endpoint a written rule decides needs no owner: the daemon is not

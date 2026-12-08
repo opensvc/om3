@@ -176,39 +176,40 @@ kind with no text, or a text of no kind, fails the build.
 
 # Data and api
 
-## Name a collection keyed by name in the singular
+## Name a map in the singular
 
-A field holding a map whose keys are the names of what it holds is named in
-the singular, after one of them: `cluster.node.<node>.instance.<path>.status`,
-`node.pool.<pool>`, `node.network.<network>`. Read with its key, the path says
+A field holding a map is named in the singular, after one of its values:
+`cluster.node.<node>.instance.<path>.status`, `node.pool.<pool>`,
+`instance.<path>.monitor.resource.<rid>`. Read with its key, the path says
 what it points at: the instance of a path on a node, not the instances of a
-node.
+node. A field holding an array may be plural, as `scope` or `last_messages`
+are lists.
+
+The exceptions:
+
+- A field mirroring a configuration keyword keeps the name of the keyword,
+  plural or not, as `labels` does the `[labels]` section, and `parents` and
+  `children` the keywords of the same names. A field holding what a keyword
+  names elsewhere keeps that name too: the `labels` of an event are the same
+  name and value pairs as the labels of a node or an object.
+- A format taken from another tool keeps its names: the data of the
+  compliance modules come from the collector, the result of an action on a
+  disk of an array is the one v2 returned, which the collector stores.
+- A name whose plural is not one: the `node_stats` of a store maps a node to
+  its stats, as `stats` holds the stats of the store.
 
 The same goes for the api paths: the segment an identifier follows is
 singular, as in `/api/node/name/{nodename}` and
 `/api/object/path/{namespace}/{kind}/{name}`. A path answering a list, with no
 identifier after it, may be plural, as `/config/keywords` or `/sync/snapshots`.
 
-A map of values that are not things with a life of their own keeps its plural,
-as `labels`, `charges` or `claims` do: its keys are attributes, not names.
-
-Some collections were published in the plural before the rule, and keep their
-name:
-
-- `resources` of the instance config, monitor and status, and `subsets` of
-  the instance config;
-- `parents` and `children` of the instance monitor;
-- `arbitrators` of the node status;
-- `instances` of the object status;
-- `peers` of the heartbeat streams.
-
-They are the public format of the daemon: the nodes of a cluster exchange them
-over the heartbeats, possibly between versions, and the web interface, the
-collector, the `ox template` templates and the scripts of the users read them.
-Renaming one breaks all of these at once, the collector without an error, as it
-reads the keys by name. A rename between the nodes is a change of their data
-format level, see below, and is not worth it for the name alone. A new
-collection follows the rule.
+The fields of the data the nodes exchange over the heartbeats are the public
+format of the daemon: the web interface, the collector, the `ox template`
+templates and the scripts of the users read them too, the collector without
+an error on a key missing, as it reads the keys by name. Renaming one is a
+change of the data format level of the nodes, see below, and of the major
+version of the api, `info.version` in `daemon/api/api.yaml`: the readers
+are made to read both names a release before.
 
 ## Bump node.DataCompat for a data format the nodes would misread
 

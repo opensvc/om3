@@ -338,7 +338,7 @@ type (
 		// it exposes and the ones it is made on, as a filesystem on the
 		// device another resource exposes. A configuration holding one
 		// of them on this node is refused.
-		Holds Holds `json:"holds,omitempty"`
+		Holds Holds `json:"hold,omitempty"`
 
 		// Files exposes the list of files the driver wants the daemon to replicate
 		// from the primary instance to secondary instances.

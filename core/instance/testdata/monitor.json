@@ -13,7 +13,7 @@
   "local_expect_updated_at": "0001-01-01T00:00:00Z",
   "state": "idle",
   "state_updated_at": "0001-01-01T00:00:00Z",
-  "resources": {
+  "resource": {
     "fs#1": {
       "restart": {
         "remaining": 1,

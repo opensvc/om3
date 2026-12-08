@@ -2670,7 +2670,7 @@ type NetworkAddress struct {
 
 	// Resources The addresses by resource id. A resource publishing none has
 	// an empty list.
-	Resources map[string][]string `json:"resources"`
+	Resources map[string][]string `json:"resource"`
 
 	// Version The modification time of the configuration of the object, the
 	// newest of the instances publishing an address, or of all its
@@ -2860,6 +2860,8 @@ type NetworkReservationListKind string
 
 // Node defines model for Node.
 type Node struct {
+	// Agent What the agent of the node is.
+	Agent   *NodeAgent   `json:"agent,omitempty"`
 	Config  *NodeConfig  `json:"config,omitempty"`
 	Monitor *NodeMonitor `json:"monitor,omitempty"`
 	Status  *NodeStatus  `json:"status,omitempty"`
@@ -2870,6 +2872,26 @@ type NodeActionAccepted struct {
 	// ExecID The exec this node forked, naming this run alone, where the session is shared by every node the command reached.
 	ExecID    openapi_types.UUID `json:"exec_id"`
 	SessionID openapi_types.UUID `json:"session_id"`
+}
+
+// NodeAgent What the agent of the node is.
+type NodeAgent struct {
+	// API The version of the api the agent serves, the info.version of its
+	// spec.
+	API string `json:"api"`
+
+	// ConfigCompat The level of the configurations the agent reads: om cluster config
+	// migrate waits for every node to say the level of a kind before it
+	// writes objects of it.
+	ConfigCompat uint64 `json:"config_compat"`
+
+	// DataCompat The level of the format of the data the agent exchanges with its
+	// peers: the nodes of different levels do not apply each other's
+	// data.
+	DataCompat uint64 `json:"data_compat"`
+
+	// Version The version of the agent.
+	Version string `json:"version"`
 }
 
 // NodeConfig defines model for NodeConfig.
@@ -2982,13 +3004,7 @@ type NodeMonitor struct {
 
 // NodeStatus defines model for NodeStatus.
 type NodeStatus struct {
-	Agent string `json:"agent"`
-
-	// APIVersion The version of the api the node serves, the info.version of its
-	// spec.
-	APIVersion  string                      `json:"api_version"`
-	Arbitrators map[string]ArbitratorStatus `json:"arbitrators"`
-	Compat      uint64                      `json:"compat"`
+	Arbitrators map[string]ArbitratorStatus `json:"arbitrator"`
 	FrozenAt    time.Time                   `json:"frozen_at"`
 
 	// FrozenScope The scope of the freeze of a frozen node: "cluster" when a freeze
@@ -3011,7 +3027,7 @@ type ObjectActor struct {
 
 	// Frozen Frozen is the aggregation of instances frozen states
 	Frozen      ObjectFrozen `json:"frozen"`
-	Instances   InstanceMap  `json:"instances"`
+	Instances   InstanceMap  `json:"instance"`
 	Orchestrate Orchestrate  `json:"orchestrate"`
 
 	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
@@ -3044,7 +3060,7 @@ type ObjectCfg = ObjectCore
 
 // ObjectCore defines model for ObjectCore.
 type ObjectCore struct {
-	Instances InstanceMap `json:"instances"`
+	Instances InstanceMap `json:"instance"`
 
 	// Priority Lower priority are orchestrated first.
 	Priority  Priority  `json:"priority"`
@@ -3132,7 +3148,7 @@ type ObjectSvc struct {
 
 	// Frozen Frozen is the aggregation of instances frozen states
 	Frozen      ObjectFrozen `json:"frozen"`
-	Instances   InstanceMap  `json:"instances"`
+	Instances   InstanceMap  `json:"instance"`
 	Orchestrate Orchestrate  `json:"orchestrate"`
 
 	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
@@ -3168,7 +3184,7 @@ type ObjectVol struct {
 
 	// Frozen Frozen is the aggregation of instances frozen states
 	Frozen      ObjectFrozen `json:"frozen"`
-	Instances   InstanceMap  `json:"instances"`
+	Instances   InstanceMap  `json:"instance"`
 	Orchestrate Orchestrate  `json:"orchestrate"`
 
 	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
@@ -3398,7 +3414,7 @@ type PoolVolume struct {
 	// Charges what the volume takes of pools other than the one that served it,
 	// by pool name, which a volume made of storage carved elsewhere does
 	// and nothing else says
-	Charges  *map[string]int64 `json:"charges,omitempty"`
+	Charges  *map[string]int64 `json:"charge,omitempty"`
 	Children []string          `json:"children"`
 	IsOrphan bool              `json:"is_orphan"`
 
@@ -3450,7 +3466,7 @@ type PostComputeClaim struct {
 	// Claims what the object is to claim of each compute type, not the
 	// increase: thousandths of a cpu for cpu, bytes for memory, and -1
 	// for a type its processes are not capped on
-	Claims map[string]int64 `json:"claims"`
+	Claims map[string]int64 `json:"claim"`
 
 	// Namespace the namespace the object claims of
 	Namespace string `json:"namespace"`
@@ -4074,9 +4090,6 @@ type StoreStats struct {
 
 // SubsetConfig defines model for SubsetConfig.
 type SubsetConfig = instance.SubsetConfig
-
-// SubsetsConfig defines model for SubsetsConfig.
-type SubsetsConfig = []SubsetConfig
 
 // SwitchItem defines model for SwitchItem.
 type SwitchItem struct {

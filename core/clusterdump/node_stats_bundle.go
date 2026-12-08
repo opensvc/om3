@@ -21,7 +21,7 @@ type (
 		Listener   ThreadStats            `json:"listener"`
 		Monitor    ThreadStats            `json:"monitor"`
 		Heartbeats map[string]ThreadStats `json:"-"`
-		Objects    map[string]ObjectStats `json:"objects"`
+		Objects    map[string]ObjectStats `json:"object"`
 	}
 
 	// ThreadStats holds a daemon thread system resource usage metrics

@@ -93,7 +93,7 @@ type (
 		Orchestrate      string           `json:"orchestrate"`
 		Parents          naming.Relations `json:"parents,omitempty"`
 		PlacementPolicy  placement.Policy `json:"placement_policy"`
-		Resources        ResourceConfigs  `json:"resources"`
+		Resources        ResourceConfigs  `json:"resource"`
 		Stonith          bool             `json:"stonith"`
 
 		// ProvisionDisabled and UnprovisionDisabled say provision=false and
@@ -102,7 +102,7 @@ type (
 		// for it is refused for upfront.
 		ProvisionDisabled   bool          `json:"provision_disabled,omitempty"`
 		UnprovisionDisabled bool          `json:"unprovision_disabled,omitempty"`
-		Subsets             SubsetConfigs `json:"subsets"`
+		Subsets             SubsetConfigs `json:"subset"`
 		Topology            topology.T    `json:"topology,omitempty"`
 		Flex                *FlexConfig   `json:"flex,omitempty"`
 
@@ -113,7 +113,7 @@ type (
 		// It is published with the configuration because that is where a
 		// claim reads what a namespace holds, and a claim is weighed when a
 		// configuration is written, before anything runs.
-		Claims map[string]int64 `json:"claims,omitempty"`
+		Claims map[string]int64 `json:"claim,omitempty"`
 
 		// IsDisabled is true when DEFAULT.disable is true
 		IsDisabled bool `json:"is_disabled"`
@@ -164,7 +164,7 @@ type (
 		// pools too, and nothing else says so: a volume served by a virtual
 		// pool is a copy of a template, and what that template builds is
 		// only known by reading what it built.
-		Charges map[string]int64 `json:"charges,omitempty"`
+		Charges map[string]int64 `json:"charge,omitempty"`
 	}
 
 	ResourceConfigs map[string]ResourceConfig
@@ -184,7 +184,7 @@ type (
 		// points, block devices, volume group names, addresses. A
 		// configuration written is refused when it holds one of them on
 		// the same node.
-		Holds resource.Holds `json:"holds,omitempty"`
+		Holds resource.Holds `json:"hold,omitempty"`
 
 		// Uses are the cfg, sec and vol objects the resource uses, as the
 		// node evaluates its configuration, sorted, as ActorConfig.Uses
@@ -418,8 +418,8 @@ func (t Config) Unstructured() map[string]any {
 		m["orchestrate"] = t.Orchestrate
 		m["parents"] = t.Parents
 		m["placement_policy"] = t.PlacementPolicy
-		m["resources"] = t.Resources.Unstructured()
-		m["subsets"] = t.Subsets.Unstructured()
+		m["resource"] = t.Resources.Unstructured()
+		m["subset"] = t.Subsets.Unstructured()
 		m["topology"] = t.Topology
 		m["stonith"] = t.Stonith
 		m["hard_affinity"] = t.HardAffinity
@@ -439,7 +439,7 @@ func (t Config) Unstructured() map[string]any {
 		m["pool"] = t.VolConfig.Pool
 		m["size"] = t.VolConfig.Size
 		if len(t.VolConfig.Charges) > 0 {
-			m["charges"] = t.VolConfig.Charges
+			m["charge"] = t.VolConfig.Charges
 		}
 	}
 	if t.DataStore != nil {

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/hbtype"
 	"github.com/opensvc/om3/v3/core/node"
 )
@@ -80,8 +81,8 @@ func (d *data) getHbMessage() (hbtype.Msg, error) {
 	d.setNextMsgType()
 	var err error
 	msg := hbtype.Msg{
-		Compat:     node.Compat,
-		DataCompat: node.DataCompat,
+		DataCompat: agentinfo.DataCompat,
+		Agent:      agentinfo.Local(),
 		Kind:       d.hbMessageType,
 		Nodename:   d.localNode,
 		RunID:      d.runID,

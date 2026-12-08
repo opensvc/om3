@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/node"
 )
 
@@ -63,7 +64,7 @@ func (t *Manager) clusterConfigChangeRefusal() error {
 func (t *Manager) ignoredPeersBelow() []string {
 	var l []string
 	for peer, level := range t.ignoredPeerLevels {
-		if level < node.DataCompat {
+		if level < agentinfo.DataCompat {
 			l = append(l, peer)
 		}
 	}
@@ -76,7 +77,7 @@ func (t *Manager) ignoredPeersBelow() []string {
 func (t *Manager) ignoredPeersAbove() []string {
 	var l []string
 	for peer, level := range t.ignoredPeerLevels {
-		if level > node.DataCompat {
+		if level > agentinfo.DataCompat {
 			l = append(l, peer)
 		}
 	}

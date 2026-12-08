@@ -80,6 +80,8 @@ func (data *ClusterData) ApplyMessage(m pubsub.Messager) {
 		data.onNodeMonitorUpdated(c)
 	case *NodeOsPathsUpdated:
 		data.onNodeOsPathsUpdated(c)
+	case *NodeAgentUpdated:
+		data.onNodeAgentUpdated(c)
 	case *NodeStatsUpdated:
 		data.onNodeStatsUpdated(c)
 	case *NodeStatusUpdated:

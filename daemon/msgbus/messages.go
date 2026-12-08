@@ -54,6 +54,7 @@ import (
 	"github.com/opensvc/om3/v3/util/plog"
 	"github.com/opensvc/om3/v3/util/xsession"
 
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/clusterdump"
 	"github.com/opensvc/om3/v3/core/collector"
@@ -241,6 +242,8 @@ var (
 		"NodeTombstoneUpdated": func() any { return &NodeTombstoneUpdated{} },
 
 		"NodeStale": func() any { return &NodeStale{} },
+
+		"NodeAgentUpdated": func() any { return &NodeAgentUpdated{} },
 
 		"NodeStatsUpdated": func() any { return &NodeStatsUpdated{} },
 
@@ -608,7 +611,7 @@ type (
 		JoinedNodes []string `json:"joined_nodes" yaml:"joined_nodes"`
 
 		// InstalledGens are the current installed node gens
-		InstalledGens node.Gen `json:"installed_gens" yaml:"installed_gens"`
+		InstalledGens node.Gen `json:"installed_gen" yaml:"installed_gen"`
 	}
 
 	// HeartbeatPeerCompatUpdated is published by the daemon data when the
@@ -1044,6 +1047,14 @@ type (
 		Node       string `json:"node" yaml:"node"`
 	}
 
+	// NodeAgentUpdated says what the agent of a node is, as the hb
+	// messages of the node say it.
+	NodeAgentUpdated struct {
+		pubsub.Msg `yaml:",inline"`
+		Node       string      `json:"node" yaml:"node"`
+		Value      agentinfo.T `json:"agent" yaml:"agent"`
+	}
+
 	NodeStatsUpdated struct {
 		pubsub.Msg `yaml:",inline"`
 		Node       string     `json:"node" yaml:"node"`
@@ -1061,7 +1072,7 @@ type (
 		pubsub.Msg `yaml:",inline"`
 		Node       string
 		// Value is Node.Status.Gen
-		Value node.Gen `json:"gens" yaml:"gens"`
+		Value node.Gen `json:"gen" yaml:"gen"`
 	}
 
 	NodeLabelsCommited struct {
@@ -1922,6 +1933,14 @@ func (e *NodeOsPathsUpdated) Key() string {
 
 func (e *NodeSplitAction) Kind() string {
 	return "NodeSplitAction"
+}
+
+func (e *NodeAgentUpdated) Kind() string {
+	return "NodeAgentUpdated"
+}
+
+func (e *NodeAgentUpdated) Key() string {
+	return fmt.Sprintf("NodeAgentUpdated,node=%s", e.Node)
 }
 
 func (e *NodeStatsUpdated) Kind() string {

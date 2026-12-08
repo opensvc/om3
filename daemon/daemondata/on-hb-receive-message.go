@@ -13,6 +13,7 @@ func (d *data) onReceiveHbMsg(msg *hbtype.Msg) {
 	if !d.acceptPeerRun(msg) {
 		return
 	}
+	d.setPeerAgent(msg.Nodename, msg.Agent)
 	if !d.acceptPeerCompat(msg) {
 		return
 	}

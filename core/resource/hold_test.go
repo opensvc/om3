@@ -31,7 +31,7 @@ func TestHoldsJSON(t *testing.T) {
 
 	// A resource holding nothing publishes no holds.
 	b, err = json.Marshal(struct {
-		Holds Holds `json:"holds,omitempty"`
+		Holds Holds `json:"hold,omitempty"`
 	}{})
 	require.NoError(t, err)
 	require.Equal(t, `{}`, string(b))

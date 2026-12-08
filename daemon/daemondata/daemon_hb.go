@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/clusternode"
 	nodepkg "github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
@@ -53,7 +54,7 @@ func (d *data) setDaemonHeartbeat() {
 func (d *data) hbLastMessageOf(node string) daemonsubsystem.HeartbeatLastMessage {
 	compat := d.peerCompat[node]
 	if node == d.localNode {
-		compat = nodepkg.PeerCompat{DataCompat: nodepkg.DataCompat}
+		compat = nodepkg.PeerCompat{DataCompat: agentinfo.DataCompat}
 	}
 	return daemonsubsystem.HeartbeatLastMessage{
 		From:        node,

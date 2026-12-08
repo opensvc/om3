@@ -16,11 +16,11 @@ type (
 	// asking for it, and what the tests resolve over.
 	Data struct {
 		// Networks are the cluster networks, by name.
-		Networks map[string]DataNetwork `json:"networks"`
+		Networks map[string]DataNetwork `json:"network"`
 
 		// NodeAddrs are the addresses of the cluster nodes, by name: a
 		// node with none is still a node of the cluster.
-		NodeAddrs map[string][]netip.Addr `json:"nodes"`
+		NodeAddrs map[string][]netip.Addr `json:"node"`
 
 		// Nameservers are the nameservers what is filtered resolves
 		// through.
@@ -28,16 +28,16 @@ type (
 
 		// Objects are the addresses of the objects of the cluster, by
 		// path: an object with none is still an object of the cluster.
-		Objects Objects `json:"objects,omitempty"`
+		Objects Objects `json:"object,omitempty"`
 
 		// Keys are the keys of the datastores the node holds, decoded,
 		// by path then by key name.
-		Keys map[string]map[string]string `json:"keys,omitempty"`
+		Keys map[string]map[string]string `json:"key,omitempty"`
 
 		// Shares are the namespaces the datastores share their keys
 		// with, beside their own, by path, as their share keyword
 		// says them: * is every namespace.
-		Shares map[string][]string `json:"shares,omitempty"`
+		Shares map[string][]string `json:"share,omitempty"`
 
 		// Unsure are the paths of the objects with an instance whose
 		// status nothing tells for now.
@@ -93,7 +93,7 @@ type (
 
 		// NodeRanges are the parts of the network the nodes hand out, by
 		// node name.
-		NodeRanges map[string][]netip.Prefix `json:"node_ranges,omitempty"`
+		NodeRanges map[string][]netip.Prefix `json:"node_range,omitempty"`
 	}
 )
 

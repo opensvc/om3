@@ -1,7 +1,7 @@
 package cstat
 
 import (
-	"github.com/opensvc/om3/v3/core/node"
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/util/hostname"
 	"github.com/opensvc/om3/v3/util/pubsub"
@@ -45,7 +45,7 @@ func (o *T) update() {
 func (o *T) updateCompat() {
 	getCompat := func() bool {
 		for _, level := range o.peerDataCompat {
-			if level != 0 && level != node.DataCompat {
+			if level != 0 && level != agentinfo.DataCompat {
 				return false
 			}
 		}

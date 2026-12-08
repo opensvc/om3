@@ -1,6 +1,7 @@
 package daemondata
 
 import (
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/hbtype"
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
@@ -26,7 +27,7 @@ func (d *data) acceptPeerCompat(msg *hbtype.Msg) bool {
 	known := d.peerCompat[peer]
 	if msg.BodyIgnored {
 		if !known.IsIgnored {
-			d.log.Warnf("peer %s says data format level %d, this node %d: ignore its data, keep the last applied", peer, msg.DataCompat, node.DataCompat)
+			d.log.Warnf("peer %s says data format level %d, this node %d: ignore its data, keep the last applied", peer, msg.DataCompat, agentinfo.DataCompat)
 			delete(d.hbGens, peer)
 			delete(d.hbGens[d.localNode], peer)
 			delete(d.hbPatchMsgUpdated, peer)
@@ -59,6 +60,26 @@ func (d *data) acceptPeerCompat(msg *hbtype.Msg) bool {
 	}
 	d.setPeerCompat(peer, node.PeerCompat{DataCompat: msg.DataCompat})
 	return true
+}
+
+// setPeerAgent records what the agent of peer is, as the header of its
+// messages says it, and publishes it when it changed. It is read before the
+// body of the message is accepted: the agent of a peer whose data this node
+// ignores is known too. A full data applied after says the same. A message
+// decoded says the data level of its sender at least: one saying nothing
+// tells nothing.
+func (d *data) setPeerAgent(peer string, v agentinfo.T) {
+	if v == (agentinfo.T{}) {
+		return
+	}
+	nodeData := d.clusterData.Cluster.Node[peer]
+	if nodeData.Agent == v {
+		return
+	}
+	nodeData.Agent = v
+	d.clusterData.Cluster.Node[peer] = nodeData
+	node.AgentData.Set(peer, v.DeepCopy())
+	d.publisher.Pub(&msgbus.NodeAgentUpdated{Node: peer, Value: v}, pubsub.Label{"node", peer}, labelFromPeer)
 }
 
 // onPeerFullApplied ends the wait of the full data of a peer ignored back at

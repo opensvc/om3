@@ -2,7 +2,7 @@ openapi: 3.0.0
 
 info:
   title: opensvc agent api
-  version: 4.9.0
+  version: 5.0.0
   description: |
     A date-time value carries the offset of the time zone of the node that
     produced it: the dates of a response gathering the data of several nodes,
@@ -10175,13 +10175,14 @@ components:
     DaemonHeartbeatStreamPeers:
       type: object
       required:
-        - peers
+        - peer
       properties:
-        peers:
+        peer:
           type: object
           description: map of peer names to daemon heartbeat stream peer status
           additionalProperties:
             $ref: '#/components/schemas/DaemonHeartbeatStreamPeerStatus'
+          x-go-name: Peers
 
     DaemonHeartbeatStreamType:
       type: object
@@ -10870,7 +10871,7 @@ components:
       properties:
         app:
           type: string
-        charges:
+        charge:
           description: |
             the bytes the vol takes of each pool other than its own, by
             pool name
@@ -10882,7 +10883,7 @@ components:
           type: array
           items:
             type: string
-        claims:
+        claim:
           description: |
             what the object claims of each compute type of its namespace,
             cluster-wide: thousandths of a cpu for cpu, bytes for memory, and
@@ -10945,7 +10946,7 @@ components:
           type: boolean
         registry:
           $ref: '#/components/schemas/RegistryConfig'
-        resources:
+        resource:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/ResourceConfig'
@@ -10981,8 +10982,11 @@ components:
           $ref: '#/components/schemas/StoreConfig'
         stonith:
           type: boolean
-        subsets:
-          $ref: '#/components/schemas/SubsetsConfig'
+        subset:
+          type: object
+          description: the config of the subsets of resources, by subset section
+          additionalProperties:
+            $ref: '#/components/schemas/SubsetConfig'
         topology:
           $ref: '#/components/schemas/Topology'
         unprovision_disabled:
@@ -11148,7 +11152,7 @@ components:
         - state_updated_at
         - monitor_action_executed_at
         - is_preserved
-        - resources
+        - resource
         - updated_at
         - parents
         - children
@@ -11195,17 +11199,23 @@ components:
           format: date-time
         is_preserved:
           type: boolean
-        resources:
+        resource:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/ResourceMonitor'
         updated_at:
           type: string
           format: date-time
-        parents:
+        parent:
           type: object
-        children:
+          description: the avail status of each parent object, by path
+          additionalProperties:
+            $ref: '#/components/schemas/Status'
+        child:
           type: object
+          description: the avail status of each child object, by path
+          additionalProperties:
+            $ref: '#/components/schemas/Status'
 
     InstanceStatus:
       x-go-type: instance.Status
@@ -11222,7 +11232,7 @@ components:
         - overall
         - is_preserved
         - provisioned
-        - resources
+        - resource
         - running
         - scale
         - updated_at
@@ -11262,7 +11272,7 @@ components:
           default: false
         provisioned:
           $ref: '#/components/schemas/Provisioned'
-        resources:
+        resource:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/ResourceStatus'
@@ -11760,7 +11770,7 @@ components:
       required:
         - namespace
         - path
-        - claims
+        - claim
       properties:
         namespace:
           description: the namespace the object claims of
@@ -11771,7 +11781,7 @@ components:
             being counted on its own once the configuration of the object
             says the same thing
           type: string
-        claims:
+        claim:
           description: |
             what the object is to claim of each compute type, not the
             increase: thousandths of a cpu for cpu, bytes for memory, and -1
@@ -11780,6 +11790,7 @@ components:
           additionalProperties:
             type: integer
             format: int64
+          x-go-name: Claims
 
     ComputeClaim:
       type: object
@@ -11854,7 +11865,7 @@ components:
         all the nodes together.
       required:
         - path
-        - resources
+        - resource
       properties:
         path:
           type: string
@@ -11888,7 +11899,7 @@ components:
             one of the object object_id and version tell.
           items:
             $ref: '#/components/schemas/NetworkAddressHolder'
-        resources:
+        resource:
           type: object
           description: |
             The addresses by resource id. A resource publishing none has
@@ -11897,6 +11908,7 @@ components:
             type: array
             items:
               type: string
+          x-go-name: Resources
 
     NetworkAddressHolder:
       type: object
@@ -12149,12 +12161,47 @@ components:
     Node:
       type: object
       properties:
+        agent:
+          $ref: '#/components/schemas/NodeAgent'
         config:
           $ref: '#/components/schemas/NodeConfig'
         monitor:
           $ref: '#/components/schemas/NodeMonitor'
         status:
           $ref: '#/components/schemas/NodeStatus'
+
+    NodeAgent:
+      type: object
+      description: What the agent of the node is.
+      required:
+        - version
+        - api
+        - config_compat
+        - data_compat
+      properties:
+        version:
+          type: string
+          description: The version of the agent.
+        api:
+          type: string
+          description: |
+            The version of the api the agent serves, the info.version of its
+            spec.
+          x-go-name: API
+        config_compat:
+          type: integer
+          format: uint64
+          description: |
+            The level of the configurations the agent reads: om cluster config
+            migrate waits for every node to say the level of a kind before it
+            writes objects of it.
+        data_compat:
+          type: integer
+          format: uint64
+          description: |
+            The level of the format of the data the agent exchanges with its
+            peers: the nodes of different levels do not apply each other's
+            data.
 
     NodeActionAccepted:
       type: object
@@ -12401,30 +12448,17 @@ components:
     NodeStatus:
       type: object
       required:
-        - agent
-        - api_version
-        - arbitrators
-        - compat
+        - arbitrator
         - frozen_at
         - gen
         - is_leader
         - is_overloaded
       properties:
-        agent:
-          type: string
-        api_version:
-          type: string
-          description: |
-            The version of the api the node serves, the info.version of its
-            spec.
-          x-go-name: APIVersion
-        arbitrators:
+        arbitrator:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/ArbitratorStatus'
-        compat:
-          type: integer
-          format: uint64
+          x-go-name: Arbitrators
         frozen_at:
           type: string
           format: date-time
@@ -12533,13 +12567,14 @@ components:
     ObjectCore:
       type: object
       required:
-        - instances
+        - instance
         - priority
         - scope
         - updated_at
       properties:
-        instances:
+        instance:
           $ref: '#/components/schemas/InstanceMap'
+          x-go-name: Instances
         priority:
           $ref: '#/components/schemas/Priority'
         scope:
@@ -13119,7 +13154,7 @@ components:
           description: the size the volume was served with by its pool
           type: integer
           format: int64
-        charges:
+        charge:
           description: |
             what the volume takes of pools other than the one that served it,
             by pool name, which a volume made of storage carved elsewhere does
@@ -13128,6 +13163,7 @@ components:
           additionalProperties:
             type: integer
             format: int64
+          x-go-name: Charges
 
     # ========================================================================
     # pool claim schemas
@@ -13657,7 +13693,7 @@ components:
         - is_monitored
         - is_standby
       properties:
-        holds:
+        hold:
           description: |
             the values the resource holds on the node publishing the
             configuration, or on every node when shared, by class code, as
@@ -14687,11 +14723,6 @@ components:
       properties:
         parallel:
           type: boolean
-
-    SubsetsConfig:
-      type: array
-      items:
-        $ref: '#/components/schemas/SubsetConfig'
 
     Topology:
       type: string

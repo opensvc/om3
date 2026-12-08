@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -146,18 +147,15 @@ func (t *core) postInstanceStatus(data instance.Status) error {
 }
 
 func (t *core) statusLoad() (instance.Status, error) {
-	data := instance.Status{}
 	p := t.statusFile()
-	jsonFile, err := os.Open(p)
-	if err != nil {
-		return data, err
-	}
-	defer jsonFile.Close()
-	dec := json.NewDecoder(jsonFile)
-	err = dec.Decode(&data)
-	if err != nil {
+	data, err := instance.LoadStatusFile(p)
+	switch {
+	case err == nil:
+	case errors.Is(err, os.ErrNotExist):
+	case errors.Is(err, instance.ErrStatusFileFormat):
+		t.log.Attr("file", p).Infof("%s: evaluate the status again", err)
+	default:
 		t.log.Attr("file", p).Errorf("%s", err)
-		return data, err
 	}
 	return data, err
 }

@@ -299,10 +299,10 @@ func (f Frame) sNodeMonTarget(n string) string {
 	return ""
 }
 
-// StrNodeCompat returns the data format level of node n, as the local node
-// hears it in its hb messages: the data of a peer of another level is not
-// applied, but its messages still say the level. A level other than the
-// local one is highlighted.
+// StrNodeCompat returns the data format level of node n, as its agent says
+// it in its hb messages: the data of a peer of another level is not applied,
+// but its messages still say the agent. A level other than the local one is
+// highlighted.
 func (f Frame) StrNodeCompat(n string) string {
 	level := f.nodeDataCompat(n)
 	if level == 0 {
@@ -315,9 +315,13 @@ func (f Frame) StrNodeCompat(n string) string {
 	return s
 }
 
-// nodeDataCompat returns the data format level of node n said in the last hb
-// message the local node got from it, 0 when not known.
+// nodeDataCompat returns the data format level of the agent of node n, 0
+// when not known. A daemon saying no agent, of a version before it, says the
+// level in the last hb message the local node got from n.
 func (f Frame) nodeDataCompat(n string) uint64 {
+	if level := f.Current.Cluster.Node[n].Agent.DataCompat; level != 0 {
+		return level
+	}
 	local, ok := f.Current.Cluster.Node[f.Current.Daemon.Nodename]
 	if !ok {
 		return 0
@@ -332,11 +336,11 @@ func (f Frame) nodeDataCompat(n string) uint64 {
 
 func (f Frame) StrNodeVersion(n string) string {
 	if val, ok := f.Current.Cluster.Node[n]; ok {
-		if len(val.Status.Agent) == 40 {
+		if len(val.Agent.Version) == 40 {
 			// commit id => abbrev
-			return fmt.Sprintf("%s", val.Status.Agent[:8])
+			return fmt.Sprintf("%s", val.Agent.Version[:8])
 		}
-		return fmt.Sprintf("%s", val.Status.Agent)
+		return fmt.Sprintf("%s", val.Agent.Version)
 	}
 	return iconUndef
 }
