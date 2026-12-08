@@ -111,7 +111,16 @@ func (t T) detail(ctx context.Context) (string, error) {
 	}
 }
 
-func (t T) Resync(ctx context.Context) error {
+// Resync adds back to the raid1 array its removed legs: the faulty ones,
+// and the configured devices absent from it whose superblock says they are
+// a leg of this very array, as one an assembly left out for its superblock
+// older than the one of the other legs.
+//
+// A configured device holding the superblock of another array, or none, is
+// not touched: it may be the device of someone else, and the configuration
+// no longer telling it. Nor is a device in use: mdadm opens the device it
+// adds back exclusively, and fails.
+func (t T) Resync(ctx context.Context, configured []string) error {
 	buff, err := t.detail(ctx)
 	if err != nil {
 		return err
@@ -147,9 +156,90 @@ func (t T) Resync(ctx context.Context) error {
 		}
 	}
 	if removed > added {
-		return fmt.Errorf("no faulty device found to re-add to %s remaining %d removed legs", t.devpathFromName(), removed-added)
+		for _, devpath := range absentLegs(buff, configured, t.uuid, filepath.EvalSymlinks, t.examineArrayUUID, t.log) {
+			if added >= removed {
+				break
+			}
+			if err := t.reAdd(ctx, devpath); err != nil {
+				return err
+			}
+			added = added + 1
+		}
+	}
+	if removed > added {
+		return fmt.Errorf("no faulty leg, nor configured leg absent, found to re-add to %s: %d removed legs remain", t.devpathFromName(), removed-added)
 	}
 	return nil
+}
+
+// absentLegs returns the configured devices absent from the array, whose
+// --detail output is detail, that hold a superblock of the array of uuid:
+// the legs an assembly left out. resolve gives the device a path names, as
+// the md names it, and arrayUUIDOf the array uuid of the superblock of a
+// device.
+func absentLegs(detail string, configured []string, uuid string, resolve func(string) (string, error), arrayUUIDOf func(string) (string, error), log *plog.Logger) []string {
+	members := make(map[string]bool)
+	for _, line := range strings.Split(detail, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		devpath := fields[len(fields)-1]
+		if !strings.HasPrefix(devpath, "/dev/") {
+			continue
+		}
+		if resolved, err := resolve(devpath); err == nil {
+			devpath = resolved
+		}
+		members[devpath] = true
+	}
+	var l []string
+	for _, devpath := range configured {
+		resolved, err := resolve(devpath)
+		if err != nil {
+			log.Warnf("configured leg %s not added back: %s", devpath, err)
+			continue
+		}
+		if members[resolved] {
+			continue
+		}
+		arrayUUID, err := arrayUUIDOf(devpath)
+		if err != nil {
+			log.Warnf("configured leg %s not added back: %s", devpath, err)
+			continue
+		}
+		if !strings.EqualFold(arrayUUID, uuid) {
+			log.Warnf("configured leg %s not added back: it holds the superblock of the array %s, not of this one %s", devpath, arrayUUID, uuid)
+			continue
+		}
+		l = append(l, devpath)
+	}
+	return l
+}
+
+// examineArrayUUID returns the array uuid the md superblock of devpath
+// says, or an error when it has none.
+func (t T) examineArrayUUID(devpath string) (string, error) {
+	cmd := command.New(
+		command.WithName(mdadm),
+		command.WithVarArgs("--examine", devpath),
+		command.WithLogger(t.log),
+		command.WithCommandLogLevel(zerolog.TraceLevel),
+		command.WithStdoutLogLevel(zerolog.TraceLevel),
+		command.WithStderrLogLevel(zerolog.TraceLevel),
+		command.WithBufferedStdout(),
+	)
+	b, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("no md superblock read: %w", err)
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		name, value, ok := strings.Cut(line, ":")
+		if ok && strings.TrimSpace(name) == "Array UUID" {
+			return strings.TrimSpace(value), nil
+		}
+	}
+	return "", fmt.Errorf("no array uuid in its md superblock")
 }
 
 func (t T) Wipe(ctx context.Context) error {

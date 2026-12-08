@@ -48,7 +48,7 @@ type (
 	MDDriver interface {
 		Activate(ctx context.Context) error
 		Deactivate(ctx context.Context) error
-		Resync(ctx context.Context) error
+		Resync(ctx context.Context, configured []string) error
 		IsActive(ctx context.Context) (bool, string, error)
 		Exists(ctx context.Context) (bool, error)
 		Devices(ctx context.Context) (device.L, error)
@@ -517,8 +517,16 @@ func (t *T) Ingest(ctx context.Context) error {
 	return t.md().DisableAutoActivation()
 }
 
+// Resync adds back to the array its removed legs: the faulty ones, and the
+// devices the configuration names absent from it, when they hold a
+// superblock of this array.
 func (t *T) Resync(ctx context.Context) error {
-	return t.md().Resync(ctx)
+	configured, err := vpath.DevpathsOf(ctx, t.RID(), t.Devs, t.Path.Namespace, vpath.ResolverOf(t.GetObject()))
+	if err != nil {
+		t.Log().Warnf("the configured legs are not added back: %s", err)
+		configured = nil
+	}
+	return t.md().Resync(ctx, configured)
 }
 
 func (t *T) ToSync(ctx context.Context) []string {

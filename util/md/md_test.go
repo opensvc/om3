@@ -1,12 +1,15 @@
 package md
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/opensvc/om3/v3/util/plog"
 )
 
 func TestMD(t *testing.T) {
@@ -175,4 +178,53 @@ func TestKernelName(t *testing.T) {
 
 	assert.Equal(t, res.uuid, UUIDOfKernelName("md127"), "the uuid of the array a link by uuid leads to")
 	assert.Equal(t, "", UUIDOfKernelName("md126"), "no link by uuid leads to it")
+}
+
+// An assembly leaves out a leg whose superblock is older than the one of
+// the other legs, not even as faulty: resync adds back the configured legs
+// absent from the array, but only those whose superblock says they are a
+// leg of this very array. A configured device holding the superblock of
+// another array, or none, may be the device of someone else: it is left
+// alone, as are the legs in the array and the devices not resolved.
+func TestAbsentLegs(t *testing.T) {
+	const uuid = "a3787a83:face569a:4529876e:cf84ac40"
+	detail := `/dev/md/c26t540.md.disk.10:
+           Version : 1.2
+        Raid Level : raid1
+      Raid Devices : 2
+     Total Devices : 1
+             State : clean, degraded
+              UUID : a3787a83:face569a:4529876e:cf84ac40
+
+    Number   Major   Minor   RaidDevice State
+       -       0        0        0      removed
+       1     253        5        1      active sync   /dev/dm-5
+`
+	links := map[string]string{
+		"/dev/mapper/lun42": "/dev/dm-9",
+		"/dev/mapper/lun43": "/dev/dm-5",
+		"/dev/mapper/other": "/dev/dm-10",
+		"/dev/mapper/blank": "/dev/dm-11",
+		"/dev/dm-5":         "/dev/dm-5",
+	}
+	resolve := func(p string) (string, error) {
+		if r, ok := links[p]; ok {
+			return r, nil
+		}
+		return "", errors.New("no such device")
+	}
+	arrays := map[string]string{
+		"/dev/mapper/lun42": "A3787A83:FACE569A:4529876E:CF84AC40",
+		"/dev/mapper/other": "99e6d55c:2d847b20:dde16f43:166e6abc",
+	}
+	arrayUUIDOf := func(p string) (string, error) {
+		if u, ok := arrays[p]; ok {
+			return u, nil
+		}
+		return "", errors.New("no md superblock read")
+	}
+	configured := []string{"/dev/mapper/lun42", "/dev/mapper/lun43", "/dev/mapper/other", "/dev/mapper/blank", "/dev/mapper/gone"}
+	got := absentLegs(detail, configured, uuid, resolve, arrayUUIDOf, plog.NewDefaultLogger())
+	assert.Equal(t, []string{"/dev/mapper/lun42"}, got)
+	assert.Empty(t, absentLegs(detail, nil, uuid, resolve, arrayUUIDOf, plog.NewDefaultLogger()), "no configured leg, nothing added back")
 }
