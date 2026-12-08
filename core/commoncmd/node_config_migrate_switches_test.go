@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/opensvc/om3/v3/core/client"
+	"github.com/opensvc/om3/v3/core/rawconfig"
 )
 
 // fakeSwitchAPI is the api a node switch migration talks to: the nodes and
@@ -69,6 +70,9 @@ func newFakeSwitchAPI(t *testing.T, f *fakeSwitchAPI) *client.T {
 	t.Helper()
 	f.created = make(map[string]string)
 	f.patched = make(map[string][]string)
+	// The migration keeps the configurations it changes under the backup
+	// directory, which is not the one of the node the test runs on.
+	t.Cleanup(rawconfig.ReloadForTest(t.TempDir()))
 	srv := httptest.NewUnstartedServer(f)
 	srv.EnableHTTP2 = true
 	srv.StartTLS()
@@ -96,7 +100,9 @@ func TestNodeSwitchesBecomeObjects(t *testing.T) {
 		"[switch#same]\ntype = brocade\nusername = admin\n\n" +
 		"[switch#other]\ntype = brocade\nusername = admin\n"
 	cmd := &CmdNodeConfigMigrate{Switches: true}
-	require.NoError(t, cmd.migrateNodeSwitches(c, "n2", "", []byte(conf)))
+	changed, err := cmd.migrateNodeSwitches(c, "n2", "", []byte(conf))
+	require.NoError(t, err)
+	assert.True(t, changed)
 
 	assert.Equal(t, map[string]string{"new": "[DEFAULT]\ntype = brocade\nusername = admin\nkey = /root/.ssh/sw\nnodes = n2\n"}, f.created)
 	assert.Equal(t, map[string][]string{"same": {"nodes=n1 n2"}}, f.patched)
@@ -109,9 +115,13 @@ func TestNodeSwitchesWaitForTheAgentsAndTheOption(t *testing.T) {
 	conf := []byte("[switch#sw1]\ntype = brocade\nusername = admin\n")
 	f := &fakeSwitchAPI{compat: 2, objects: map[string]string{}}
 	c := newFakeSwitchAPI(t, f)
-	require.NoError(t, (&CmdNodeConfigMigrate{Switches: true}).migrateNodeSwitches(c, "n2", "", conf))
+	changed, err := (&CmdNodeConfigMigrate{Switches: true}).migrateNodeSwitches(c, "n2", "", conf)
+	require.NoError(t, err)
+	assert.False(t, changed, "sections kept are not migrated")
 	assert.Empty(t, f.created)
 	assert.Empty(t, f.nodeDels)
 
-	require.NoError(t, (&CmdNodeConfigMigrate{}).migrateNodeSwitches(nil, "n2", "", conf))
+	changed, err = (&CmdNodeConfigMigrate{}).migrateNodeSwitches(nil, "n2", "", conf)
+	require.NoError(t, err)
+	assert.False(t, changed, "sections listed are not migrated")
 }

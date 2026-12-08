@@ -53,6 +53,19 @@ type configRefusal struct {
 	err    error
 }
 
+// Error makes the refusal the error an update is refused with, so the status
+// of the refusal reaches the caller answering it: an answer worked out from
+// what the error wraps is an internal error for every refusal wrapping none
+// of the errors the caller knows, as the one of the certificate names was.
+func (r *configRefusal) Error() string {
+	return r.err.Error()
+}
+
+// Unwrap lets a caller tell the refusal by the error it was made for.
+func (r *configRefusal) Unwrap() error {
+	return r.err
+}
+
 // newConfigCheck returns the checks of a write of the configuration of p,
 // and with collect, the checks of its dry run, or of the validation of a
 // draft.

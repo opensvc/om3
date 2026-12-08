@@ -53,8 +53,11 @@ func TestMigrateListenerCertV2ReadError(t *testing.T) {
 	clusterPath := naming.Path{Namespace: naming.NsSys, Kind: naming.KindCcfg, Name: "cluster"}
 	cmd := &CmdObjectConfigMigrate{}
 
-	assert.NoError(t, cmd.migrateListenerCertV2(c, clusterPath, []byte("[cluster]\nname = c1\n")), "no certificate")
+	changed, err := cmd.migrateListenerCertV2(c, clusterPath, []byte("[cluster]\nname = c1\n"))
+	assert.NoError(t, err, "no certificate")
+	assert.False(t, changed, "no certificate")
 
 	code = http.StatusInternalServerError
-	assert.Error(t, cmd.migrateListenerCertV2(c, clusterPath, []byte("[cluster]\nname = c1\n")), "a certificate not read")
+	_, err = cmd.migrateListenerCertV2(c, clusterPath, []byte("[cluster]\nname = c1\n"))
+	assert.Error(t, err, "a certificate not read")
 }

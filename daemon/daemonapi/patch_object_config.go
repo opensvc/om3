@@ -192,18 +192,42 @@ func refuseSizeWhileResizing(p naming.Path, sets keyop.L) error {
 	return nil
 }
 
-// configUpdateProblem answers the refusal of a configuration update.
+// configUpdateProblem answers the refusal of a configuration update, or its
+// failure. A refusal of the checks is answered as the write of the whole
+// file answers it, with its own status, title and detail.
 func configUpdateProblem(ctx echo.Context, err error) error {
+	var refusal *configRefusal
+	if errors.As(err, &refusal) {
+		return JSONProblemf(ctx, refusal.status, refusal.title, "%s", refusal.detail)
+	}
+	status := configUpdateStatus(err)
+	title := "Update config"
 	switch {
-	case errors.Is(err, ErrDenied) || errors.Is(err, ErrClaimOverrun):
-		return JSONProblemf(ctx, http.StatusForbidden, "Forbidden", "%s", err)
-	case errors.Is(err, ErrInvalidConfig), errors.Is(err, xconfig.ErrUnknownType):
-		return JSONProblemf(ctx, http.StatusBadRequest, "Update config", "%s", err)
+	case status == http.StatusForbidden:
+		title = "Forbidden"
 	case errors.Is(err, ErrHoldConflict):
-		return JSONProblemf(ctx, http.StatusConflict, api.ProblemTitleHeld, "%s", err)
-	case errors.Is(err, ErrConfigChanged):
-		return JSONProblemf(ctx, http.StatusConflict, "Update config", "%s", err)
+		title = api.ProblemTitleHeld
+	}
+	return JSONProblemf(ctx, status, title, "%s", err)
+}
+
+// configUpdateStatus returns the status the error of a configuration update
+// is answered with: the one of the refusal for a refusal of the checks,
+// whatever its error wraps, so a check added later is answered as it says
+// without a word here. The other errors are told by what they wrap, and one
+// wrapping nothing known is a failure of the update itself.
+func configUpdateStatus(err error) int {
+	var refusal *configRefusal
+	switch {
+	case errors.As(err, &refusal):
+		return refusal.status
+	case errors.Is(err, ErrDenied) || errors.Is(err, ErrClaimOverrun):
+		return http.StatusForbidden
+	case errors.Is(err, ErrInvalidConfig), errors.Is(err, xconfig.ErrUnknownType):
+		return http.StatusBadRequest
+	case errors.Is(err, ErrHoldConflict), errors.Is(err, ErrConfigChanged):
+		return http.StatusConflict
 	default:
-		return JSONProblemf(ctx, http.StatusInternalServerError, "Update config", "%s", err)
+		return http.StatusInternalServerError
 	}
 }

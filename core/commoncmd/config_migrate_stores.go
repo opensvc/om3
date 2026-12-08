@@ -43,6 +43,10 @@ type storeSource struct {
 	section string
 	cfg     *xconfig.T
 	target  naming.Path
+
+	// raw is the configuration holding the section, as it was read: what
+	// is kept before the section is deleted from it.
+	raw []byte
 }
 
 // describe is the section of the source, as the messages of the migration
@@ -65,26 +69,26 @@ func (t storeSource) ref() string {
 
 // migrateStores writes the stores of the cluster configuration and of the
 // secs as store objects, rewrites the references of the objects to them, and
-// deletes the sections.
+// deletes the sections. It says whether it had a store to migrate.
 //
 // It is refused while a node of the cluster runs an agent that does not
 // know the store kind: that node reads the sections, and a section deleted
 // under it would leave its syncs with no store. The objects are created
 // first, the references written next, the sections deleted last: a node
 // reads a store, by its section or by its object, at every step.
-func (t *CmdObjectConfigMigrate) migrateStores(c *client.T, cluster []byte) error {
+func (t *CmdObjectConfigMigrate) migrateStores(c *client.T, cluster []byte) (bool, error) {
 	clusterCfg, err := xconfig.NewObject("", cluster)
 	if err != nil {
-		return fmt.Errorf("cluster: %w", err)
+		return false, fmt.Errorf("cluster: %w", err)
 	}
 	paths, err := objectselector.New("**", objectselector.WithClient(c)).MustExpand()
 	if err != nil {
-		return err
+		return false, err
 	}
 	sources := make([]storeSource, 0)
 	for _, section := range clusterCfg.SectionStrings() {
 		if name, ok := cutStoreSection(section); ok {
-			sources = append(sources, storeSource{section: section, cfg: clusterCfg, target: naming.Path{Namespace: naming.NsSys, Kind: naming.KindStore, Name: name}})
+			sources = append(sources, storeSource{section: section, cfg: clusterCfg, raw: cluster, target: naming.Path{Namespace: naming.NsSys, Kind: naming.KindStore, Name: name}})
 		}
 	}
 	for _, p := range paths {
@@ -101,22 +105,22 @@ func (t *CmdObjectConfigMigrate) migrateStores(c *client.T, cluster []byte) erro
 		}
 		for _, section := range cfg.SectionStrings() {
 			if name, ok := cutStoreSection(section); ok {
-				sources = append(sources, storeSource{from: p, section: section, cfg: cfg, target: naming.Path{Namespace: p.Namespace, Kind: naming.KindStore, Name: name}})
+				sources = append(sources, storeSource{from: p, section: section, cfg: cfg, raw: b, target: naming.Path{Namespace: p.Namespace, Kind: naming.KindStore, Name: name}})
 			}
 		}
 	}
 	if len(sources) == 0 {
-		return nil
+		return false, nil
 	}
 	refs := make([]string, len(sources))
 	for i, src := range sources {
 		refs[i] = src.ref()
 	}
 	if behind, err := nodesBehindCompat(c, node.CompatStoreKind); err != nil {
-		return err
+		return false, err
 	} else if len(behind) > 0 {
 		fmt.Printf("the stores %s are kept as sections: the nodes %s run an agent not knowing the store kind, upgrade them and migrate again\n", strings.Join(refs, ", "), strings.Join(behind, ", "))
-		return nil
+		return false, nil
 	}
 	migrated := make([]storeSource, 0, len(sources))
 	targets := make(map[naming.Path]storeSource)
@@ -128,7 +132,7 @@ func (t *CmdObjectConfigMigrate) migrateStores(c *client.T, cluster []byte) erro
 		targets[src.target] = src
 		ok, err := t.createStoreObject(c, src)
 		if err != nil {
-			return err
+			return len(migrated) > 0, err
 		}
 		if ok {
 			migrated = append(migrated, src)
@@ -139,16 +143,18 @@ func (t *CmdObjectConfigMigrate) migrateStores(c *client.T, cluster []byte) erro
 			continue
 		}
 		if err := t.rewriteStoreReferences(c, p, migrated); err != nil {
-			return err
+			return len(migrated) > 0, err
 		}
 	}
 	deletes := make(map[naming.Path][]string)
+	raws := make(map[naming.Path][]byte)
 	for _, src := range migrated {
 		owner := src.from
 		if owner.IsZero() {
 			owner = naming.Cluster
 		}
 		deletes[owner] = append(deletes[owner], src.section)
+		raws[owner] = src.raw
 	}
 	for owner, sections := range deletes {
 		for _, section := range sections {
@@ -157,11 +163,16 @@ func (t *CmdObjectConfigMigrate) migrateStores(c *client.T, cluster []byte) erro
 		if t.DryRun {
 			continue
 		}
+		// A section deleted is gone from the configuration holding it,
+		// the cluster one or a sec: a copy is kept first.
+		if err := t.kept.keep(objectBackupName(owner), owner.String(), owner.String()+": ", raws[owner]); err != nil {
+			return len(migrated) > 0, err
+		}
 		if err := patchConfig(c, owner, nil, sections); err != nil {
-			return err
+			return len(migrated) > 0, err
 		}
 	}
-	return nil
+	return len(migrated) > 0, nil
 }
 
 // nodesBehindCompat returns the nodes whose agent says a compatibility level
@@ -376,11 +387,9 @@ func (t *CmdObjectConfigMigrate) rewriteStoreReferences(c *client.T, p naming.Pa
 	if t.DryRun {
 		return nil
 	}
-	backup, err := backupConfig(objectBackupName(p), b)
-	if err != nil {
-		return fmt.Errorf("%s: keep a copy of the configuration before changing it: %w", p, err)
+	if err := t.kept.keep(objectBackupName(p), p.String(), prefix, b); err != nil {
+		return err
 	}
-	fmt.Printf("%sthe configuration as it was is kept in %s\n", prefix, backup)
 	return patchConfig(c, p, sets, nil)
 }
 

@@ -162,14 +162,8 @@ func writeResizeTarget(eCtx echo.Context, p naming.Path, size string) (time.Time
 	if err := refuseSizeWhileResizing(p, sets); err != nil {
 		return updatedAt, http.StatusConflict, err
 	}
-	if _, err := configUpdate(eCtx, log, p, nil, nil, sets, false); errors.Is(err, ErrDenied) || errors.Is(err, ErrClaimOverrun) {
-		return updatedAt, http.StatusForbidden, err
-	} else if errors.Is(err, ErrInvalidConfig) {
-		return updatedAt, http.StatusBadRequest, err
-	} else if errors.Is(err, ErrConfigChanged) {
-		return updatedAt, http.StatusConflict, err
-	} else if err != nil {
-		return updatedAt, http.StatusInternalServerError, err
+	if _, err := configUpdate(eCtx, log, p, nil, nil, sets, false); err != nil {
+		return updatedAt, configUpdateStatus(err), err
 	}
 	if mtime := file.ModTime(p.ConfigFile()); !mtime.IsZero() {
 		updatedAt = mtime

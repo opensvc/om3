@@ -50,14 +50,16 @@ type pendingConfigUpdate struct {
 // caller can do what the write depends on between the checks and the write.
 // With force, root writes a change a resource up would leak by.
 //
-// The error is the first refusal of the checks, or the failure of one.
+// The error is the first refusal of the checks, a *configRefusal carrying
+// the status it is answered with, or the failure of one: configUpdateStatus
+// tells them apart.
 func prepareConfigUpdate(ctx echo.Context, log *plog.Logger, p naming.Path, deletes []string, unsets []key.T, sets []keyop.T, force bool) (*pendingConfigUpdate, error) {
 	check := &configCheck{ctx: ctx, p: p}
 	u, err := planConfigUpdate(check, log, deletes, unsets, sets, force)
 	if err != nil {
 		return nil, err
 	} else if check.refused() {
-		return nil, check.refusal.err
+		return nil, check.refusal
 	}
 	return u, nil
 }

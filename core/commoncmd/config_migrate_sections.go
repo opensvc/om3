@@ -117,7 +117,8 @@ func (k sectionKind) sameOptions(cfg, cluster *xconfig.T, section string) bool {
 
 // migrateSections writes the <kind>#<name> sections of the cluster
 // configuration as objects of the system namespace, and deletes the
-// sections, when the user opts in. Otherwise it lists them.
+// sections, when the user opts in. Otherwise it lists them. It says whether
+// it had a section to migrate.
 //
 // The references name the objects by their name, which names the object
 // once it exists, so no reference is written. It is refused while a node
@@ -125,10 +126,10 @@ func (k sectionKind) sameOptions(cfg, cluster *xconfig.T, section string) bool {
 // and a section deleted under it would leave it with nothing. The objects
 // are created first and the sections deleted next: a node reads each, by
 // its section or by its object, at every step.
-func (t *CmdObjectConfigMigrate) migrateSections(c *client.T, cluster []byte, k sectionKind, asked bool) error {
+func (t *CmdObjectConfigMigrate) migrateSections(c *client.T, cluster []byte, k sectionKind, asked bool) (bool, error) {
 	cfg, err := xconfig.NewObject("", cluster)
 	if err != nil {
-		return fmt.Errorf("cluster: %w", err)
+		return false, fmt.Errorf("cluster: %w", err)
 	}
 	prefix := k.kind.String() + "#"
 	sections := make([]string, 0)
@@ -140,39 +141,44 @@ func (t *CmdObjectConfigMigrate) migrateSections(c *client.T, cluster []byte, k 
 		}
 	}
 	if len(sections) == 0 {
-		return nil
+		return false, nil
 	}
 	if !asked {
 		fmt.Printf("the %s %s are kept as sections of the cluster configuration: %s makes them system/%s objects\n", k.plural, strings.Join(names, ", "), k.flag, k.kind)
-		return nil
+		return false, nil
 	}
 	if behind, err := nodesBehindCompat(c, k.compat); err != nil {
-		return err
+		return false, err
 	} else if len(behind) > 0 {
 		fmt.Printf("the %s %s are kept as sections: the nodes %s run an agent not knowing the %s kind, upgrade them and migrate again\n", k.plural, strings.Join(names, ", "), strings.Join(behind, ", "), k.kind)
-		return nil
+		return false, nil
 	}
 	deletes := make([]string, 0, len(sections))
 	for i, section := range sections {
 		p := naming.Path{Namespace: naming.NsSys, Kind: k.kind, Name: names[i]}
 		ok, err := t.createSectionObject(c, k, p, cfg, section)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if ok {
 			deletes = append(deletes, section)
 		}
 	}
 	if len(deletes) == 0 {
-		return nil
+		return false, nil
 	}
 	for _, section := range deletes {
 		fmt.Printf("%s: delete %s\n", naming.Cluster, section)
 	}
 	if t.DryRun {
-		return nil
+		return true, nil
 	}
-	return patchConfig(c, naming.Cluster, nil, deletes)
+	// A section deleted is gone from the cluster configuration as a keyword
+	// the rules rewrite is: the same copy is kept first.
+	if err := t.kept.keep(objectBackupName(naming.Cluster), naming.Cluster.String(), naming.Cluster.String()+": ", cluster); err != nil {
+		return true, err
+	}
+	return true, patchConfig(c, naming.Cluster, nil, deletes)
 }
 
 // createSectionObject creates the object p of the section, unless it
