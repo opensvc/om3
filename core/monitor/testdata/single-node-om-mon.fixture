@@ -11,7 +11,7 @@ Nodes               node3
   load15m         | 0.1      
   mem             | 26%1.94g 
   swap            | 0%1.92g  
-  compat    warn  | ?        
+  compat    warn  | 2        
  state            | *        
                              
 Objects ~ *         node3    

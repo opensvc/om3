@@ -593,7 +593,7 @@
           "version": "v3.0.0-alpha10-466-g85614ef4",
           "api": "",
           "config_compat": 0,
-          "data_compat": 2
+          "data_compat": 0
         },
         "instance": {
           "cluster": {
