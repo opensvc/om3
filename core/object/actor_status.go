@@ -231,7 +231,8 @@ func overallContribution(group driver.Group, s status.T) status.T {
 // its group. The optional resources count too, as the group says what its
 // resources are. A disabled resource, or one tagged nostatus, is n/a and adds
 // nothing, as to the avail status, but the group is said, n/a, as the
-// instance has resources of it.
+// instance has resources of it. So does a resource whose configuration is
+// in error, which is undef.
 func addStatusGroup(data *instance.Status, group driver.Group, s status.T) {
 	groupStatus, ok := data.StatusGroup[group.String()]
 	if !ok {
@@ -333,6 +334,10 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 			}
 			mu.Lock()
 			data.Resources[r.RID()] = resourceStatus
+			// The resource is undef and adds nothing, as to the avail
+			// status, but its group is said, as the instance has
+			// resources of it.
+			addStatusGroup(data, r.ID().DriverGroup(), resourceStatus.Status)
 			mu.Unlock()
 			return nil
 		}
