@@ -556,7 +556,17 @@ func (t *T) provisionDefined(ctx context.Context, args []string) error {
 	if err := t.defineFile(ctx, f.Name()); err != nil {
 		return err
 	}
-	return t.start(ctx)
+	if err := t.start(ctx); err != nil {
+		// virt-install starts the guest before it defines it, and leaves
+		// no domain of a guest that did not start: a definition left here
+		// would say the guest provisioned to the next provision, which
+		// would make nothing of the command, changed or not.
+		if uerr := t.undefine(ctx); uerr != nil {
+			t.Log().Warnf("undefine the guest that did not start: %s", uerr)
+		}
+		return err
+	}
+	return nil
 }
 
 var _ resource.ProvisionStarter = (*T)(nil)

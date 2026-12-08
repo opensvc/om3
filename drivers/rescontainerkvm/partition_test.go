@@ -298,3 +298,37 @@ func TestProvisionDefinedRefusesWhatIsNotOneDomain(t *testing.T) {
 	assert.ErrorContains(t, err, "printed 2 domains")
 	assert.NoFileExists(t, callsFile)
 }
+
+// A guest defined that does not start is undefined, as virt-install leaves
+// no domain of a guest it could not start: left defined, the next provision
+// reads the guest as provisioned and makes nothing. The error is the one of
+// the start.
+func TestProvisionDefinedUndefinesAGuestThatDoesNotStart(t *testing.T) {
+	r, _ := newCappedGuest(t, 2<<30, claim.Unbounded)
+	callsFile, _ := fakeOldVirtInstall(t)
+	virsh := `#!/bin/sh
+echo "virsh $*" >> ` + callsFile + `
+case "$1" in
+start|create) echo "error: Failed to start domain" >&2; exit 1;;
+esac
+`
+	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(callsFile), "virsh"), []byte(virsh), 0755))
+	startTimeout := time.Minute
+	r.StartTimeout = &startTimeout
+	previousXML, previousConfigDir := hasVirtInstXML, configDir
+	hasVirtInstXML, configDir = func() bool { return false }, t.TempDir()
+	t.Cleanup(func() { hasVirtInstXML, configDir = previousXML, previousConfigDir })
+	require.NoError(t, os.WriteFile(r.configFile(), []byte("<domain/>"), 0600))
+
+	args := []string{"virt-install", "--name", r.Name, "--import", "--disk", "/dev/vg/lv", "--noautoconsole"}
+	err := r.provisionDefined(context.Background(), args)
+	require.Error(t, err)
+
+	b, rerr := os.ReadFile(callsFile)
+	require.NoError(t, rerr)
+	calls := strings.Split(strings.TrimSpace(string(b)), "\n")
+	require.Len(t, calls, 4)
+	assert.True(t, strings.HasPrefix(calls[1], "virsh define "), calls[1])
+	assert.True(t, strings.HasPrefix(calls[2], "virsh start ") || strings.HasPrefix(calls[2], "virsh create "), calls[2])
+	assert.Equal(t, "virsh undefine "+r.Name, calls[3], "no storage option: the disks are kept")
+}
