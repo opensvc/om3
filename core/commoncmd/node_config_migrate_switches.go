@@ -29,17 +29,17 @@ const nodeSwitchMigrationDoc = "With --switches, a switch#<name> section of the 
 // migrateNodeSwitches writes the switch#<name> sections of the configuration
 // b of the node as switch objects of the system namespace, whose nodes
 // keyword names the node, and deletes the sections, when the user opts in.
-// Otherwise it lists them.
+// Otherwise it lists them. It says whether it had a section to migrate.
 //
 // The nodes of v2 each declared, in their own configuration, the switches
 // they reached, the same switch in several of them: the first section makes
 // the object, and the next ones, saying the same keywords, add their node to
 // it. A section saying other keywords is kept, as it names another switch
 // under the same name, or the same one differently, which the user sorts.
-func (t *CmdNodeConfigMigrate) migrateNodeSwitches(c *client.T, nodename, prefix string, b []byte) error {
+func (t *CmdNodeConfigMigrate) migrateNodeSwitches(c *client.T, nodename, prefix string, b []byte) (bool, error) {
 	cfg, err := xconfig.NewObject("", b)
 	if err != nil {
-		return fmt.Errorf("%s: %w", nodename, err)
+		return false, fmt.Errorf("%s: %w", nodename, err)
 	}
 	sections := make([]string, 0)
 	names := make([]string, 0)
@@ -50,48 +50,53 @@ func (t *CmdNodeConfigMigrate) migrateNodeSwitches(c *client.T, nodename, prefix
 		}
 	}
 	if len(sections) == 0 {
-		return nil
+		return false, nil
 	}
 	k := switchSectionKind
 	if !t.Switches {
 		fmt.Printf("%sthe switches %s are kept as sections of the node configuration: %s makes them system/switch objects\n", prefix, strings.Join(names, ", "), k.flag)
-		return nil
+		return false, nil
 	}
 	if behind, err := nodesBehindCompat(c, k.compat); err != nil {
-		return err
+		return false, err
 	} else if len(behind) > 0 {
 		fmt.Printf("%sthe switches %s are kept as sections: the nodes %s run an agent not knowing the switch kind, upgrade them and migrate again\n", prefix, strings.Join(names, ", "), strings.Join(behind, ", "))
-		return nil
+		return false, nil
 	}
 	deletes := make([]string, 0, len(sections))
 	for i, section := range sections {
 		p := naming.Path{Namespace: naming.NsSys, Kind: naming.KindSwitch, Name: names[i]}
 		ok, err := t.nodeSwitchObject(c, nodename, p, cfg, section)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if ok {
 			deletes = append(deletes, section)
 		}
 	}
 	if len(deletes) == 0 {
-		return nil
+		return false, nil
 	}
 	for _, section := range deletes {
 		fmt.Printf("%s: delete %s\n", nodename, section)
 	}
 	if t.DryRun {
-		return nil
+		return true, nil
+	}
+	// A section deleted is gone from the node configuration as a keyword
+	// the rules rewrite is: the same copy is kept first.
+	if err := t.kept.keep(nodeBackupName(nodename), nodename, nodename+": ", b); err != nil {
+		return true, err
 	}
 	resp, err := c.PatchNodeConfigWithResponse(context.Background(), nodename, &api.PatchNodeConfigParams{Delete: &deletes})
 	if err != nil {
-		return fmt.Errorf("%s: %w", nodename, err)
+		return true, fmt.Errorf("%s: %w", nodename, err)
 	}
 	if resp.StatusCode() != 200 {
-		return fmt.Errorf("%s: %s: %s", nodename, resp.Status(), strings.TrimSpace(string(resp.Body)))
+		return true, fmt.Errorf("%s: %s: %s", nodename, resp.Status(), strings.TrimSpace(string(resp.Body)))
 	}
 	fmt.Printf("%s: committed\n", nodename)
-	return nil
+	return true, nil
 }
 
 // nodeSwitchObject makes the switch object p of the section of the node
@@ -144,6 +149,9 @@ func (t *CmdNodeConfigMigrate) nodeSwitchObject(c *client.T, nodename string, p 
 	fmt.Printf("%sexists with the same keywords: set %s, the %s section of %s migrated to it\n", prefix, set, section, nodename)
 	if t.DryRun {
 		return true, nil
+	}
+	if err := t.kept.keep(objectBackupName(p), p.String(), prefix, current); err != nil {
+		return false, err
 	}
 	if err := patchConfig(c, p, []string{set}, nil); err != nil {
 		return false, err

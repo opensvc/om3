@@ -41,7 +41,14 @@ type (
 		// Switches makes switch objects of the switch sections of
 		// the cluster configuration.
 		Switches bool
+
+		// kept are the copies of the configurations this run took.
+		kept configCopies
 	}
+
+	// configCopies are the configurations a run of a migration kept a
+	// copy of, by their name under the backup directory.
+	configCopies map[string]struct{}
 )
 
 // Run writes the configurations of the selected objects in the shape om reads
@@ -62,96 +69,110 @@ func (t *CmdObjectConfigMigrate) Run(kind string) error {
 		return err
 	}
 	for _, p := range paths {
-		if err := t.migrate(c, p, len(paths) > 1); err != nil {
+		if err := t.migratePath(c, p, len(paths) > 1); err != nil {
 			return err
-		}
-		if p.Kind == naming.KindCcfg {
-			// The stores of the cluster configuration become objects,
-			// read after the rules wrote what they changed.
-			b, err := configFile(c, p)
-			if err != nil {
-				return err
-			}
-			if err := t.migrateStores(c, b); err != nil {
-				return err
-			}
-			if b, err = configFile(c, p); err != nil {
-				return err
-			}
-			if err := t.migrateSections(c, b, networkSectionKind, t.Networks); err != nil {
-				return err
-			}
-			if b, err = configFile(c, p); err != nil {
-				return err
-			}
-			if err := t.migrateSections(c, b, arraySectionKind, t.Arrays); err != nil {
-				return err
-			}
-			if b, err = configFile(c, p); err != nil {
-				return err
-			}
-			if err := t.migrateSections(c, b, poolSectionKind, t.Pools); err != nil {
-				return err
-			}
-			if b, err = configFile(c, p); err != nil {
-				return err
-			}
-			if err := t.migrateSections(c, b, switchSectionKind, t.Switches); err != nil {
-				return err
-			}
-			if b, err = configFile(c, p); err != nil {
-				return err
-			}
-			if err := t.migrateListenerCertV2(c, p, b); err != nil {
-				return err
-			}
 		}
 	}
 	return nil
 }
 
-func (t *CmdObjectConfigMigrate) migrate(c *client.T, p naming.Path, prefixed bool) error {
+// migratePath migrates the configuration of the object p: its keywords by
+// the rules of its kind, and, for the cluster configuration, its sections
+// and the listener certificate of v2.
+//
+// Whether there was nothing to migrate is said once, after the last of
+// them: said by the rules alone, it read as the verdict of the command above
+// the sections it migrated next.
+func (t *CmdObjectConfigMigrate) migratePath(c *client.T, p naming.Path, prefixed bool) error {
 	prefix := ""
 	if prefixed {
 		prefix = p.String() + ": "
 	}
-	b, err := configFile(c, p)
+	changed, err := t.migrate(c, p, prefix)
 	if err != nil {
 		return err
 	}
+	if p.Kind == naming.KindCcfg {
+		also, err := t.migrateCluster(c, p)
+		if err != nil {
+			return err
+		}
+		changed = changed || also
+	}
+	if !changed {
+		fmt.Printf("%snothing to migrate\n", prefix)
+	}
+	return nil
+}
+
+// migrateCluster makes objects of the sections of the cluster configuration
+// p, and lists the listener certificate of v2. It says whether any of them
+// had a change to make.
+//
+// The configuration is read again before each: the one before wrote what it
+// changed.
+func (t *CmdObjectConfigMigrate) migrateCluster(c *client.T, p naming.Path) (bool, error) {
+	phases := []func(b []byte) (bool, error){
+		// The stores of the cluster configuration become objects, read
+		// after the rules wrote what they changed.
+		func(b []byte) (bool, error) { return t.migrateStores(c, b) },
+		func(b []byte) (bool, error) { return t.migrateSections(c, b, networkSectionKind, t.Networks) },
+		func(b []byte) (bool, error) { return t.migrateSections(c, b, arraySectionKind, t.Arrays) },
+		func(b []byte) (bool, error) { return t.migrateSections(c, b, poolSectionKind, t.Pools) },
+		func(b []byte) (bool, error) { return t.migrateSections(c, b, switchSectionKind, t.Switches) },
+		func(b []byte) (bool, error) { return t.migrateListenerCertV2(c, p, b) },
+	}
+	changed := false
+	for _, phase := range phases {
+		b, err := configFile(c, p)
+		if err != nil {
+			return changed, err
+		}
+		ok, err := phase(b)
+		if err != nil {
+			return changed, err
+		}
+		changed = changed || ok
+	}
+	return changed, nil
+}
+
+// migrate applies the migration rules of its kind to the configuration of
+// the object p. It says whether they had a change to make.
+func (t *CmdObjectConfigMigrate) migrate(c *client.T, p naming.Path, prefix string) (bool, error) {
+	b, err := configFile(c, p)
+	if err != nil {
+		return false, err
+	}
 	o, err := object.New(p, object.WithConfigData(b), object.WithVolatile(true))
 	if err != nil {
-		return fmt.Errorf("%s: %w", p, err)
+		return false, fmt.Errorf("%s: %w", p, err)
 	}
 	configurer, ok := o.(object.Configurer)
 	if !ok {
-		return fmt.Errorf("%s: a %s has no configuration to migrate", p, p.Kind)
+		return false, fmt.Errorf("%s: a %s has no configuration to migrate", p, p.Kind)
 	}
 	m := object.MigrationRulesOf(p.Kind).Apply(configurer.Config())
 	sets, unsets, deletes, ok := showMigration(prefix, m)
 	if !ok || t.DryRun {
-		return nil
+		return ok, nil
 	}
-	backup, err := backupConfig(objectBackupName(p), b)
-	if err != nil {
-		// A change nothing can undo is not one to make: the configuration
-		// this rewrites is the only copy of what the object was.
-		return fmt.Errorf("%s: keep a copy of the configuration before changing it: %w", p, err)
+	if err := t.kept.keep(objectBackupName(p), p.String(), prefix, b); err != nil {
+		return true, err
 	}
-	fmt.Printf("%sthe configuration as it was is kept in %s\n", prefix, backup)
 	params := api.PatchObjectConfigParams{}
 	params.Set = &sets
 	params.Unset = &unsets
 	params.Delete = &deletes
 	response, err := c.PatchObjectConfigWithResponse(context.Background(), p.Namespace, p.Kind, p.Name, &params)
 	if err != nil {
-		return err
+		return true, err
 	}
 	switch response.StatusCode() {
 	case 200:
 		committed, err := response.JSON200.AsCommitted()
 		if err != nil {
-			return fmt.Errorf("%s: %w", p, err)
+			return true, fmt.Errorf("%s: %w", p, err)
 		}
 		if committed.IsChanged {
 			fmt.Printf("%scommitted\n", prefix)
@@ -159,21 +180,21 @@ func (t *CmdObjectConfigMigrate) migrate(c *client.T, p naming.Path, prefixed bo
 			fmt.Printf("%sunchanged\n", prefix)
 		}
 	case 400:
-		return fmt.Errorf("%s: %s", p, *response.JSON400)
+		return true, fmt.Errorf("%s: %s", p, *response.JSON400)
 	case 401:
-		return fmt.Errorf("%s: %s", p, *response.JSON401)
+		return true, fmt.Errorf("%s: %s", p, *response.JSON401)
 	case 403:
-		return fmt.Errorf("%s: %s", p, *response.JSON403)
+		return true, fmt.Errorf("%s: %s", p, *response.JSON403)
 	case 404:
-		return fmt.Errorf("%s: %s", p, *response.JSON404)
+		return true, fmt.Errorf("%s: %s", p, *response.JSON404)
 	case 409:
-		return fmt.Errorf("%s: %s", p, *response.JSON409)
+		return true, fmt.Errorf("%s: %s", p, *response.JSON409)
 	case 500:
-		return fmt.Errorf("%s: %s", p, *response.JSON500)
+		return true, fmt.Errorf("%s: %s", p, *response.JSON500)
 	default:
-		return fmt.Errorf("%s: unexpected response: %s", p, response.Status())
+		return true, fmt.Errorf("%s: unexpected response: %s", p, response.Status())
 	}
-	return nil
+	return true, nil
 }
 
 // errConfigNotFound is the error of configFile for an object the node has
@@ -200,13 +221,13 @@ func configFile(c *client.T, p naming.Path) ([]byte, error) {
 
 // showMigration prints what a migration changes, and what it refuses, and
 // returns the changes as the parameters of a configuration update. It
-// returns false when there is nothing to change.
+// returns false when there is nothing to change, which its caller says once
+// it knows nothing else of the command has a change to make.
 func showMigration(prefix string, m object.Migration) (sets, unsets, deletes []string, ok bool) {
 	for _, s := range m.Refusals {
 		fmt.Printf("%s%s\n", prefix, s)
 	}
 	if len(m.Sets) == 0 && len(m.Unsets) == 0 && len(m.Deletes) == 0 {
-		fmt.Printf("%snothing to migrate\n", prefix)
 		return nil, nil, nil, false
 	}
 	for _, s := range m.Notes {
@@ -278,6 +299,32 @@ func objectBackupName(p naming.Path) string {
 		return rel
 	}
 	return filepath.Base(name)
+}
+
+// keep keeps a copy of the configuration b of owner, under the backup
+// directory at name, before the first change the run makes to it, and
+// prints where.
+//
+// A configuration the run changed already is not copied again: the copy it
+// has is the configuration as it was before the migration, where a later
+// phase reads it changed, and a copy taken within the same second has the
+// same name, which would replace the first.
+func (t *configCopies) keep(name, owner, prefix string, b []byte) error {
+	if _, ok := (*t)[name]; ok {
+		return nil
+	}
+	backup, err := backupConfig(name, b)
+	if err != nil {
+		// A change nothing can undo is not one to make: the configuration
+		// this rewrites is the only copy of what it was.
+		return fmt.Errorf("%s: keep a copy of the configuration before changing it: %w", owner, err)
+	}
+	if *t == nil {
+		*t = make(configCopies)
+	}
+	(*t)[name] = struct{}{}
+	fmt.Printf("%sthe configuration as it was is kept in %s\n", prefix, backup)
+	return nil
 }
 
 // backupConfig keeps a configuration as it is now, under the backup directory

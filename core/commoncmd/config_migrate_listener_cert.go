@@ -58,31 +58,32 @@ func listenerCertV2Sets(clusterCfg, certCfg *xconfig.T, cert naming.Path, cluste
 // migrateListenerCertV2 lists the listener certificate of a v2 cluster in
 // listener.tls_secs, its ca set to the one of v3: see listenerCertV2Sets.
 // The listener of v3 presents system/sec/cert to the clients asking no other
-// name, which names the cluster nodes the peers verify.
-func (t *CmdObjectConfigMigrate) migrateListenerCertV2(c *client.T, clusterPath naming.Path, cluster []byte) error {
+// name, which names the cluster nodes the peers verify. It says whether it
+// had a change to make.
+func (t *CmdObjectConfigMigrate) migrateListenerCertV2(c *client.T, clusterPath naming.Path, cluster []byte) (bool, error) {
 	clusterCfg, err := xconfig.NewObject("", cluster)
 	if err != nil {
-		return fmt.Errorf("cluster: %w", err)
+		return false, fmt.Errorf("cluster: %w", err)
 	}
 	clusterName, _ := clusterCfg.GetStrict(keyClusterName)
 	if clusterName == "" {
-		return nil
+		return false, nil
 	}
 	cert := naming.Path{Namespace: naming.NsSys, Kind: naming.KindSec, Name: "cert-" + clusterName}
 	b, err := configFile(c, cert)
 	if errors.Is(err, errConfigNotFound) {
 		// No listener certificate of v2.
-		return nil
+		return false, nil
 	} else if err != nil {
-		return err
+		return false, err
 	}
 	certCfg, err := xconfig.NewObject("", b)
 	if err != nil {
-		return fmt.Errorf("%s: %w", cert, err)
+		return false, fmt.Errorf("%s: %w", cert, err)
 	}
 	clusterSets, certSets := listenerCertV2Sets(clusterCfg, certCfg, cert, clusterName)
 	if len(clusterSets) == 0 && len(certSets) == 0 {
-		return nil
+		return false, nil
 	}
 	for _, s := range certSets {
 		fmt.Printf("%s: set %s, the authority of v3\n", cert, s)
@@ -91,27 +92,23 @@ func (t *CmdObjectConfigMigrate) migrateListenerCertV2(c *client.T, clusterPath 
 		fmt.Printf("%s: set %s, %s presented to the clients asking one of its names\n", clusterPath, s, cert)
 	}
 	if t.DryRun {
-		return nil
+		return true, nil
 	}
 	if len(certSets) > 0 {
-		backup, err := backupConfig(objectBackupName(cert), b)
-		if err != nil {
-			return fmt.Errorf("%s: keep a copy of the configuration before changing it: %w", cert, err)
+		if err := t.kept.keep(objectBackupName(cert), cert.String(), cert.String()+": ", b); err != nil {
+			return true, err
 		}
-		fmt.Printf("%s: the configuration as it was is kept in %s\n", cert, backup)
 		if err := patchConfig(c, cert, certSets, nil); err != nil {
-			return err
+			return true, err
 		}
 	}
 	if len(clusterSets) > 0 {
-		backup, err := backupConfig(objectBackupName(clusterPath), cluster)
-		if err != nil {
-			return fmt.Errorf("%s: keep a copy of the configuration before changing it: %w", clusterPath, err)
+		if err := t.kept.keep(objectBackupName(clusterPath), clusterPath.String(), clusterPath.String()+": ", cluster); err != nil {
+			return true, err
 		}
-		fmt.Printf("%s: the configuration as it was is kept in %s\n", clusterPath, backup)
 		if err := patchConfig(c, clusterPath, clusterSets, nil); err != nil {
-			return err
+			return true, err
 		}
 	}
-	return nil
+	return true, nil
 }

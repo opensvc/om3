@@ -33,8 +33,12 @@ func TestNetworkObjectConfig(t *testing.T) {
 // cluster is not asked anything.
 func TestNetworksAreMigratedOnlyWhenAsked(t *testing.T) {
 	cmd := CmdObjectConfigMigrate{}
-	assert.NoError(t, cmd.migrateSections(nil, []byte("[network#backend]\ntype = bridge\nnetwork = 10.100.0.0/16\n"), networkSectionKind, false))
-	assert.NoError(t, cmd.migrateSections(nil, []byte("[cluster]\nname = c1\n"), networkSectionKind, true), "no network section")
+	changed, err := cmd.migrateSections(nil, []byte("[network#backend]\ntype = bridge\nnetwork = 10.100.0.0/16\n"), networkSectionKind, false)
+	assert.NoError(t, err)
+	assert.False(t, changed, "a section listed is not one migrated")
+	changed, err = cmd.migrateSections(nil, []byte("[cluster]\nname = c1\n"), networkSectionKind, true)
+	assert.NoError(t, err, "no network section")
+	assert.False(t, changed, "no network section")
 }
 
 // The array object of a section holds its options as written, the keys of

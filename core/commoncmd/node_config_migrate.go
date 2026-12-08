@@ -22,6 +22,9 @@ type (
 		// Switches makes switch objects of the switch sections of the
 		// node configuration.
 		Switches bool
+
+		// kept are the copies of the configurations this run took.
+		kept configCopies
 	}
 )
 
@@ -65,8 +68,8 @@ func (t *CmdNodeConfigMigrate) migrate(c *client.T, nodename string, prefixed bo
 		return fmt.Errorf("%s: %w", nodename, err)
 	}
 	m := object.MigrateNodeConfig(n.Config())
-	sets, unsets, deletes, ok := showMigration(prefix, m)
-	if ok && !t.DryRun {
+	sets, unsets, deletes, changed := showMigration(prefix, m)
+	if changed && !t.DryRun {
 		if err := t.patchNode(c, nodename, prefix, b, sets, unsets, deletes); err != nil {
 			return err
 		}
@@ -74,19 +77,25 @@ func (t *CmdNodeConfigMigrate) migrate(c *client.T, nodename string, prefixed bo
 			return err
 		}
 	}
-	return t.migrateNodeSwitches(c, nodename, prefix, b)
+	switched, err := t.migrateNodeSwitches(c, nodename, prefix, b)
+	if err != nil {
+		return err
+	}
+	if !changed && !switched {
+		// Said once the switches are known to have none to migrate either:
+		// said by the rules alone, it read as the verdict of the command
+		// above the switches it migrated next.
+		fmt.Printf("%snothing to migrate\n", prefix)
+	}
+	return nil
 }
 
 // patchNode writes the changes of the migration rules to the configuration
 // b of the node, a copy of b kept first.
 func (t *CmdNodeConfigMigrate) patchNode(c *client.T, nodename, prefix string, b []byte, sets, unsets, deletes []string) error {
-	backup, err := backupConfig("node.conf."+nodename, b)
-	if err != nil {
-		// A change nothing can undo is not one to make: the configuration
-		// this rewrites is the only copy of what the node was.
-		return fmt.Errorf("%s: keep a copy of the configuration before changing it: %w", nodename, err)
+	if err := t.kept.keep(nodeBackupName(nodename), nodename, prefix, b); err != nil {
+		return err
 	}
-	fmt.Printf("%sthe configuration as it was is kept in %s\n", prefix, backup)
 	params := api.PatchNodeConfigParams{
 		Set:    &sets,
 		Unset:  &unsets,
@@ -115,6 +124,12 @@ func (t *CmdNodeConfigMigrate) patchNode(c *client.T, nodename, prefix string, b
 		return fmt.Errorf("%s: unexpected response: %s", nodename, response.Status())
 	}
 	return nil
+}
+
+// nodeBackupName is where the configuration of a node is kept under the
+// backup directory.
+func nodeBackupName(nodename string) string {
+	return "node.conf." + nodename
 }
 
 // nodeConfigFile is the configuration of a node, as the node has it.
