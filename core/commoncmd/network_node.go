@@ -118,9 +118,10 @@ func (t *CmdNetworkNodeList) get() (*api.NetworkNodeList, error) {
 	switch resp.StatusCode() {
 	case 200:
 		// The networks the selector names, as the path form "om
-		// system/network/backend1 node list" does: a network of the system
-		// namespace is named by its name, one of another by its path, and a
-		// network no node set up yet is an empty listing.
+		// system/network/backend1 node list" does: a network, an object of
+		// the system namespace only, is named by its name or its path
+		// system/network/<name>, and a network no node set up yet is an
+		// empty listing.
 		items, err := SelectNetworkRows(c, resp.JSON200.Items, func(item api.NetworkNode) string { return item.Name }, t.ObjectSelector)
 		if err != nil {
 			return nil, err

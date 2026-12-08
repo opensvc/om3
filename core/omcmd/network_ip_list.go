@@ -35,10 +35,11 @@ func (t *CmdNetworkIPList) Run() error {
 	switch resp.StatusCode() {
 	case 200:
 		// The addresses of the networks the selector names, as the path
-		// form "om system/network/backend1 ip list" does: a network of the
-		// system namespace is named by its name, one of another by its
-		// path. The selector names networks, not the objects holding the
-		// addresses, and a network holding none is an empty listing.
+		// form "om system/network/backend1 ip list" does: a network, an
+		// object of the system namespace only, is named by its name or its
+		// path system/network/<name>. The selector names networks, not the
+		// objects holding the addresses, and a network holding none is an
+		// empty listing.
 		items, err := commoncmd.SelectNetworkRows(c, resp.JSON200.Items, func(item api.NetworkIP) string { return item.Network.Name }, t.ObjectSelector)
 		if err != nil {
 			return err
