@@ -31,6 +31,7 @@ func (a *DaemonAPI) GetNodes(ctx echo.Context, params api.GetNodesParams) error 
 		}
 		monitor := node.MonitorData.GetByNode(config.Node)
 		status := node.StatusData.GetByNode(config.Node)
+		agent := node.AgentData.GetByNode(config.Node)
 		d := api.NodeItem{
 			Kind: "NodeItem",
 			Meta: api.NodeMeta{
@@ -76,12 +77,17 @@ func (a *DaemonAPI) GetNodes(ctx echo.Context, params api.GetNodesParams) error 
 				d.Data.Config.Labels[k] = v
 			}
 		}
+		if agent != nil {
+			d.Data.Agent = &api.NodeAgent{
+				Version:      agent.Version,
+				API:          agent.API,
+				ConfigCompat: agent.ConfigCompat,
+				DataCompat:   agent.DataCompat,
+			}
+		}
 		if status != nil {
 			d.Data.Status = &api.NodeStatus{
-				Agent:        status.Agent,
-				APIVersion:   status.APIVersion,
 				Arbitrators:  make(map[string]api.ArbitratorStatus),
-				Compat:       status.Compat,
 				FrozenAt:     status.FrozenAt,
 				Gen:          make(map[string]uint64),
 				IsLeader:     status.IsLeader,

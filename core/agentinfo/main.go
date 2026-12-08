@@ -65,6 +65,12 @@ const (
 // Level 2 names the maps in the singular, see CONTRIBUTING.md.
 const DataCompat uint64 = 2
 
+// DeepCopy returns a copy of t, which holds no reference.
+func (t *T) DeepCopy() *T {
+	v := *t
+	return &v
+}
+
 // Version returns the version of the agent.
 func Version() string {
 	return version.Version()

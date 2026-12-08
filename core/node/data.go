@@ -3,6 +3,7 @@ package node
 import (
 	"sync"
 
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/util/san"
 )
 
@@ -10,7 +11,7 @@ type (
 	Gen map[string]uint64
 
 	Dataer interface {
-		Config | Monitor | san.Paths | Stats | Status | Gen | PeerCompat
+		Config | Monitor | san.Paths | Stats | Status | Gen | PeerCompat | agentinfo.T
 	}
 
 	DataElement[T Dataer] struct {
@@ -31,12 +32,13 @@ type (
 
 var (
 	// _ ensures implements the deepCopyer[] interface.
-	_ deepCopyer[Config]    = (*Config)(nil)
-	_ deepCopyer[Monitor]   = (*Monitor)(nil)
-	_ deepCopyer[san.Paths] = (*san.Paths)(nil)
-	_ deepCopyer[Stats]     = (*Stats)(nil)
-	_ deepCopyer[Status]    = (*Status)(nil)
-	_ deepCopyer[Gen]       = (*Gen)(nil)
+	_ deepCopyer[Config]      = (*Config)(nil)
+	_ deepCopyer[Monitor]     = (*Monitor)(nil)
+	_ deepCopyer[san.Paths]   = (*san.Paths)(nil)
+	_ deepCopyer[Stats]       = (*Stats)(nil)
+	_ deepCopyer[Status]      = (*Status)(nil)
+	_ deepCopyer[Gen]         = (*Gen)(nil)
+	_ deepCopyer[agentinfo.T] = (*agentinfo.T)(nil)
 
 	// ConfigData is the package data holder for all nodes Configs
 	ConfigData *Data[Config]
@@ -59,6 +61,10 @@ var (
 	// CompatData is the package data holder for the data format level
 	// each peer says in its hb messages.
 	CompatData *Data[PeerCompat]
+
+	// AgentData is the package data holder for what the agent of each
+	// node is.
+	AgentData *Data[agentinfo.T]
 )
 
 func NewData[T Dataer]() *Data[T] {
@@ -110,6 +116,7 @@ func DropNode(nodename string) {
 	StatsData.Unset(nodename)
 	GenData.Unset(nodename)
 	CompatData.Unset(nodename)
+	AgentData.Unset(nodename)
 }
 
 // InitData reset package node data, it can be used for tests.
@@ -155,6 +162,12 @@ func InitData() {
 		defer CompatData.Unlock()
 	}
 	CompatData = NewData[PeerCompat]()
+
+	if AgentData != nil {
+		AgentData.Lock()
+		defer AgentData.Unlock()
+	}
+	AgentData = NewData[agentinfo.T]()
 }
 
 func (t *Gen) DeepCopy() *Gen {

@@ -15,7 +15,6 @@ import (
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/core/schedule"
-	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/util/file"
@@ -23,7 +22,6 @@ import (
 	"github.com/opensvc/om3/v3/util/label"
 	"github.com/opensvc/om3/v3/util/pubsub"
 	"github.com/opensvc/om3/v3/util/san"
-	"github.com/opensvc/om3/v3/util/version"
 )
 
 var startedAt = time.Now()
@@ -35,6 +33,7 @@ func newData() *data {
 
 	node.MonitorData.Set(localNode, &nodeData.Monitor)
 	node.StatusData.Set(localNode, &nodeData.Status)
+	node.AgentData.Set(localNode, &nodeData.Agent)
 	node.StatsData.Set(localNode, &nodeData.Stats)
 	node.ConfigData.Set(localNode, &nodeData.Config)
 	node.GenData.Set(localNode, &nodeData.Status.Gen)
@@ -91,6 +90,7 @@ func newNodeData(localNode string) node.Node {
 	frozen := file.ModTime(nodeFrozenFile)
 	now := time.Now()
 	nodeStatus := node.Node{
+		Agent: agentinfo.Local(),
 		Config: node.Config{
 			// use initial default value
 			Labels:          label.M{},
@@ -109,10 +109,7 @@ func newNodeData(localNode string) node.Node {
 		Status: node.Status{
 			// The node status the api serves from the start, before the
 			// node monitor publishes its own.
-			Agent:       version.Version(),
-			APIVersion:  api.Version(),
 			Arbitrators: map[string]node.ArbitratorStatus{},
-			Compat:      agentinfo.ConfigCompat,
 			FrozenAt:    frozen,
 			Gen:         node.Gen{localNode: 1},
 

@@ -38,14 +38,13 @@ func newTestT(spy *pubSpy) *T {
 }
 
 // The cluster is compatible while every peer says the data format level of
-// this node, whatever the compat of their agent, and is not once one says
-// another. A peer not heard yet, or forgotten, does not count.
+// this node, and is not once one says another. A peer not heard yet, or forgotten, does not count.
 func TestIsCompatIsTheDataLevelOfThePeers(t *testing.T) {
 	spy := &pubSpy{}
 	o := newTestT(spy)
-	o.onNodeStatusUpdated(&msgbus.NodeStatusUpdated{Node: "n1", Value: node.Status{Compat: 2}})
-	o.onNodeStatusUpdated(&msgbus.NodeStatusUpdated{Node: "n2", Value: node.Status{Compat: 1}})
-	assert.True(t, spy.last(t).Value.IsCompat, "the compat of the agents differ")
+	o.onNodeStatusUpdated(&msgbus.NodeStatusUpdated{Node: "n1", Value: node.Status{}})
+	o.onNodeStatusUpdated(&msgbus.NodeStatusUpdated{Node: "n2", Value: node.Status{}})
+	assert.True(t, spy.last(t).Value.IsCompat, "no peer says another level")
 
 	o.onHeartbeatPeerCompatUpdated(&msgbus.HeartbeatPeerCompatUpdated{Node: "n2", Value: node.PeerCompat{DataCompat: agentinfo.DataCompat}})
 	o.onHeartbeatPeerCompatUpdated(&msgbus.HeartbeatPeerCompatUpdated{Node: "n3"})

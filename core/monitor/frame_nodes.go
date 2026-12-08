@@ -332,11 +332,11 @@ func (f Frame) nodeDataCompat(n string) uint64 {
 
 func (f Frame) StrNodeVersion(n string) string {
 	if val, ok := f.Current.Cluster.Node[n]; ok {
-		if len(val.Status.Agent) == 40 {
+		if len(val.Agent.Version) == 40 {
 			// commit id => abbrev
-			return fmt.Sprintf("%s", val.Status.Agent[:8])
+			return fmt.Sprintf("%s", val.Agent.Version[:8])
 		}
-		return fmt.Sprintf("%s", val.Status.Agent)
+		return fmt.Sprintf("%s", val.Agent.Version)
 	}
 	return iconUndef
 }

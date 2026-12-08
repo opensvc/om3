@@ -404,7 +404,7 @@ func nodeItem(name string, data *clusterdump.Data) Item {
 		"name":          name,
 		"labels":        labels,
 		"env":           n.Config.Env,
-		"agent":         n.Status.Agent,
+		"agent":         n.Agent.Version,
 		"booted_at":     n.Status.BootedAt,
 		"frozen_at":     n.Status.FrozenAt,
 		"frozen_scope":  n.Status.FrozenScope,

@@ -1,4 +1,10 @@
 {
+  "agent": {
+    "version": "3.0-0",
+    "api": "",
+    "config_compat": 12,
+    "data_compat": 2
+  },
   "instance": {
     "foo": {
       "config": {
@@ -92,10 +98,8 @@
     "swap_total": 979
   },
   "status": {
-    "agent": "3.0-0",
     "api": 8,
     "arbitrator": {},
-    "compat": 12,
     "env": "",
     "frozen_at": "0001-01-01T00:00:00Z",
     "gen": {

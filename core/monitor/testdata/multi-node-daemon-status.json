@@ -8,7 +8,9 @@
                 "node2",
                 "node3"
             ],
-            "dns": ["192.168.0.2"],
+            "dns": [
+                "192.168.0.2"
+            ],
             "ca_sec_paths": [],
             "listener": {
                 "crl": "/var/lib/opensvc/certs/ca_crl",
@@ -104,6 +106,12 @@
         },
         "node": {
             "node1": {
+                "agent": {
+                    "version": "v3.0.0-alpha10-466-g85614ef4",
+                    "api": "",
+                    "config_compat": 0,
+                    "data_compat": 2
+                },
                 "instance": {
                     "cluster": {
                         "config": {
@@ -414,10 +422,8 @@
                     "swap_total": 1961
                 },
                 "status": {
-                    "agent": "v3.0.0-alpha10-466-g85614ef4",
                     "api": 0,
                     "arbitrator": {},
-                    "compat": 0,
                     "frozen_at": "0001-01-01T00:00:00Z",
                     "gen": {
                         "node1": 36,
@@ -583,6 +589,12 @@
                 }
             },
             "node2": {
+                "agent": {
+                    "version": "v3.0.0-alpha10-466-g85614ef4",
+                    "api": "",
+                    "config_compat": 0,
+                    "data_compat": 2
+                },
                 "instance": {
                     "cluster": {
                         "config": {
@@ -893,10 +905,8 @@
                     "swap_total": 1961
                 },
                 "status": {
-                    "agent": "v3.0.0-alpha10-466-g85614ef4",
                     "api": 0,
                     "arbitrator": {},
-                    "compat": 0,
                     "frozen_at": "0001-01-01T00:00:00Z",
                     "gen": {
                         "node1": 36,
@@ -1062,6 +1072,12 @@
                 }
             },
             "node3": {
+                "agent": {
+                    "version": "v3.0.0-alpha10-466-g85614ef4",
+                    "api": "",
+                    "config_compat": 0,
+                    "data_compat": 2
+                },
                 "instance": {
                     "cluster": {
                         "config": {
@@ -1364,10 +1380,8 @@
                     "swap_total": 1961
                 },
                 "status": {
-                    "agent": "v3.0.0-alpha10-466-g85614ef4",
                     "api": 0,
                     "arbitrator": {},
-                    "compat": 0,
                     "frozen_at": "0001-01-01T00:00:00Z",
                     "gen": {
                         "node1": 36,
@@ -1378,7 +1392,7 @@
                     "min_avail_swap": 0,
                     "is_leader": false,
                     "labels": {},
-                  "booted_at": "2024-07-08T19:10:05.382713008+02:00"
+                    "booted_at": "2024-07-08T19:10:05.382713008+02:00"
                 },
                 "os": {
                     "paths": [

@@ -76,7 +76,7 @@ func (f *fakeMigrateAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"kind":  "NodeList",
-			"items": []any{map[string]any{"kind": "NodeItem", "meta": map[string]any{"node": "n1"}, "data": map[string]any{"status": map[string]any{"compat": 99}}}},
+			"items": []any{map[string]any{"kind": "NodeItem", "meta": map[string]any{"node": "n1"}, "data": map[string]any{"agent": map[string]any{"config_compat": 99}}}},
 		})
 	case r.Method == http.MethodGet && r.URL.Path == "/api/object/path":
 		paths := make([]string, 0, len(f.objects))

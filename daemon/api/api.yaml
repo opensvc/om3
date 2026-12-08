@@ -12161,12 +12161,47 @@ components:
     Node:
       type: object
       properties:
+        agent:
+          $ref: '#/components/schemas/NodeAgent'
         config:
           $ref: '#/components/schemas/NodeConfig'
         monitor:
           $ref: '#/components/schemas/NodeMonitor'
         status:
           $ref: '#/components/schemas/NodeStatus'
+
+    NodeAgent:
+      type: object
+      description: What the agent of the node is.
+      required:
+        - version
+        - api
+        - config_compat
+        - data_compat
+      properties:
+        version:
+          type: string
+          description: The version of the agent.
+        api:
+          type: string
+          description: |
+            The version of the api the agent serves, the info.version of its
+            spec.
+          x-go-name: API
+        config_compat:
+          type: integer
+          format: uint64
+          description: |
+            The level of the configurations the agent reads: om cluster config
+            migrate waits for every node to say the level of a kind before it
+            writes objects of it.
+        data_compat:
+          type: integer
+          format: uint64
+          description: |
+            The level of the format of the data the agent exchanges with its
+            peers: the nodes of different levels do not apply each other's
+            data.
 
     NodeActionAccepted:
       type: object
@@ -12413,31 +12448,17 @@ components:
     NodeStatus:
       type: object
       required:
-        - agent
-        - api_version
         - arbitrator
-        - compat
         - frozen_at
         - gen
         - is_leader
         - is_overloaded
       properties:
-        agent:
-          type: string
-        api_version:
-          type: string
-          description: |
-            The version of the api the node serves, the info.version of its
-            spec.
-          x-go-name: APIVersion
         arbitrator:
           type: object
           additionalProperties:
             $ref: '#/components/schemas/ArbitratorStatus'
           x-go-name: Arbitrators
-        compat:
-          type: integer
-          format: uint64
         frozen_at:
           type: string
           format: date-time

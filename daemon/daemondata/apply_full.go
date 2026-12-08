@@ -24,6 +24,7 @@ func (d *data) applyNodeData(msg *hbtype.Msg) error {
 	d.log.Tracef("applyNodeData %s", remote)
 
 	d.clusterData.Cluster.Node[remote] = msg.NodeData
+	node.AgentData.Set(remote, msg.NodeData.Agent.DeepCopy())
 	d.hbGens[local][remote] = msg.NodeData.Status.Gen[remote]
 	d.clusterData.Cluster.Node[local].Status.Gen[remote] = msg.NodeData.Status.Gen[remote]
 

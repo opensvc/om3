@@ -37,7 +37,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/prometheus/procfs"
 
-	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/freeze"
 	"github.com/opensvc/om3/v3/core/hbsecret"
@@ -48,7 +47,6 @@ import (
 	"github.com/opensvc/om3/v3/core/pool"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/core/xconfig"
-	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/daemon/daemondata"
 	"github.com/opensvc/om3/v3/daemon/daemonenv"
 	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
@@ -61,7 +59,6 @@ import (
 	"github.com/opensvc/om3/v3/util/plog"
 	"github.com/opensvc/om3/v3/util/pubsub"
 	"github.com/opensvc/om3/v3/util/san"
-	"github.com/opensvc/om3/v3/util/version"
 	"github.com/opensvc/om3/v3/util/xmap"
 )
 
@@ -290,17 +287,13 @@ func NewManager(drainDuration time.Duration, subQS pubsub.QueueSizer) *Manager {
 		cmdC:        make(chan any),
 		arbitratorC: make(chan arbitratorCheck, 1),
 
-		networkSetupC: make(chan networkSetupResult, 1),
-		poolC:         make(chan any, 1),
-		logBase:       plog.NewDefaultLogger().Attr("pkg", "daemon/nmon").WithPrefix("daemon: nmon: "),
-		localhost:     localhost,
-		change:        true,
-		nodeMonitor:   make(map[string]node.Monitor),
-		nodeStatus: node.Status{
-			Agent:      version.Version(),
-			APIVersion: api.Version(),
-			Compat:     agentinfo.ConfigCompat,
-		},
+		networkSetupC:     make(chan networkSetupResult, 1),
+		poolC:             make(chan any, 1),
+		logBase:           plog.NewDefaultLogger().Attr("pkg", "daemon/nmon").WithPrefix("daemon: nmon: "),
+		localhost:         localhost,
+		change:            true,
+		nodeMonitor:       make(map[string]node.Monitor),
+		nodeStatus:        node.Status{},
 		livePeers:         map[string]bool{localhost: true},
 		ignoredPeers:      make(map[string]bool),
 		ignoredPeerLevels: make(map[string]uint64),

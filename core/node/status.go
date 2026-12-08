@@ -10,10 +10,7 @@ import (
 
 type (
 	Status struct {
-		Agent        string                      `json:"agent"`
-		APIVersion   string                      `json:"api_version"`
 		Arbitrators  map[string]ArbitratorStatus `json:"arbitrator"`
-		Compat       uint64                      `json:"compat"`
 		FrozenAt     time.Time                   `json:"frozen_at"`
 		Gen          Gen                         `json:"gen"`
 		IsLeader     bool                        `json:"is_leader"`

@@ -2860,6 +2860,8 @@ type NetworkReservationListKind string
 
 // Node defines model for Node.
 type Node struct {
+	// Agent What the agent of the node is.
+	Agent   *NodeAgent   `json:"agent,omitempty"`
 	Config  *NodeConfig  `json:"config,omitempty"`
 	Monitor *NodeMonitor `json:"monitor,omitempty"`
 	Status  *NodeStatus  `json:"status,omitempty"`
@@ -2870,6 +2872,26 @@ type NodeActionAccepted struct {
 	// ExecID The exec this node forked, naming this run alone, where the session is shared by every node the command reached.
 	ExecID    openapi_types.UUID `json:"exec_id"`
 	SessionID openapi_types.UUID `json:"session_id"`
+}
+
+// NodeAgent What the agent of the node is.
+type NodeAgent struct {
+	// API The version of the api the agent serves, the info.version of its
+	// spec.
+	API string `json:"api"`
+
+	// ConfigCompat The level of the configurations the agent reads: om cluster config
+	// migrate waits for every node to say the level of a kind before it
+	// writes objects of it.
+	ConfigCompat uint64 `json:"config_compat"`
+
+	// DataCompat The level of the format of the data the agent exchanges with its
+	// peers: the nodes of different levels do not apply each other's
+	// data.
+	DataCompat uint64 `json:"data_compat"`
+
+	// Version The version of the agent.
+	Version string `json:"version"`
 }
 
 // NodeConfig defines model for NodeConfig.
@@ -2982,13 +3004,7 @@ type NodeMonitor struct {
 
 // NodeStatus defines model for NodeStatus.
 type NodeStatus struct {
-	Agent string `json:"agent"`
-
-	// APIVersion The version of the api the node serves, the info.version of its
-	// spec.
-	APIVersion  string                      `json:"api_version"`
 	Arbitrators map[string]ArbitratorStatus `json:"arbitrator"`
-	Compat      uint64                      `json:"compat"`
 	FrozenAt    time.Time                   `json:"frozen_at"`
 
 	// FrozenScope The scope of the freeze of a frozen node: "cluster" when a freeze

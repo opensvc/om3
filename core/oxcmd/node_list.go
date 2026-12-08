@@ -45,7 +45,7 @@ func (t *CmdNodeList) Run() error {
 	}
 
 	return output.Renderer{
-		DefaultOutput: "tab=NAME:meta.node,AGENT:data.status.agent,STATE:data.monitor.state",
+		DefaultOutput: "tab=NAME:meta.node,AGENT:data.agent.version,STATE:data.monitor.state",
 		Output:        t.Output,
 		Sort:          t.Sort,
 		Color:         t.Color,

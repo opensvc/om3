@@ -1,6 +1,7 @@
 package node
 
 import (
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/netstatus"
 	"github.com/opensvc/om3/v3/core/pool"
@@ -11,6 +12,9 @@ import (
 type (
 	// Node holds a node DataSet.
 	Node struct {
+		// Agent is what the agent of the node is.
+		Agent agentinfo.T `json:"agent"`
+
 		Instance map[string]instance.Instance `json:"instance"`
 		Pool     map[string]pool.Status       `json:"pool"`
 		Monitor  Monitor                      `json:"monitor"`

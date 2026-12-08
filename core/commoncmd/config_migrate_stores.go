@@ -175,8 +175,9 @@ func (t *CmdObjectConfigMigrate) migrateStores(c *client.T, cluster []byte) (boo
 	return len(migrated) > 0, nil
 }
 
-// nodesBehindCompat returns the nodes whose agent says a compatibility level
-// lower than level, or says none, as an agent before the levels.
+// nodesBehindCompat returns the nodes whose agent says a configuration
+// level lower than level, or is not known, as an agent saying none or one
+// of another data format level.
 func nodesBehindCompat(c *client.T, level uint64) ([]string, error) {
 	resp, err := c.GetNodesWithResponse(context.Background(), &api.GetNodesParams{})
 	if err != nil {
@@ -187,7 +188,7 @@ func nodesBehindCompat(c *client.T, level uint64) ([]string, error) {
 	}
 	l := make([]string, 0)
 	for _, item := range resp.JSON200.Items {
-		if item.Data.Status == nil || item.Data.Status.Compat < level {
+		if item.Data.Agent == nil || item.Data.Agent.ConfigCompat < level {
 			l = append(l, item.Meta.Node)
 		}
 	}
