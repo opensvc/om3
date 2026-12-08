@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/node"
 )
 
@@ -20,10 +21,10 @@ func TestTheDropOfAStaleIgnoredPeerIsDelayed(t *testing.T) {
 	node.MonitorData.Set("node2", &node.Monitor{State: node.MonitorStateIdle})
 	assert.Empty(t, dropGraceReason("node2"))
 
-	node.CompatData.Set("node2", &node.PeerCompat{DataCompat: node.DataCompat + 1, IsIgnored: true})
+	node.CompatData.Set("node2", &node.PeerCompat{DataCompat: agentinfo.DataCompat + 1, IsIgnored: true})
 	assert.Equal(t, "of another data format level", dropGraceReason("node2"))
 
-	node.CompatData.Set("node2", &node.PeerCompat{DataCompat: node.DataCompat})
+	node.CompatData.Set("node2", &node.PeerCompat{DataCompat: agentinfo.DataCompat})
 	assert.Empty(t, dropGraceReason("node2"), "back at the level")
 
 	node.MonitorData.Set("node2", &node.Monitor{State: node.MonitorStateMaintenance})

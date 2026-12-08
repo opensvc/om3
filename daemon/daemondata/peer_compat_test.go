@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/clusterdump"
 	"github.com/opensvc/om3/v3/core/hbtype"
 	"github.com/opensvc/om3/v3/core/node"
@@ -38,7 +39,7 @@ func newPeerCompatTestData(spy pubsub.Publisher) *data {
 		previousRemoteInfo: map[string]remoteInfo{},
 		peerRuns:           map[string]peerRun{"n2": {id: "run1", updatedAt: peerCompatT0}},
 		peerRunCandidates:  map[string]peerRunCandidate{},
-		peerCompat:         map[string]node.PeerCompat{"n2": {DataCompat: node.DataCompat}},
+		peerCompat:         map[string]node.PeerCompat{"n2": {DataCompat: agentinfo.DataCompat}},
 		awaitFull:          map[string]struct{}{},
 		eventQueue:         eventQueue{"4": nil, "5": nil},
 		clusterData: msgbus.NewClusterData(&clusterdump.Data{Cluster: clusterdump.Cluster{
@@ -55,7 +56,7 @@ func newPeerCompatTestData(spy pubsub.Publisher) *data {
 func peerCompatMsg(kind string, gen uint64, at time.Duration) *hbtype.Msg {
 	return &hbtype.Msg{
 		Kind:       kind,
-		DataCompat: node.DataCompat,
+		DataCompat: agentinfo.DataCompat,
 		Nodename:   "n2",
 		RunID:      "run1",
 		UpdatedAt:  peerCompatT0.Add(at),
@@ -65,7 +66,7 @@ func peerCompatMsg(kind string, gen uint64, at time.Duration) *hbtype.Msg {
 
 func ignoredMsg(kind string, at time.Duration) *hbtype.Msg {
 	msg := peerCompatMsg(kind, 12, at)
-	msg.DataCompat = node.DataCompat + 1
+	msg.DataCompat = agentinfo.DataCompat + 1
 	msg.BodyIgnored = true
 	return msg
 }
@@ -96,7 +97,7 @@ func TestAPeerOfAnotherDataLevelIsIgnored(t *testing.T) {
 	assert.NotContains(t, d.hbGens["n1"], "n2")
 	assert.NotContains(t, d.clusterData.Cluster.Node["n1"].Status.Gen, "n2")
 	assert.False(t, d.isPeerDataApplied("n2"))
-	ignored := node.PeerCompat{DataCompat: node.DataCompat + 1, IsIgnored: true}
+	ignored := node.PeerCompat{DataCompat: agentinfo.DataCompat + 1, IsIgnored: true}
 	assert.Equal(t, []node.PeerCompat{ignored}, peerCompatPublished(spy), "published once")
 	require.NotNil(t, node.CompatData.GetByNode("n2"))
 	assert.Equal(t, ignored, *node.CompatData.GetByNode("n2"))
@@ -143,7 +144,7 @@ func TestAPeerIgnoredBackAtTheLevelIsAskedItsFullData(t *testing.T) {
 	assert.Equal(t, "new", d.clusterData.Cluster.Node["n2"].Status.Agent, "the full data is applied")
 	assert.Equal(t, uint64(14), d.hbGens["n1"]["n2"])
 	assert.True(t, d.isPeerDataApplied("n2"))
-	assert.Equal(t, []node.PeerCompat{{DataCompat: node.DataCompat}}, peerCompatPublished(spy))
+	assert.Equal(t, []node.PeerCompat{{DataCompat: agentinfo.DataCompat}}, peerCompatPublished(spy))
 	dataAt, compatAt := -1, -1
 	for i, m := range spy.msgs {
 		switch m.(type) {
@@ -166,7 +167,7 @@ func TestThePeerDataLevelIsPublishedOnChange(t *testing.T) {
 
 	d.onReceiveHbMsg(peerCompatMsg("ping", 10, time.Second))
 	d.onReceiveHbMsg(peerCompatMsg("ping", 10, 2*time.Second))
-	assert.Equal(t, []node.PeerCompat{{DataCompat: node.DataCompat}}, peerCompatPublished(spy))
+	assert.Equal(t, []node.PeerCompat{{DataCompat: agentinfo.DataCompat}}, peerCompatPublished(spy))
 	assert.True(t, d.isPeerDataApplied("n2"))
 }
 
@@ -187,15 +188,15 @@ func TestADroppedPeerLevelIsForgotten(t *testing.T) {
 func TestTheHbLastMessagesSayTheDataLevels(t *testing.T) {
 	d := newPeerCompatTestData(&tombstonePubSpy{})
 	d.hbMsgPatchLength = map[string]int{"n1": 0, "n2": 0}
-	assert.Equal(t, node.DataCompat, d.hbLastMessageOf("n1").DataCompat, "the local node")
-	assert.Equal(t, node.DataCompat, d.hbLastMessageOf("n2").DataCompat)
+	assert.Equal(t, agentinfo.DataCompat, d.hbLastMessageOf("n1").DataCompat, "the local node")
+	assert.Equal(t, agentinfo.DataCompat, d.hbLastMessageOf("n2").DataCompat)
 	assert.False(t, d.hbLastMessageOf("n2").IsIgnored)
 
 	d.hbStatusChanged = false
 	d.onReceiveHbMsg(ignoredMsg("ping", time.Second))
 	assert.True(t, d.hbStatusChanged, "the heartbeat status is published again")
 	last := d.hbLastMessageOf("n2")
-	assert.Equal(t, node.DataCompat+1, last.DataCompat)
+	assert.Equal(t, agentinfo.DataCompat+1, last.DataCompat)
 	assert.True(t, last.IsIgnored)
 	assert.Equal(t, "ping", last.Type)
 
@@ -208,7 +209,7 @@ func TestTheHbLastMessagesSayTheDataLevels(t *testing.T) {
 func TestAMessageDecodedOfAnotherLevelMakesItsSenderIgnored(t *testing.T) {
 	d := newPeerCompatTestData(&tombstonePubSpy{})
 	in := peerCompatMsg("full", 12, time.Second)
-	in.DataCompat = node.DataCompat + 1
+	in.DataCompat = agentinfo.DataCompat + 1
 	in.NodeData = node.Node{Status: node.Status{Agent: "of another level"}}
 	b, err := json.Marshal(in)
 	require.NoError(t, err)
@@ -234,7 +235,7 @@ func TestAnIgnoredPeerIsNotListedJoined(t *testing.T) {
 	msg.Nodename = "n3"
 	msg.RunID = "run3"
 	msg.Gen = node.Gen{"n3": 3, "n1": 5}
-	msg.DataCompat = node.DataCompat + 1
+	msg.DataCompat = agentinfo.DataCompat + 1
 	msg.BodyIgnored = true
 	d.onReceiveHbMsg(msg)
 

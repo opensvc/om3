@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/core/rawconfig"
@@ -37,7 +38,7 @@ func TestAPeerHeardInAHbHeaderIsLive(t *testing.T) {
 
 	m.onHeartbeatPeerCompatUpdated(&msgbus.HeartbeatPeerCompatUpdated{
 		Node:  "node1",
-		Value: node.PeerCompat{DataCompat: node.DataCompat + 1, IsIgnored: true},
+		Value: node.PeerCompat{DataCompat: agentinfo.DataCompat + 1, IsIgnored: true},
 	})
 	assert.True(t, m.livePeers["node1"], "node1 ignored is live")
 	assert.False(t, m.nodeStatus.IsLeader, "node1 speaks")
@@ -49,7 +50,7 @@ func TestAPeerHeardInAHbHeaderIsLive(t *testing.T) {
 func ignoreNode2(m *Manager, ignored bool) {
 	m.onHeartbeatPeerCompatUpdated(&msgbus.HeartbeatPeerCompatUpdated{
 		Node:  "node2",
-		Value: node.PeerCompat{DataCompat: node.DataCompat + 1, IsIgnored: ignored},
+		Value: node.PeerCompat{DataCompat: agentinfo.DataCompat + 1, IsIgnored: ignored},
 	})
 }
 
@@ -119,7 +120,7 @@ func TestASecretRotationIsRefusedWithAPeerIgnored(t *testing.T) {
 func hearNode2At(m *Manager, level uint64) {
 	m.onHeartbeatPeerCompatUpdated(&msgbus.HeartbeatPeerCompatUpdated{
 		Node:  "node2",
-		Value: node.PeerCompat{DataCompat: level, IsIgnored: level != node.DataCompat},
+		Value: node.PeerCompat{DataCompat: level, IsIgnored: level != agentinfo.DataCompat},
 	})
 }
 
@@ -141,7 +142,7 @@ func TestAnUpgradeGoesParallelOnAPeerOfAHigherLevel(t *testing.T) {
 	require.Equal(t, "node node2 is upgrade", m.upgradeWaiting)
 
 	m.livePeers = map[string]bool{"node1": true}
-	hearNode2At(m, node.DataCompat+1)
+	hearNode2At(m, agentinfo.DataCompat+1)
 	require.Equal(t, node.MonitorStateUpgrade, m.state.State, "upgrades now")
 	require.True(t, m.upgradeFlagIs(id.String()))
 	select {
@@ -159,7 +160,7 @@ func TestAnUpgradeWaitsItsTurnOnAPeerOfALowerLevel(t *testing.T) {
 	m, _ := newUpgradeTestManager(t, publisher)
 	m.clusterConfig.Nodes = []string{"node2", "node1"}
 	m.livePeers = map[string]bool{"node1": true}
-	hearNode2At(m, node.DataCompat-1)
+	hearNode2At(m, agentinfo.DataCompat-1)
 	require.Equal(t, node.MonitorStateIdle, m.state.State)
 	require.Equal(t, "node node2 upgrades before this one", m.upgradeWaiting)
 }
@@ -172,7 +173,7 @@ func TestAParallelUpgradeGivesUpOnAFailedPeer(t *testing.T) {
 	m.clusterConfig.Nodes = []string{"node1", "node2", "node3"}
 	m.nodeMonitor["node3"] = node.Monitor{State: node.MonitorStateUpgradeFailure}
 	m.livePeers = map[string]bool{"node1": true}
-	hearNode2At(m, node.DataCompat+1)
+	hearNode2At(m, agentinfo.DataCompat+1)
 	require.Equal(t, node.MonitorGlobalExpectNone, m.state.GlobalExpect)
 	end := lastEnd(t, publisher)
 	require.True(t, end.Failed)
@@ -185,11 +186,11 @@ func TestAParallelUpgradeGivesUpOnAFailedPeer(t *testing.T) {
 func TestAnUpgradeIsRefusedWithAPeerOfALowerLevel(t *testing.T) {
 	m := newTestManager(&recordingPublisher{})
 	m.livePeers = map[string]bool{"node1": true}
-	hearNode2At(m, node.DataCompat-1)
+	hearNode2At(m, agentinfo.DataCompat-1)
 	err := m.dataCompatRefusal(node.MonitorGlobalExpectUpgraded)
 	require.ErrorContains(t, err, "nodes node2 run a lower data format level and would not take it: run om node update pkg on them")
 
-	hearNode2At(m, node.DataCompat+1)
+	hearNode2At(m, agentinfo.DataCompat+1)
 	require.NoError(t, m.dataCompatRefusal(node.MonitorGlobalExpectUpgraded))
 }
 
@@ -231,12 +232,12 @@ func TestTheUpgradeOfTheFlagIsRegisteredAndEnded(t *testing.T) {
 	assert.Zero(t, endsOf(publisher, id.String()), "node2 not heard")
 
 	// node2 not upgraded yet.
-	hearNode2At(m, node.DataCompat-1)
+	hearNode2At(m, agentinfo.DataCompat-1)
 	m.settleUpgraded()
 	assert.Zero(t, endsOf(publisher, id.String()), "node2 runs another level")
 
 	// node2 upgraded, back at the level, and still running it.
-	hearNode2At(m, node.DataCompat)
+	hearNode2At(m, agentinfo.DataCompat)
 	m.nodeMonitor["node2"] = node.Monitor{State: node.MonitorStateUpgrade, OrchestrationID: id}
 	m.settleUpgraded()
 	assert.Zero(t, endsOf(publisher, id.String()), "node2 runs it")
@@ -264,7 +265,7 @@ func TestTheUpgradeOfTheFlagWaitsForAPeerForgotten(t *testing.T) {
 	require.NoError(t, m.writeUpgradeFlag(id.String()))
 	m.registerUpgradeFromFlag()
 
-	hearNode2At(m, node.DataCompat-1)
+	hearNode2At(m, agentinfo.DataCompat-1)
 	// What onForgetPeer forgets of it, without its quorum check.
 	delete(m.nodeMonitor, "node2")
 	delete(m.livePeers, "node2")
@@ -304,8 +305,8 @@ func TestTheUpgradeAdoptedAgainIsEndedOnce(t *testing.T) {
 func TestThePeerLevelsAreLoadedAtStart(t *testing.T) {
 	node.InitData()
 	t.Cleanup(node.InitData)
-	node.CompatData.Set("node1", &node.PeerCompat{DataCompat: node.DataCompat})
-	node.CompatData.Set("node2", &node.PeerCompat{DataCompat: node.DataCompat + 1, IsIgnored: true})
+	node.CompatData.Set("node1", &node.PeerCompat{DataCompat: agentinfo.DataCompat})
+	node.CompatData.Set("node2", &node.PeerCompat{DataCompat: agentinfo.DataCompat + 1, IsIgnored: true})
 
 	publisher := &recordingPublisher{}
 	m := newTestManager(publisher)
@@ -329,8 +330,8 @@ func TestThePeerLevelsAreLoadedAtStart(t *testing.T) {
 func TestANonMemberLevelIsNotLoadedAtStart(t *testing.T) {
 	node.InitData()
 	t.Cleanup(node.InitData)
-	node.CompatData.Set("node2", &node.PeerCompat{DataCompat: node.DataCompat + 1, IsIgnored: true})
-	node.CompatData.Set("node3", &node.PeerCompat{DataCompat: node.DataCompat + 1, IsIgnored: true})
+	node.CompatData.Set("node2", &node.PeerCompat{DataCompat: agentinfo.DataCompat + 1, IsIgnored: true})
+	node.CompatData.Set("node3", &node.PeerCompat{DataCompat: agentinfo.DataCompat + 1, IsIgnored: true})
 
 	m := newTestManager(&recordingPublisher{})
 	m.log = plog.NewDefaultLogger()

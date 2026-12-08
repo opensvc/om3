@@ -9,10 +9,10 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/backup"
 	"github.com/opensvc/om3/v3/core/client"
 	"github.com/opensvc/om3/v3/core/naming"
-	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/core/objectselector"
 	"github.com/opensvc/om3/v3/core/xconfig"
 	"github.com/opensvc/om3/v3/daemon/api"
@@ -116,7 +116,7 @@ func (t *CmdObjectConfigMigrate) migrateStores(c *client.T, cluster []byte) (boo
 	for i, src := range sources {
 		refs[i] = src.ref()
 	}
-	if behind, err := nodesBehindCompat(c, node.CompatStoreKind); err != nil {
+	if behind, err := nodesBehindCompat(c, agentinfo.ConfigCompatStoreKind); err != nil {
 		return false, err
 	} else if len(behind) > 0 {
 		fmt.Printf("the stores %s are kept as sections: the nodes %s run an agent not knowing the store kind, upgrade them and migrate again\n", strings.Join(refs, ", "), strings.Join(behind, ", "))

@@ -1,6 +1,7 @@
 package daemondata
 
 import (
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/hbtype"
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
@@ -26,7 +27,7 @@ func (d *data) acceptPeerCompat(msg *hbtype.Msg) bool {
 	known := d.peerCompat[peer]
 	if msg.BodyIgnored {
 		if !known.IsIgnored {
-			d.log.Warnf("peer %s says data format level %d, this node %d: ignore its data, keep the last applied", peer, msg.DataCompat, node.DataCompat)
+			d.log.Warnf("peer %s says data format level %d, this node %d: ignore its data, keep the last applied", peer, msg.DataCompat, agentinfo.DataCompat)
 			delete(d.hbGens, peer)
 			delete(d.hbGens[d.localNode], peer)
 			delete(d.hbPatchMsgUpdated, peer)

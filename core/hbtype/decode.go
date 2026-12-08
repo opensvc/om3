@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/event"
 	"github.com/opensvc/om3/v3/core/node"
 )
@@ -34,7 +35,7 @@ type header struct {
 // the data what it means another way, or fail. The message comes out with
 // its header only, its body said ignored.
 func Decode(b []byte) (Msg, error) {
-	return decode(b, node.DataCompat)
+	return decode(b, agentinfo.DataCompat)
 }
 
 func decode(b []byte, local uint64) (Msg, error) {

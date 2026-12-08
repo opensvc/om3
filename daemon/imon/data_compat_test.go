@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/core/status"
@@ -18,7 +19,7 @@ import (
 func ignorePeer(m *Manager, peer string, ignored bool) {
 	m.onHeartbeatPeerCompatUpdated(&msgbus.HeartbeatPeerCompatUpdated{
 		Node:  peer,
-		Value: node.PeerCompat{DataCompat: node.DataCompat + 1, IsIgnored: ignored},
+		Value: node.PeerCompat{DataCompat: agentinfo.DataCompat + 1, IsIgnored: ignored},
 	})
 }
 

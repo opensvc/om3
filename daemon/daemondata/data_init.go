@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/clusterdump"
 	"github.com/opensvc/om3/v3/core/freeze"
@@ -111,7 +112,7 @@ func newNodeData(localNode string) node.Node {
 			Agent:       version.Version(),
 			APIVersion:  api.Version(),
 			Arbitrators: map[string]node.ArbitratorStatus{},
-			Compat:      node.Compat,
+			Compat:      agentinfo.ConfigCompat,
 			FrozenAt:    frozen,
 			Gen:         node.Gen{localNode: 1},
 

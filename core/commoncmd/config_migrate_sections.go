@@ -7,9 +7,9 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/client"
 	"github.com/opensvc/om3/v3/core/naming"
-	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/core/xconfig"
 	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/util/key"
@@ -37,10 +37,10 @@ type sectionKind struct {
 }
 
 var (
-	networkSectionKind = sectionKind{kind: naming.KindNetwork, plural: "networks", flag: "--networks", compat: node.CompatNetworkKind, share: true}
-	arraySectionKind   = sectionKind{kind: naming.KindArray, plural: "arrays", flag: "--arrays", compat: node.CompatArrayKind}
-	poolSectionKind    = sectionKind{kind: naming.KindPool, plural: "pools", flag: "--pools", compat: node.CompatArrayKind, share: true}
-	switchSectionKind  = sectionKind{kind: naming.KindSwitch, plural: "switches", flag: "--switches", compat: node.CompatSwitchKind}
+	networkSectionKind = sectionKind{kind: naming.KindNetwork, plural: "networks", flag: "--networks", compat: agentinfo.ConfigCompatNetworkKind, share: true}
+	arraySectionKind   = sectionKind{kind: naming.KindArray, plural: "arrays", flag: "--arrays", compat: agentinfo.ConfigCompatArrayKind}
+	poolSectionKind    = sectionKind{kind: naming.KindPool, plural: "pools", flag: "--pools", compat: agentinfo.ConfigCompatArrayKind, share: true}
+	switchSectionKind  = sectionKind{kind: naming.KindSwitch, plural: "switches", flag: "--switches", compat: agentinfo.ConfigCompatSwitchKind}
 )
 
 // networkMigrationDoc says what the migration of the cluster configuration

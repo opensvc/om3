@@ -15,7 +15,7 @@ type (
 		Kind   string `json:"kind"`
 		Compat uint64 `json:"compat"`
 
-		// DataCompat is the node.DataCompat of the sender, the level of the
+		// DataCompat is the agentinfo.DataCompat of the sender, the level of the
 		// format of its data. Decode reads a message saying none as of
 		// level 1.
 		DataCompat uint64 `json:"data_compat"`

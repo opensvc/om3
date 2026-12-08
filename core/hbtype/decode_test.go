@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/event"
 	"github.com/opensvc/om3/v3/core/node"
 )
@@ -18,8 +19,8 @@ import (
 func TestDecodeReadsWhatWasMarshalled(t *testing.T) {
 	in := Msg{
 		Kind:       "full",
-		Compat:     node.Compat,
-		DataCompat: node.DataCompat,
+		Compat:     agentinfo.ConfigCompat,
+		DataCompat: agentinfo.DataCompat,
 		Gen:        node.Gen{"n1": 4, "n2": 7},
 		UpdatedAt:  time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC),
 		Nodename:   "n1",
@@ -36,7 +37,7 @@ func TestDecodeReadsWhatWasMarshalled(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, in.Kind, out.Kind)
 	assert.Equal(t, in.Compat, out.Compat)
-	assert.Equal(t, node.DataCompat, out.DataCompat)
+	assert.Equal(t, agentinfo.DataCompat, out.DataCompat)
 	assert.Equal(t, in.Gen, out.Gen)
 	assert.True(t, in.UpdatedAt.Equal(out.UpdatedAt))
 	assert.Equal(t, in.Nodename, out.Nodename)
@@ -67,7 +68,7 @@ func TestDecodeErrors(t *testing.T) {
 	assert.ErrorContains(t, err, "header")
 
 	// A body is decoded at the level of this node only: the messages say it.
-	level := fmt.Sprintf(`"data_compat":%d`, node.DataCompat)
+	level := fmt.Sprintf(`"data_compat":%d`, agentinfo.DataCompat)
 	msg, err := Decode([]byte(`{"kind":"full","nodename":"n2",` + level + `,"node_data":{"monitor":"not a monitor"}}`))
 	assert.ErrorContains(t, err, "node data")
 	assert.Equal(t, "n2", msg.Nodename, "the header decoded")

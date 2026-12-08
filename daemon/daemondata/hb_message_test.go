@@ -1,10 +1,13 @@
 package daemondata
 
 import (
-	"github.com/opensvc/om3/v3/core/event"
-	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/opensvc/om3/v3/core/agentinfo"
+	"github.com/opensvc/om3/v3/core/event"
 
 	"github.com/stretchr/testify/assert"
 
@@ -423,7 +426,7 @@ func TestPubMsgFromNodeInstanceDiffForNodeScopeChanged(t *testing.T) {
 // monitor published its own, and the level of the format of its data.
 func TestTheHeaderCompatIsTheAgentOne(t *testing.T) {
 	nodeData := newNodeData("n1")
-	assert.Equal(t, node.Compat, nodeData.Status.Compat, "the initial status")
+	assert.Equal(t, agentinfo.ConfigCompat, nodeData.Status.Compat, "the initial status")
 	d := &data{
 		localNode:        "n1",
 		hbMessageType:    "undef",
@@ -442,15 +445,15 @@ func TestTheHeaderCompatIsTheAgentOne(t *testing.T) {
 	msg, err := d.getHbMessage()
 	require.NoError(t, err)
 	assert.Equal(t, "ping", msg.Kind)
-	assert.Equal(t, node.Compat, msg.Compat)
-	assert.Equal(t, node.DataCompat, msg.DataCompat)
+	assert.Equal(t, agentinfo.ConfigCompat, msg.Compat)
+	assert.Equal(t, agentinfo.DataCompat, msg.DataCompat)
 
 	n := d.clusterData.Cluster.Node[d.localNode]
 	n.Status.Compat = 0
 	d.clusterData.Cluster.Node[d.localNode] = n
 	msg, err = d.getHbMessage()
 	require.NoError(t, err)
-	assert.Equal(t, node.Compat, msg.Compat, "whatever the status says")
+	assert.Equal(t, agentinfo.ConfigCompat, msg.Compat, "whatever the status says")
 }
 
 // The node status says the agent and api versions from the daemon start,

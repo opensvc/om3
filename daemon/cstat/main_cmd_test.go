@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/util/plog"
@@ -46,12 +47,12 @@ func TestIsCompatIsTheDataLevelOfThePeers(t *testing.T) {
 	o.onNodeStatusUpdated(&msgbus.NodeStatusUpdated{Node: "n2", Value: node.Status{Compat: 1}})
 	assert.True(t, spy.last(t).Value.IsCompat, "the compat of the agents differ")
 
-	o.onHeartbeatPeerCompatUpdated(&msgbus.HeartbeatPeerCompatUpdated{Node: "n2", Value: node.PeerCompat{DataCompat: node.DataCompat}})
+	o.onHeartbeatPeerCompatUpdated(&msgbus.HeartbeatPeerCompatUpdated{Node: "n2", Value: node.PeerCompat{DataCompat: agentinfo.DataCompat}})
 	o.onHeartbeatPeerCompatUpdated(&msgbus.HeartbeatPeerCompatUpdated{Node: "n3"})
 	assert.True(t, o.state.IsCompat, "n3 not heard yet")
 
 	n := len(spy.msgs)
-	o.onHeartbeatPeerCompatUpdated(&msgbus.HeartbeatPeerCompatUpdated{Node: "n3", Value: node.PeerCompat{DataCompat: node.DataCompat + 1, IsIgnored: true}})
+	o.onHeartbeatPeerCompatUpdated(&msgbus.HeartbeatPeerCompatUpdated{Node: "n3", Value: node.PeerCompat{DataCompat: agentinfo.DataCompat + 1, IsIgnored: true}})
 	require.Len(t, spy.msgs, n+1, "published on change")
 	assert.False(t, spy.last(t).Value.IsCompat)
 

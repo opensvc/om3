@@ -37,6 +37,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/prometheus/procfs"
 
+	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/freeze"
 	"github.com/opensvc/om3/v3/core/hbsecret"
@@ -298,7 +299,7 @@ func NewManager(drainDuration time.Duration, subQS pubsub.QueueSizer) *Manager {
 		nodeStatus: node.Status{
 			Agent:      version.Version(),
 			APIVersion: api.Version(),
-			Compat:     node.Compat,
+			Compat:     agentinfo.ConfigCompat,
 		},
 		livePeers:         map[string]bool{localhost: true},
 		ignoredPeers:      make(map[string]bool),
