@@ -331,7 +331,9 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 			if i, ok := r.(resource.ConfigErrorer); ok && !r.IsDisabled() && i.ConfigError(ctx) != nil {
 				resourceStatus.ConfigError = err.Error()
 			}
+			mu.Lock()
 			data.Resources[r.RID()] = resourceStatus
+			mu.Unlock()
 			return nil
 		}
 
@@ -339,7 +341,9 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 		// status is read.
 		flagBefore := resource.ReadProvisionedFlag(r)
 		if monitoredOnly && !r.IsMonitored() {
+			mu.Lock()
 			resourceStatus = data.Resources[r.RID()]
+			mu.Unlock()
 			sb.Post(r.RID(), resourceStatus.Status, false)
 		} else {
 			resourceStatus = resource.GetStatus(ctx, r)
