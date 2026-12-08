@@ -114,7 +114,8 @@ func (t T) detail(ctx context.Context) (string, error) {
 // Resync adds back to the raid1 array its removed legs: the faulty ones,
 // and the configured devices absent from it whose superblock says they are
 // a leg of this very array, as one an assembly left out for its superblock
-// older than the one of the other legs.
+// older than the one of the other legs. Such a leg is re-added when its
+// superblock allows it, else added as a spare the array rebuilds onto.
 //
 // A configured device holding the superblock of another array, or none, is
 // not touched: it may be the device of someone else, and the configuration
@@ -160,7 +161,7 @@ func (t T) Resync(ctx context.Context, configured []string) error {
 			if added >= removed {
 				break
 			}
-			if err := t.reAdd(ctx, devpath); err != nil {
+			if err := t.addBack(ctx, devpath); err != nil {
 				return err
 			}
 			added = added + 1
@@ -168,6 +169,50 @@ func (t T) Resync(ctx context.Context, configured []string) error {
 	}
 	if removed > added {
 		return fmt.Errorf("no faulty leg, nor configured leg absent, found to re-add to %s: %d removed legs remain", t.devpathFromName(), removed-added)
+	}
+	return nil
+}
+
+// addBack adds back to the array the absent leg devpath. It is re-added
+// when its superblock allows it, as the bitmap of the array tells what it
+// missed. Else it is added as a spare, which the degraded array rebuilds
+// onto at once: what the leg holds is a past state of the array, which runs
+// on its other legs, and mdadm refuses to re-add it.
+func (t T) addBack(ctx context.Context, devpath string) error {
+	if err := t.manage(ctx, "--re-add", devpath, nil); err == nil {
+		return nil
+	}
+	t.log.Infof("%s is not re-added: add it as a spare, the array rebuilt onto it", devpath)
+	if err := t.manage(ctx, "--add-spare", devpath, func(s string) bool { return strings.HasPrefix(s, "mdadm: added ") }); err != nil {
+		return fmt.Errorf("failed to add back %s to %s", devpath, t.devpathFromName())
+	}
+	return nil
+}
+
+// manage runs mdadm op on the array for devpath. What mdadm says on stderr
+// is logged as an error, but the lines ok says are not, as its report of a
+// success: with no ok, every line is logged as an info, the op being one a
+// failure of is expected.
+func (t T) manage(ctx context.Context, op, devpath string, ok func(string) bool) error {
+	cmd := command.New(
+		command.WithContext(ctx),
+		command.WithName(mdadm),
+		command.WithVarArgs(op, t.devpathFromName(), devpath),
+		command.WithLogger(t.log),
+		command.WithCommandLogLevel(zerolog.InfoLevel),
+		command.WithStdoutLogLevel(zerolog.InfoLevel),
+		command.WithOnStderrLine(func(s string) {
+			if ok == nil || ok(s) {
+				t.log.Infof("%s", s)
+				return
+			}
+			t.log.Errorf("%s", s)
+		}),
+	)
+	cmd.Run()
+	forgetProbes()
+	if cmd.ExitCode() != 0 {
+		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}
 	return nil
 }
