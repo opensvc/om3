@@ -10,6 +10,7 @@ import (
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/volaccess"
 	"github.com/opensvc/om3/v3/core/xconfig"
+	"github.com/opensvc/om3/v3/util/filesystems"
 	"github.com/opensvc/om3/v3/util/hostname"
 	"github.com/opensvc/om3/v3/util/key"
 	"github.com/opensvc/om3/v3/util/sizeconv"
@@ -88,6 +89,47 @@ func (t statusSorter) Swap(i, j int) {
 	t.data[i], t.data[j] = t.data[j], t.data[i]
 }
 
+// fsSizeCause says why the filesystem the pool p makes on the volume can not
+// be of the size asked, as an xfs under 300MB with the xfsprogs of the node,
+// or "" when it can, or when the filesystem does not tell. The provision
+// would otherwise make the volume, and fail on its mkfs. It is checked on
+// the provision of the volume, the lookup weighing the usage of the pools.
+func (t Lookup) fsSizeCause(ctx context.Context, p Pooler) string {
+	if !t.Format || !t.Usage || t.Size <= 0 {
+		return ""
+	}
+	fp, ok := p.(interface {
+		FSType() string
+		MkfsOptions() string
+	})
+	if !ok {
+		return ""
+	}
+	fsType := fp.FSType()
+	checker, ok := filesystems.FromType(fsType).(filesystems.SizeChecker)
+	if !ok {
+		return ""
+	}
+	why, err := checker.CheckSize(ctx, t.Size, strings.Fields(fp.MkfsOptions()))
+	if err != nil || why == "" {
+		return ""
+	}
+	return fmt.Sprintf("[%s] %s refuses a filesystem of %s on this node: %s", p.Name(), fsType, sizeconv.BSizeCompact(float64(t.Size)), why)
+}
+
+// sharedOnlyCause says why the pool p does not serve a volume of the nodes,
+// shared or not, or "" when it does: a pool whose volumes are shared by
+// construction gives the nodes of an object one volume, which a volume not
+// shared, an instance per node, is not. The provision of each node would
+// make the volume its own, and the second one fail on the device the first
+// made primary (card 316). A volume of one node is not refused.
+func sharedOnlyCause(p Pooler, shared bool, nodes []string) string {
+	if shared || len(nodes) < 2 || !IsSharedOnly(p) {
+		return ""
+	}
+	return fmt.Sprintf("[%s] makes shared volumes only: set shared=true on the volume of an object of several nodes", p.Name())
+}
+
 func NewLookup(m manager) *Lookup {
 	t := Lookup{
 		manager: m,
@@ -105,7 +147,8 @@ func (t Lookup) Do(ctx context.Context) (Pooler, error) {
 			continue
 		}
 		if t.Name != "" && t.Name != p.Name() {
-			cause = append(cause, fmt.Sprintf("[%s] not matching name %s", p.Name(), t.Name))
+			// The pool named is the only one the volume takes: why the
+			// others do not match would hide why it does not.
 			continue
 		}
 		if t.Type != "" && t.Type != p.Type() {
@@ -126,6 +169,14 @@ func (t Lookup) Do(ctx context.Context) (Pooler, error) {
 		}
 		if t.Shared == true && !HasCapability(p, CapShared) {
 			cause = append(cause, fmt.Sprintf("[%s] not shared capable", p.Name()))
+			continue
+		}
+		if why := t.fsSizeCause(ctx, p); why != "" {
+			cause = append(cause, why)
+			continue
+		}
+		if why := sharedOnlyCause(p, t.Shared, t.Nodes); why != "" {
+			cause = append(cause, why)
 			continue
 		}
 		if t.Snap && !HasCapability(p, CapSnap) {
@@ -168,6 +219,9 @@ func (t Lookup) Do(ctx context.Context) (Pooler, error) {
 		m[p.Name()] = p
 	}
 	if len(l) == 0 {
+		if t.Name != "" && len(cause) == 0 {
+			return nil, fmt.Errorf("no pool matching criteria: no pool %s", t.Name)
+		}
 		return nil, fmt.Errorf("no pool matching criteria: %s", strings.Join(cause, " "))
 	}
 	l = t.preferOwn(l, m)

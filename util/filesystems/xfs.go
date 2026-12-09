@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 
 	"github.com/rs/zerolog"
@@ -46,6 +47,7 @@ func (t XFS) MKFS(ctx context.Context, devpath string, args []string) error {
 	if _, err := exec.LookPath("mkfs.xfs"); err != nil {
 		return fmt.Errorf("mkfs.xfs not found")
 	}
+	var reason string
 	cmd := command.New(
 		command.WithContext(ctx),
 		command.WithName("mkfs.xfs"),
@@ -53,9 +55,66 @@ func (t XFS) MKFS(ctx context.Context, devpath string, args []string) error {
 		command.WithLogger(t.log),
 		command.WithCommandLogLevel(zerolog.InfoLevel),
 		command.WithStdoutLogLevel(zerolog.InfoLevel),
-		command.WithStderrLogLevel(zerolog.ErrorLevel),
+		command.WithOnStderrLine(func(s string) {
+			if reason == "" {
+				reason = s
+			}
+			t.log.Errorf("%s", s)
+		}),
 	)
-	return cmd.Run()
+	if err := cmd.Run(); err != nil {
+		if reason != "" {
+			// mkfs.xfs says why on its first line, then its usage.
+			return fmt.Errorf("%w: %s", err, reason)
+		}
+		return err
+	}
+	return nil
+}
+
+// CheckSize implements SizeChecker: mkfs.xfs makes the filesystem it is
+// asked with -N on a sparse file of size bytes, which takes no room, and
+// says why it can not, on its first line, as "Filesystem must be larger
+// than 300MB.".
+func (t XFS) CheckSize(ctx context.Context, size int64, args []string) (string, error) {
+	if _, err := exec.LookPath("mkfs.xfs"); err != nil {
+		return "", fmt.Errorf("mkfs.xfs not found")
+	}
+	f, err := os.CreateTemp("", "om-mkfs-check-*")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.Remove(f.Name()) }()
+	err = f.Truncate(size)
+	_ = f.Close()
+	if err != nil {
+		return "", err
+	}
+	var reason string
+	cmd := command.New(
+		command.WithContext(ctx),
+		command.WithName("mkfs.xfs"),
+		command.WithArgs(append(append([]string{}, args...), "-N", "-f", "-q", f.Name())),
+		command.WithLogger(t.log),
+		command.WithCommandLogLevel(zerolog.DebugLevel),
+		command.WithStdoutLogLevel(zerolog.DebugLevel),
+		command.WithOnStderrLine(func(s string) {
+			if reason == "" {
+				reason = s
+			}
+		}),
+		command.WithIgnoredExitCodes(0, 1),
+	)
+	if err := cmd.Run(); err != nil {
+		return "", err
+	}
+	if cmd.ExitCode() == 0 {
+		return "", nil
+	}
+	if reason == "" {
+		reason = "mkfs.xfs refuses it"
+	}
+	return reason, nil
 }
 
 func (t XFS) IsCapable() bool {

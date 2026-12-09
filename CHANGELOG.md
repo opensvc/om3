@@ -288,6 +288,7 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 * **A kvm guest provisions on a virt-install older than 3.0**: the provision passed `--xml`, which virt-install 3.0 added, to start the guest in the process group of its resource, so every provision of a guest with a process group failed on rhel 7, virt-install 1.5.0, and ubuntu 20.04, 2.2.1. Whether the virt-install of a node has the option is now its `drivers.resource.container.kvm.virtinst_xml` capability. Without it, a guest imported from an image or a disk is defined and started by the provision itself, in its process group, from the definition `virt-install --print-xml` prints. A guest installed from a cdrom, a location or the network starts out of its process group, joining it at its next start, as in v2, and its provision is refused when a claim of the namespace, a cap of the object or a `pg_*` keyword of the namespace counts on the guest being capped from its first boot. A guest on an om `network` needs the option, which gives it the taps om filters: its provision is refused without it, rather than failing in virt-install. Run `om node capabilities scan` once virt-install is upgraded.
 
 * **A provision rolled back forgets what it recorded**: a provision failing on a node other than the leader rolls back what its resources made, a logical volume, a loop file, a drbd resource, an md array or a rados image removed, but the record saying the resource provisioned and made by it stayed. The instance then read provisioned, its standby resources were started again on what was not there anymore, `lvchange -ay` failing at each restart, a provision again said "already provisioned" and made nothing, and an unprovision would have removed a volume of the same name made since by something else. The rollback of those steps now removes the provisioned flag and the provision record, the next status asking the driver. The daemon also no longer restarts a resource whose own provisioned state is false, as v2, the instance read provisioned. The undos that only stop what a start of the provision started leave the record: the resource stays provisioned.
+* **md resync adds back the legs an assembly left out**: `om <path> instance resync` on an md raid1 resource re-added only the legs the array marks faulty. An assembly leaves out a leg whose superblock is older than the one of the other legs, not even as faulty, as one rebuilt just before a switch: the array ran degraded, and resync failed, "no faulty device found to re-add". Resync now also adds back the devices the `devs` keyword names that are absent from the array, re-added when their superblock allows it, else added as a spare the array rebuilds onto, but only those whose md superblock carries the uuid of this very array: a configured device holding the superblock of another array, or none, is left alone, as it may be the device of someone else, and so is a device in use, which mdadm does not add back.
 
 * **A node added to a volume of a drbd pool joins its resource**: root adds the node to the `nodes` of the volume, `om <vol> set --kw nodes=...`, then provisions the service, or the volume, and the new node joins the drbd resource as v2 did: it takes the least node-id the members do not hold, the minor and the port it allocates, and is added to their configuration, which every member receives and adjusts its resource up to, a primary staying primary. Its metadata, made new with the max-peers of the members, which their configuration now says, resyncs from them. A join is refused when the members have no free peer slot, and for a resource made from a template of the cluster. The members keep their node-ids, the configuration not being made again. A cluster lock, `drbd/<resource>`, serializes the reading of the members and the writing of the configuration, so two nodes joining at once take two ids. A node provisioning as leader a resource a peer has provisioned joins it, rather than making it again over the data of the members, and a node refuses a configuration that drops a member of its resource. Before, a node added to the service alone failed its provision with "volume does not exist", one added to the volume as well was taken as provisioned with nothing done, the volume resource of a service reading provisioned from the claim alone, and the provision of the volume failed on a configuration not naming the node. The volume resource is provisioned on a node when its volume instance is there too, as in v2, and a node the volume has no configuration on says to add it to the nodes of the volume. A metadata check failing says what drbdadm said.
 
@@ -2210,6 +2211,20 @@ which share the same executor.
 * **The ip.netns driver mode no longer can be set by tags**
     The `mode` keyword must be used for mode setting.
 
+### Pools
+
+* **Changed behaviour, a pool is refused a volume its filesystem can not be made on:**
+    The provision of a volume of a size its filesystem refuses, as an `xfs`
+    of 64m where the xfsprogs of the node, 5.19 and later, ask 300MB, made
+    the volume and failed on its mkfs, saying the usage of mkfs.xfs. The
+    pool lookup of the provision asks mkfs.xfs, with `-N` on a sparse file
+    of the size and the `mkfs_opt` of the pool, whether it makes the
+    filesystem, and refuses the pool, before anything is made, with what
+    mkfs.xfs says: "[drbd] xfs refuses a filesystem of 64mi on this node:
+    Filesystem must be larger than 300MB.". A pool the lookup picks is one
+    whose filesystem can be made. The other filesystems are not asked. A
+    mkfs.xfs failing also says its first line in the error of the provision.
+
 ### Pool: drbd
 
 * **Changed behaviour, the filesystem of a volume of a `drbd` pool is shared:**
@@ -2221,6 +2236,23 @@ which share the same executor.
     `fs#1.shared = false`, and its provision failed on the second node, on a
     mkfs of the drbd secondary. The `shared` keyword of the volume still
     decides who may claim it.
+
+* **Changed behaviour, a volume not shared of several nodes is refused a `drbd` pool:**
+    A volume of a `drbd` pool is the one drbd device the nodes replicate,
+    which can not be an instance per node: a volume with no
+    `shared = true` of an object of several nodes, as a
+    `volume#1.pool = drbd` on a service of several nodes, got through the
+    pool lookup, and its provision failed on the second node, which made
+    its instance primary too ("Multiple primaries not allowed by config").
+    The lookup now refuses it, before anything is made: "[drbd] makes
+    shared volumes only: set shared=true on the volume of an object of
+    several nodes", and a pool picked by the lookup is not a `drbd` one
+    for such a volume. A volume of one node still takes it. The other pools
+    with the `shared` capability, as the array ones, still serve a volume
+    not shared, wasting what they share. A pool driver says its volumes
+    are shared only by the `SharedOnly() bool` method of the
+    `pool.SharedOnlyer` interface. When the volume names its pool, the
+    lookup no longer lists the other pools as not matching the name.
 
 ### Driver: fs
 

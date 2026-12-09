@@ -167,6 +167,16 @@ type (
 		LogicalSize(physical int64) int64
 	}
 
+	// SharedOnlyer is a pool whose volumes are shared by construction: its
+	// storage is one device the nodes replicate, as a drbd one, so a volume
+	// of it can not have an instance of its own on each node of an object.
+	// A pool whose storage is shared but can give each instance a volume of
+	// its own, as an array giving each a disk, does not say it: a volume
+	// not shared may take it, wasting what it shares (card 316).
+	SharedOnlyer interface {
+		SharedOnly() bool
+	}
+
 	ArrayPooler interface {
 		Pooler
 		GetTargets(ctx context.Context) (san.Targets, error)
@@ -783,6 +793,13 @@ func (t VolumeStatusList) Swap(i, j int) {
 
 func HasAccess(p Pooler, acs volaccess.T) bool {
 	return HasCapability(p, Capability(acs.String()))
+}
+
+// IsSharedOnly says whether the volumes of the pool p are shared by
+// construction: see SharedOnlyer.
+func IsSharedOnly(p Pooler) bool {
+	i, ok := p.(SharedOnlyer)
+	return ok && i.SharedOnly()
 }
 
 func HasCapability(p Pooler, s Capability) bool {
