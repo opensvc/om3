@@ -181,20 +181,30 @@ func (t *T) installCaFiles(clusterName string) error {
 		if ok, err := t.migrateCaPathV2(clusterName); err != nil {
 			return err
 		} else if !ok {
-			t.log.Infof("install ca files bootstrap initial %s", caPath)
-			if err := t.bootStrapCaPath(clusterName); err != nil {
-				return fmt.Errorf("install ca files can't bootstrap initial %s: %w", caPath, err)
-			}
 			// Each node bootstrapping its own ca makes a ca of its own:
 			// the peers refuse each other's certificate and token until
 			// they share one.
 			// The marker makes the node say its ca new in its hb
-			// messages, for the nodes to agree on one: see catrust.
+			// messages, for the nodes to agree on one: see catrust. It
+			// is written first, as the ca bootstrapped is never again:
+			// a node failing to write it, or stopping in between, would
+			// say its own ca established for ever.
+			marked := false
 			if nodes := cluster.ConfigData.Get().Nodes; len(nodes) > 1 {
-				t.log.Warnf("install ca files bootstrapped a new %s on a cluster of %d nodes: the peers must share one ca, the nodes of a new ca agree on one", caPath, len(nodes))
 				if err := catrust.WriteMarker(time.Now()); err != nil {
-					t.log.Warnf("install ca files: %s", err)
+					return fmt.Errorf("install ca files can't bootstrap initial %s: %w", caPath, err)
 				}
+				marked = true
+				t.log.Warnf("install ca files bootstraps a new %s on a cluster of %d nodes: the peers must share one ca, the nodes of a new ca agree on one", caPath, len(nodes))
+			}
+			t.log.Infof("install ca files bootstrap initial %s", caPath)
+			if err := t.bootStrapCaPath(clusterName); err != nil {
+				if marked {
+					if err := catrust.RemoveMarker(); err != nil {
+						t.log.Warnf("install ca files: %s", err)
+					}
+				}
+				return fmt.Errorf("install ca files can't bootstrap initial %s: %w", caPath, err)
 			}
 		}
 	}

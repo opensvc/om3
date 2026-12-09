@@ -36,13 +36,32 @@ func WriteMarker(since time.Time) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return fmt.Errorf("write ca marker: %w", err)
 	}
-	if err := os.WriteFile(p, b, 0o600); err != nil {
+	// written aside then renamed, for a node stopping meanwhile not to
+	// leave a marker it can not read
+	f, err := os.CreateTemp(filepath.Dir(p), filepath.Base(p)+".*.tmp")
+	if err != nil {
+		return fmt.Errorf("write ca marker: %w", err)
+	}
+	tmp := f.Name()
+	defer func() { _ = os.Remove(tmp) }()
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp, p)
+	}
+	if err != nil {
 		return fmt.Errorf("write ca marker: %w", err)
 	}
 	return nil
 }
 
-// ReadMarker returns the marker, nil when there is none.
+// ReadMarker returns the marker, nil when there is none. A marker there
+// but unreadable is an error, the caller still taking it as a marker.
 func ReadMarker() (*Marker, error) {
 	b, err := os.ReadFile(markerFile())
 	if errors.Is(err, os.ErrNotExist) {

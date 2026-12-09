@@ -64,3 +64,12 @@ func (d *data) setPeerTrust(peer string, v *node.Trust) {
 	node.TrustData.Set(peer, v.DeepCopy())
 	d.publisher.Pub(&msgbus.NodeTrustUpdated{Node: peer, Value: *v}, pubsub.Label{"node", peer}, labelFromPeer)
 }
+
+// forgetPeerTrust forgets the trust of a peer dropped, whether its data was
+// applied or not: the trust is read from the header of its messages, before
+// its data, and a peer whose data was never applied has no node monitor for
+// node.DropNode to drop it with. A trust kept would count the node agreeing
+// on its former ca once added back, before it says anything.
+func (d *data) forgetPeerTrust(peer string) {
+	node.TrustData.Unset(peer)
+}

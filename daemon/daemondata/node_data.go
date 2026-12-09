@@ -97,6 +97,7 @@ func (d *data) dropPeer(peer string) {
 	delete(d.peerRuns, peer)
 	delete(d.peerRunCandidates, peer)
 	d.forgetPeerCompat(peer)
+	d.forgetPeerTrust(peer)
 
 	// delete peer d.clusterData.Cluster.Node...
 	if d.clusterData.Cluster.Node[d.localNode].Status.Gen != nil {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/opensvc/om3/v3/core/cluster"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/node"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/xconfig"
@@ -44,7 +45,7 @@ const (
 
 // localTrust returns what this node says of its cluster ca, from the
 // certificate files the listener installed: new while the marker of a ca
-// bootstrapped is there, established else, pending when the files can not
+// bootstrapped is there, readable or not, established else, pending when the files can not
 // be read.
 func localTrust() node.Trust {
 	ca, err := catrust.FirstCertificateOfFile(daemonenv.CACertChainFile())
@@ -59,7 +60,10 @@ func localTrust() node.Trust {
 	if cert, err := catrust.FirstCertificateOfFile(daemonenv.CertChainFile()); err == nil {
 		trust.CertFingerprint = catrust.Fingerprint(cert)
 	}
-	if marker, err := catrust.ReadMarker(); err == nil && marker != nil {
+	// A marker there but unreadable is still one: saying the ca
+	// established would make the peers wait for ever on a ca of this node
+	// alone.
+	if marker, err := catrust.ReadMarker(); err != nil || marker != nil {
 		trust.State = node.TrustNew
 	}
 	return trust
@@ -119,6 +123,25 @@ func (t *T) startCATrust(ctx context.Context) {
 				}
 			}
 			d := catrust.Decide(localhost, *local, peers, nodes)
+			if d.Action == catrust.ActionEstablish || d.Action == catrust.ActionWait {
+				// A node that installed the ca it adopted but did not
+				// issue its certificate again, failing or stopping in
+				// between, says the ca agreed with a certificate its
+				// peers refuse: issue it again before anything else.
+				if err := certSignedByCA(); err != nil {
+					if time.Since(lastAttempt) < caTrustCheckInterval {
+						return
+					}
+					lastAttempt = time.Now()
+					t.log.Infof("ca trust: issue %s again: %s", certPath, err)
+					if err := reissueCert(); err != nil {
+						t.log.Warnf("ca trust: %s", err)
+					} else {
+						t.log.Infof("ca trust: issued %s again, signed by %s", certPath, caPath)
+					}
+					return
+				}
+			}
 			switch d.Action {
 			case catrust.ActionEstablish:
 				t.log.Infof("ca trust: every cluster node says the ca %s of this node: established", local.CAFingerprint)
@@ -190,6 +213,16 @@ func (t *T) adoptCA(ctx context.Context, source, caFingerprint string) error {
 	t.log.Infof("ca trust: installed %s fetched from node %s", caPath, source)
 	configannounce.Written(t.publisher, caPath)
 
+	if err := reissueCert(); err != nil {
+		return err
+	}
+	t.log.Infof("ca trust: issued %s again, signed by the ca of node %s", certPath, source)
+	return nil
+}
+
+// reissueCert issues the certificate of system/sec/cert again, signed by
+// system/sec/ca.
+func reissueCert() error {
 	certSec, err := object.NewSec(certPath, object.WithVolatile(false))
 	if err != nil {
 		return fmt.Errorf("issue %s again: %w", certPath, err)
@@ -197,7 +230,39 @@ func (t *T) adoptCA(ctx context.Context, source, caFingerprint string) error {
 	if err := certSec.GenCert(); err != nil {
 		return fmt.Errorf("issue %s again: %w", certPath, err)
 	}
-	t.log.Infof("ca trust: issued %s again, signed by the ca of node %s", certPath, source)
+	return nil
+}
+
+// certSignedByCA returns an error when the certificate of system/sec/cert
+// is not signed by the one of system/sec/ca. It reads the objects, not the
+// certificate files, which the cert watch installs some time after.
+func certSignedByCA() error {
+	first := func(p naming.Path) (*x509.Certificate, error) {
+		sec, err := object.NewSec(p, object.WithVolatile(true))
+		if err != nil {
+			return nil, err
+		}
+		chain, err := sec.DecodeKey("certificate_chain")
+		if err != nil {
+			return nil, fmt.Errorf("%s: decode certificate_chain: %w", p, err)
+		}
+		c, err := catrust.FirstCertificate(chain)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", p, err)
+		}
+		return c, nil
+	}
+	ca, err := first(caPath)
+	if err != nil {
+		return err
+	}
+	cert, err := first(certPath)
+	if err != nil {
+		return err
+	}
+	if err := cert.CheckSignatureFrom(ca); err != nil {
+		return fmt.Errorf("its certificate is not signed by the one of %s: %w", caPath, err)
+	}
 	return nil
 }
 

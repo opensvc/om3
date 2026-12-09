@@ -107,3 +107,17 @@ func TestTheLocalTrustIsSaid(t *testing.T) {
 	require.Equal(t, &trust, d.hbTrust())
 	assert.True(t, d.needMsg)
 }
+
+// A peer dropped is forgotten, its trust with it, even when its data was
+// never applied, as a peer of another data level.
+func TestADroppedPeerTrustIsForgotten(t *testing.T) {
+	setTrustTestSecret(t, trustTestSecret)
+	d := newPeerCompatTestData(&tombstonePubSpy{})
+	trust := node.Trust{State: node.TrustNew, CAFingerprint: "ca2"}.Signed("n2", trustTestSecret)
+	d.onReceiveHbMsg(trustMsg(time.Second, &trust))
+	require.NotNil(t, node.TrustData.GetByNode("n2"))
+	require.Nil(t, node.MonitorData.GetByNode("n2"), "the data of the peer was never applied")
+
+	d.forgetPeerTrust("n2")
+	assert.Nil(t, node.TrustData.GetByNode("n2"))
+}

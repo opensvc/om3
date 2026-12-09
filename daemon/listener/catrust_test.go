@@ -71,3 +71,33 @@ func TestPinCertificate(t *testing.T) {
 	assert.Error(t, verify(tls.ConnectionState{PeerCertificates: []*x509.Certificate{{Raw: []byte("another")}}}))
 	assert.Error(t, verify(tls.ConnectionState{}))
 }
+
+// A certificate not signed by the ca installed, as the one of a node that
+// installed the ca it adopted but stopped before issuing it again, is seen,
+// and issued again.
+func TestCertSignedByCA(t *testing.T) {
+	env := testhelper.Setup(t)
+	env.InstallFile("../../testdata/nodes_info.json", "var/nodes_info.json")
+	env.InstallFile("../../testdata/cluster.conf", "etc/cluster.conf")
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+
+	ca, err := object.NewSec(caPath, object.WithVolatile(false))
+	require.NoError(t, err)
+	require.NoError(t, ca.GenCert())
+	cert, err := object.NewSec(certPath, object.WithConfigData([]byte("[DEFAULT]\nca = "+caPath.String()+"\n")))
+	require.NoError(t, err)
+	require.NoError(t, cert.GenCert())
+	assert.NoError(t, certSignedByCA())
+
+	// another ca installed, as adopted: GenCert keeps the private key of
+	// a sec, a new sec makes another
+	require.NoError(t, os.Remove(caPath.ConfigFile()))
+	ca, err = object.NewSec(caPath, object.WithVolatile(false))
+	require.NoError(t, err)
+	require.NoError(t, ca.GenCert())
+	assert.ErrorContains(t, certSignedByCA(), "not signed by")
+
+	require.NoError(t, reissueCert())
+	assert.NoError(t, certSignedByCA())
+}

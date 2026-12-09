@@ -61,7 +61,7 @@ func TestClusterCertStrategy(t *testing.T) {
 		r           *http.Request
 	}{
 		"no client certificate":   {localNew, peerNew, request(route)},
-		"another route":           {localNew, peerNew, request("/api/node/name/" + localhost + "/instance/path/system/sec/hb/config/file", peerCert)},
+		"another route":           {localNew, peerNew, request("/api/node/name/"+localhost+"/instance/path/system/sec/hb/config/file", peerCert)},
 		"a certificate of nobody": {localNew, peerNew, request(route, &x509.Certificate{Raw: []byte("another")})},
 		"this node established":   {node.Trust{State: node.TrustEstablished, CAFingerprint: "ca1"}, peerNew, request(route, peerCert)},
 		"the peer established":    {localNew, node.Trust{State: node.TrustEstablished, CAFingerprint: "ca2", CertFingerprint: peerCertFP}, request(route, peerCert)},
