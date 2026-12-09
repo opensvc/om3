@@ -145,3 +145,27 @@ func TestCommitGivesANewDefaultSectionItsHeader(t *testing.T) {
 		})
 	}
 }
+
+// TestFirstCommitGivesTheDefaultSectionItsHeader pins the configuration
+// written for the first time, created with no file and keys set in its
+// DEFAULT section, as a sec a daemon bootstraps: its keys are written under a
+// "[DEFAULT]" header, not floating above the first section header.
+func TestFirstCommitGivesTheDefaultSectionItsHeader(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "cert.conf")
+	cfg, err := NewObject(p, p)
+	require.NoError(t, err)
+	require.NoError(t, cfg.Update(nil, nil, keyop.ParseOps([]string{"ca=system/sec/ca", "data.key=x"})))
+	b, err := cfg.Dump()
+	require.NoError(t, err)
+	require.Regexpf(t, `^\[DEFAULT\]\nca = system/sec/ca\nid = [0-9a-f-]{36}\n\n?\[data\]\nkey = x\n$`, string(b), "in\n%s", b)
+
+	// A file once written keeps the layout it is read with, header or not.
+	headless := []byte("ca = system/sec/ca\nid = 1\n\n[data]\nkey = x\n")
+	require.NoError(t, os.WriteFile(p, headless, 0o600))
+	cfg, err = NewObject(p, p)
+	require.NoError(t, err)
+	require.NoError(t, cfg.Update(nil, nil, keyop.ParseOps([]string{"data.key=y"})))
+	b, err = cfg.Dump()
+	require.NoError(t, err)
+	require.Equal(t, "ca = system/sec/ca\nid = 1\n\n[data]\nkey = y\n", string(b))
+}
