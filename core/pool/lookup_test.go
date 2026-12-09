@@ -37,3 +37,27 @@ type fakePool struct {
 func (t *fakePool) Head() string                         { return "" }
 func (t *fakePool) Capabilities() Capabilities           { return nil }
 func (t *fakePool) Usage(context.Context) (Usage, error) { return Usage{}, nil }
+
+type fakeSharedOnlyPool struct {
+	fakePool
+}
+
+func (t *fakeSharedOnlyPool) SharedOnly() bool { return true }
+
+// A pool whose volumes are shared by construction, as a drbd one, does not
+// serve a volume not shared of an object of several nodes: each node would
+// make it its own (card 316). It serves a shared volume, and a volume of one
+// node. A pool not saying it, as an array one, serves a volume not shared,
+// wasting what it shares.
+func TestSharedOnlyCause(t *testing.T) {
+	drbd := &fakeSharedOnlyPool{fakePool{T: T{name: "drbd"}}}
+	array := &fakePool{T: T{name: "array"}}
+	two := []string{"n1", "n2"}
+	assert.Contains(t, sharedOnlyCause(drbd, false, two), "[drbd] makes shared volumes only: set shared=true")
+	assert.Empty(t, sharedOnlyCause(drbd, true, two), "a shared volume")
+	assert.Empty(t, sharedOnlyCause(drbd, false, []string{"n1"}), "a volume of one node")
+	assert.Empty(t, sharedOnlyCause(drbd, false, nil), "a volume of no nodes keyword, the local node")
+	assert.Empty(t, sharedOnlyCause(array, false, two), "a pool not shared only")
+	assert.True(t, IsSharedOnly(drbd))
+	assert.False(t, IsSharedOnly(array))
+}

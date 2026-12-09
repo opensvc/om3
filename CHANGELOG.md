@@ -2215,6 +2215,23 @@ which share the same executor.
     mkfs of the drbd secondary. The `shared` keyword of the volume still
     decides who may claim it.
 
+* **Changed behaviour, a volume not shared of several nodes is refused a `drbd` pool:**
+    A volume of a `drbd` pool is the one drbd device the nodes replicate,
+    which can not be an instance per node: a volume with no
+    `shared = true` of an object of several nodes, as a
+    `volume#1.pool = drbd` on a service of several nodes, got through the
+    pool lookup, and its provision failed on the second node, which made
+    its instance primary too ("Multiple primaries not allowed by config").
+    The lookup now refuses it, before anything is made: "[drbd] makes
+    shared volumes only: set shared=true on the volume of an object of
+    several nodes", and a pool picked by the lookup is not a `drbd` one
+    for such a volume. A volume of one node still takes it. The other pools
+    with the `shared` capability, as the array ones, still serve a volume
+    not shared, wasting what they share. A pool driver says its volumes
+    are shared only by the `SharedOnly() bool` method of the
+    `pool.SharedOnlyer` interface. When the volume names its pool, the
+    lookup no longer lists the other pools as not matching the name.
+
 ### Driver: fs
 
 * **Removed keywords:**

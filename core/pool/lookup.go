@@ -88,6 +88,19 @@ func (t statusSorter) Swap(i, j int) {
 	t.data[i], t.data[j] = t.data[j], t.data[i]
 }
 
+// sharedOnlyCause says why the pool p does not serve a volume of the nodes,
+// shared or not, or "" when it does: a pool whose volumes are shared by
+// construction gives the nodes of an object one volume, which a volume not
+// shared, an instance per node, is not. The provision of each node would
+// make the volume its own, and the second one fail on the device the first
+// made primary (card 316). A volume of one node is not refused.
+func sharedOnlyCause(p Pooler, shared bool, nodes []string) string {
+	if shared || len(nodes) < 2 || !IsSharedOnly(p) {
+		return ""
+	}
+	return fmt.Sprintf("[%s] makes shared volumes only: set shared=true on the volume of an object of several nodes", p.Name())
+}
+
 func NewLookup(m manager) *Lookup {
 	t := Lookup{
 		manager: m,
@@ -105,7 +118,8 @@ func (t Lookup) Do(ctx context.Context) (Pooler, error) {
 			continue
 		}
 		if t.Name != "" && t.Name != p.Name() {
-			cause = append(cause, fmt.Sprintf("[%s] not matching name %s", p.Name(), t.Name))
+			// The pool named is the only one the volume takes: why the
+			// others do not match would hide why it does not.
 			continue
 		}
 		if t.Type != "" && t.Type != p.Type() {
@@ -126,6 +140,10 @@ func (t Lookup) Do(ctx context.Context) (Pooler, error) {
 		}
 		if t.Shared == true && !HasCapability(p, CapShared) {
 			cause = append(cause, fmt.Sprintf("[%s] not shared capable", p.Name()))
+			continue
+		}
+		if why := sharedOnlyCause(p, t.Shared, t.Nodes); why != "" {
+			cause = append(cause, why)
 			continue
 		}
 		if t.Snap && !HasCapability(p, CapSnap) {
@@ -168,6 +186,9 @@ func (t Lookup) Do(ctx context.Context) (Pooler, error) {
 		m[p.Name()] = p
 	}
 	if len(l) == 0 {
+		if t.Name != "" && len(cause) == 0 {
+			return nil, fmt.Errorf("no pool matching criteria: no pool %s", t.Name)
+		}
 		return nil, fmt.Errorf("no pool matching criteria: %s", strings.Join(cause, " "))
 	}
 	l = t.preferOwn(l, m)

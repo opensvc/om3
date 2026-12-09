@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/opensvc/om3/v3/core/cluster"
+	"github.com/opensvc/om3/v3/core/pool"
 	"github.com/opensvc/om3/v3/util/key"
 )
 
@@ -90,4 +91,11 @@ func TestABlockVolumeOfADrbdPoolHasNoFilesystem(t *testing.T) {
 		assert.NotContains(t, kw, "fs#1.")
 		assert.NotContains(t, kw, "shared=")
 	}
+}
+
+// A volume of a drbd pool is the drbd device the nodes replicate: the pool
+// says its volumes are shared only, so a volume not shared of an object of
+// several nodes is refused at the lookup (card 316).
+func TestTheDrbdPoolMakesSharedVolumesOnly(t *testing.T) {
+	assert.True(t, pool.IsSharedOnly(NewPooler()))
 }

@@ -55,6 +55,13 @@ func (t T) Capabilities() pool.Capabilities {
 	}
 }
 
+// SharedOnly implements pool.SharedOnlyer: a volume of the pool is a drbd
+// device the nodes replicate, one primary at a time, not an instance per
+// node.
+func (t T) SharedOnly() bool {
+	return true
+}
+
 func (t T) vg() string {
 	return t.GetString("vg")
 }
