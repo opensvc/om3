@@ -54,10 +54,27 @@ func WriteMarker(since time.Time) error {
 	if err == nil {
 		err = os.Rename(tmp, p)
 	}
+	if err == nil {
+		// the rename lasting a power loss as the ca bootstrapped next
+		err = syncDir(filepath.Dir(p))
+	}
 	if err != nil {
 		return fmt.Errorf("write ca marker: %w", err)
 	}
 	return nil
+}
+
+// syncDir flushes the entries of the directory p to the disk.
+func syncDir(p string) error {
+	d, err := os.Open(p)
+	if err != nil {
+		return err
+	}
+	err = d.Sync()
+	if cerr := d.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // ReadMarker returns the marker, nil when there is none. A marker there

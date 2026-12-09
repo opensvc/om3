@@ -20,12 +20,13 @@ const caTrustIssueDelay = time.Hour
 
 // caTrustIssue returns which cluster nodes do not say the ca of this node,
 // once caTrustIssueDelay passed since it bootstrapped it, and "" before, or
-// when its ca is established.
+// when its ca is established. A marker unreadable is an issue at once.
 func (t *Manager) caTrustIssue(now time.Time) string {
 	marker, err := catrust.ReadMarker()
 	if err != nil {
-		t.log.Debugf("check %s trust: %s", naming.SecCa, err)
-		return ""
+		// the listener says the ca of this node new, a marker there
+		// but unreadable: with no time to wait from, say it at once
+		return fmt.Sprintf("%s: this node says its ca new until every cluster node says the same", err)
 	}
 	if marker == nil || now.Sub(marker.Since) < caTrustIssueDelay {
 		return ""

@@ -101,3 +101,28 @@ func TestCertSignedByCA(t *testing.T) {
 	require.NoError(t, reissueCert())
 	assert.NoError(t, certSignedByCA())
 }
+
+// A certificate of system/sec/cert not meant to be signed by system/sec/ca,
+// as one self-signed or imported, is kept, not issued again.
+func TestCertOfAnotherCAIsKept(t *testing.T) {
+	env := testhelper.Setup(t)
+	env.InstallFile("../../testdata/nodes_info.json", "var/nodes_info.json")
+	env.InstallFile("../../testdata/cluster.conf", "etc/cluster.conf")
+	_, err := object.SetClusterConfig()
+	require.NoError(t, err)
+
+	ca, err := object.NewSec(caPath, object.WithVolatile(false))
+	require.NoError(t, err)
+	require.NoError(t, ca.GenCert())
+	cert, err := object.NewSec(certPath, object.WithVolatile(false))
+	require.NoError(t, err)
+	require.NoError(t, cert.GenCert(), "self-signed, no ca keyword")
+	before, err := os.ReadFile(certPath.ConfigFile())
+	require.NoError(t, err)
+
+	assert.ErrorIs(t, certSignedByCA(), errCertOfAnotherCA)
+	assert.ErrorIs(t, reissueCert(), errCertOfAnotherCA)
+	after, err := os.ReadFile(certPath.ConfigFile())
+	require.NoError(t, err)
+	assert.Equal(t, before, after, "kept")
+}

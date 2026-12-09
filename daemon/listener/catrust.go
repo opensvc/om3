@@ -26,6 +26,7 @@ import (
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/util/hostname"
 	"github.com/opensvc/om3/v3/util/httpclientcache"
+	"github.com/opensvc/om3/v3/util/key"
 	"github.com/opensvc/om3/v3/util/pubsub"
 )
 
@@ -106,6 +107,8 @@ func (t *T) startCATrust(ctx context.Context) {
 			lastAttempt time.Time
 			lastIssue   string
 			lastIssueAt time.Time
+
+			warnedCertOfAnotherCA bool
 		)
 		decide := func() {
 			local := node.TrustData.GetByNode(localhost)
@@ -128,7 +131,13 @@ func (t *T) startCATrust(ctx context.Context) {
 				// issue its certificate again, failing or stopping in
 				// between, says the ca agreed with a certificate its
 				// peers refuse: issue it again before anything else.
-				if err := certSignedByCA(); err != nil {
+				// A certificate of another ca, as one imported, is kept.
+				if err := certSignedByCA(); errors.Is(err, errCertOfAnotherCA) {
+					if !warnedCertOfAnotherCA {
+						t.log.Warnf("ca trust: %s", err)
+						warnedCertOfAnotherCA = true
+					}
+				} else if err != nil {
 					if time.Since(lastAttempt) < caTrustCheckInterval {
 						return
 					}
@@ -220,12 +229,29 @@ func (t *T) adoptCA(ctx context.Context, source, caFingerprint string) error {
 	return nil
 }
 
+// errCertOfAnotherCA is the error of a system/sec/cert whose ca is not
+// system/sec/ca, as one imported or signed by another ca: it is kept, not
+// issued again.
+var errCertOfAnotherCA = fmt.Errorf("%s is not issued by %s, kept: issue it again from its ca", certPath, caPath)
+
+// certOfAnotherCA returns errCertOfAnotherCA when the ca keyword of the sec
+// of system/sec/cert is not system/sec/ca.
+func certOfAnotherCA(sec object.Sec) error {
+	if sec.Config().GetString(key.New("DEFAULT", "ca")) != caPath.String() {
+		return errCertOfAnotherCA
+	}
+	return nil
+}
+
 // reissueCert issues the certificate of system/sec/cert again, signed by
-// system/sec/ca.
+// system/sec/ca, unless it is one of another ca.
 func reissueCert() error {
 	certSec, err := object.NewSec(certPath, object.WithVolatile(false))
 	if err != nil {
 		return fmt.Errorf("issue %s again: %w", certPath, err)
+	}
+	if err := certOfAnotherCA(certSec); err != nil {
+		return err
 	}
 	if err := certSec.GenCert(); err != nil {
 		return fmt.Errorf("issue %s again: %w", certPath, err)
@@ -234,7 +260,8 @@ func reissueCert() error {
 }
 
 // certSignedByCA returns an error when the certificate of system/sec/cert
-// is not signed by the one of system/sec/ca. It reads the objects, not the
+// is not signed by the one of system/sec/ca, errCertOfAnotherCA when it is
+// not meant to be. It reads the objects, not the
 // certificate files, which the cert watch installs some time after.
 func certSignedByCA() error {
 	first := func(p naming.Path) (*x509.Certificate, error) {
@@ -251,6 +278,11 @@ func certSignedByCA() error {
 			return nil, fmt.Errorf("%s: %w", p, err)
 		}
 		return c, nil
+	}
+	if certSec, err := object.NewSec(certPath, object.WithVolatile(true)); err != nil {
+		return err
+	} else if err := certOfAnotherCA(certSec); err != nil {
+		return err
 	}
 	ca, err := first(caPath)
 	if err != nil {
