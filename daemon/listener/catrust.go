@@ -159,6 +159,9 @@ func (t *T) startCATrust(ctx context.Context) {
 					return
 				}
 				t.publishTrust()
+				// the clustercert strategy is initialized for a
+				// new ca only
+				daemonauth.RefreshStrategies()
 			case catrust.ActionAdopt:
 				if time.Since(lastAttempt) < caTrustCheckInterval {
 					return

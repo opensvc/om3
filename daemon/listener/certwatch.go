@@ -210,8 +210,9 @@ func (t *T) reinstallCaFiles() {
 		t.log.Warnf("cert watch: install %s files: %s", caPath, err)
 		return
 	}
-	daemonauth.RefreshStrategies()
+	// the trust first: the clustercert strategy is initialized from it
 	t.publishTrust()
+	daemonauth.RefreshStrategies()
 }
 
 // renewCA renews the certificate of system/sec/ca with the same key, within

@@ -1,6 +1,7 @@
 package daemonauth
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -81,4 +82,26 @@ func TestClusterCertStrategy(t *testing.T) {
 		_, err := s.Authenticate(t.Context(), request(route, peerCert))
 		assert.Error(t, err)
 	})
+}
+
+// The strategy is initialized only while the ca of this node is new.
+func TestInitClusterCert(t *testing.T) {
+	localhost := hostname.Hostname()
+	t.Cleanup(node.InitData)
+	for state, want := range map[node.TrustState]bool{
+		node.TrustPending:     false,
+		node.TrustNew:         true,
+		node.TrustEstablished: false,
+	} {
+		node.InitData()
+		node.TrustData.Set(localhost, &node.Trust{State: state, CAFingerprint: "ca1"})
+		name, s, err := initClusterCert(context.Background(), nil)
+		require.NoError(t, err)
+		assert.Equal(t, StrategyClusterCert, name)
+		assert.Equal(t, want, s != nil, "trust %s", state)
+	}
+	node.InitData()
+	_, s, err := initClusterCert(context.Background(), nil)
+	require.NoError(t, err)
+	assert.Nil(t, s, "no trust published yet")
 }

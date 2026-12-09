@@ -23,7 +23,8 @@ type (
 	// proves the peer holds its key. The strategy accepts only while both nodes
 	// say their trust new, their cas differ, and for the route of the
 	// configuration file of system/sec/ca of this node alone: once every
-	// cluster node says the same ca, it accepts nothing.
+	// cluster node says the same ca, it accepts nothing, and it is not
+	// initialized again. A node of an established ca has none.
 	clusterCertStrategy struct{}
 )
 
@@ -78,6 +79,16 @@ func (s *clusterCertStrategy) Authenticate(_ context.Context, r *http.Request) (
 	return nil, fmt.Errorf("strategies/clustercert: the client certificate is the one of no peer")
 }
 
+// initClusterCert initializes the strategy only while the ca of this node
+// is new: a node of an established ca has no ca to agree on, and its
+// refusals would all say this strategy refused. The listener publishes the
+// trust of this node before the strategies are initialized, and initializes
+// them again once it is established. Authenticate still checks the trust,
+// which changes in between.
 func initClusterCert(_ context.Context, _ any) (string, Strategy, error) {
+	local := node.TrustData.GetByNode(hostname.Hostname())
+	if local == nil || local.State != node.TrustNew {
+		return StrategyClusterCert, nil, nil
+	}
 	return StrategyClusterCert, &clusterCertStrategy{}, nil
 }
