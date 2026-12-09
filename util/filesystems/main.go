@@ -63,6 +63,16 @@ type (
 		MKFS(context.Context, string, []string) error
 	}
 
+	// SizeChecker is implemented by a filesystem whose mkfs refuses a
+	// device too small, which it can tell before the device exists: the
+	// minimum depends on the version of the tools of the node, as xfs
+	// asking 300MB since xfsprogs 5.19. It returns why a filesystem of size
+	// bytes, made with the mkfs options args, can not be made on the node,
+	// or "" when it can.
+	SizeChecker interface {
+		CheckSize(ctx context.Context, size int64, args []string) (string, error)
+	}
+
 	// Grower is implemented by a filesystem that can be made larger in place,
 	// to fill the device it sits on. The device is enlarged first, so the
 	// filesystem is only ever asked to take up what is already there.

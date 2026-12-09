@@ -2203,6 +2203,20 @@ which share the same executor.
 * **The ip.netns driver mode no longer can be set by tags**
     The `mode` keyword must be used for mode setting.
 
+### Pools
+
+* **Changed behaviour, a pool is refused a volume its filesystem can not be made on:**
+    The provision of a volume of a size its filesystem refuses, as an `xfs`
+    of 64m where the xfsprogs of the node, 5.19 and later, ask 300MB, made
+    the volume and failed on its mkfs, saying the usage of mkfs.xfs. The
+    pool lookup of the provision asks mkfs.xfs, with `-N` on a sparse file
+    of the size and the `mkfs_opt` of the pool, whether it makes the
+    filesystem, and refuses the pool, before anything is made, with what
+    mkfs.xfs says: "[drbd] xfs refuses a filesystem of 64mi on this node:
+    Filesystem must be larger than 300MB.". A pool the lookup picks is one
+    whose filesystem can be made. The other filesystems are not asked. A
+    mkfs.xfs failing also says its first line in the error of the provision.
+
 ### Pool: drbd
 
 * **Changed behaviour, the filesystem of a volume of a `drbd` pool is shared:**
