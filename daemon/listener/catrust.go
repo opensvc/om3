@@ -222,7 +222,11 @@ func (t *T) adoptCA(ctx context.Context, source, caFingerprint string) error {
 	t.log.Infof("ca trust: installed %s fetched from node %s", caPath, source)
 	configannounce.Written(t.publisher, caPath)
 
-	if err := reissueCert(); err != nil {
+	if err := reissueCert(); errors.Is(err, errCertOfAnotherCA) {
+		// the ca is adopted all the same: the certificate is kept
+		t.log.Warnf("ca trust: %s", err)
+		return nil
+	} else if err != nil {
 		return err
 	}
 	t.log.Infof("ca trust: issued %s again, signed by the ca of node %s", certPath, source)
