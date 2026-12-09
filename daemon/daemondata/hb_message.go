@@ -88,6 +88,7 @@ func (d *data) getHbMessage() (hbtype.Msg, error) {
 		RunID:      d.runID,
 		Gen:        d.deepCopyLocalGens(),
 		UpdatedAt:  time.Now(),
+		Trust:      d.hbTrust(),
 	}
 	switch d.hbMessageType {
 	case "patch":

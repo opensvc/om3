@@ -79,6 +79,10 @@ type (
 		// on every config change until it is fixed.
 		certIssues []string
 
+		// caTrustTimer fires at the end of caTrustIssueDelay since this
+		// node bootstrapped its ca, nil when not armed.
+		caTrustTimer *time.Timer
+
 		// nodeConfig is the published node.Config. It is refreshed when config is
 		// created or reloaded.
 		nodeConfig node.Config
@@ -479,6 +483,7 @@ func (t *Manager) startSubscriptions() {
 	sub.AddFilter(&msgbus.InstanceConfigUpdated{}, pubsub.Label{"path", naming.SecCert.String()}, t.labelLocalhost)
 	sub.AddFilter(&msgbus.InstanceConfigUpdated{}, pubsub.Label{"path", naming.SecCa.String()}, t.labelLocalhost)
 	sub.AddFilter(&msgbus.JoinRequest{}, t.labelLocalhost)
+	sub.AddFilter(&msgbus.NodeTrustUpdated{})
 	sub.AddFilter(&msgbus.LeaveRequest{}, t.labelLocalhost)
 	sub.AddFilter(&msgbus.NodeConfigUpdated{}, pubsub.Label{"from", "peer"})
 	sub.AddFilter(&msgbus.NodeFrozenFileRemoved{})
@@ -655,6 +660,8 @@ func (t *Manager) worker() {
 				t.onHeartbeatPeerCompatUpdated(c)
 			case *msgbus.JoinRequest:
 				t.onJoinRequest(c)
+			case *msgbus.NodeTrustUpdated:
+				t.onNodeTrustUpdated()
 			case *msgbus.HeartbeatRotateRequest:
 				t.onHeartbeatRotateRequest(c)
 			case *msgbus.HeartbeatMessageTypeUpdated:
@@ -717,6 +724,9 @@ func (t *Manager) worker() {
 		case <-lastShutdownFileTouchTicker.C:
 			t.onLastShutdownFileTouchTicker()
 		case <-certTicker.C:
+			t.checkCert()
+			t.refreshNodeIssues()
+		case <-t.caTrustTimerC():
 			t.checkCert()
 			t.refreshNodeIssues()
 		case <-t.orchestrationClearTimer.C:

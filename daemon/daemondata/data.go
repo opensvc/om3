@@ -117,6 +117,10 @@ type (
 		hbStatusChanged bool
 
 		labelLocalhost pubsub.Label
+
+		// localTrust is what this node says of its cluster ca in its hb
+		// messages, as its listener published it: nil until then.
+		localTrust *node.Trust
 	}
 
 	// peerRun is the daemon run of a peer, and the update time of its
@@ -488,6 +492,7 @@ func (d *data) startSubscriptions(ctx context.Context, qs pubsub.QueueSizer) {
 	sub.AddFilter(&msgbus.NodeStatsUpdated{}, d.labelLocalhost)
 	sub.AddFilter(&msgbus.NodeStatusUpdated{}, d.labelLocalhost)
 	sub.AddFilter(&msgbus.NodeLabelsUpdated{}, d.labelLocalhost)
+	sub.AddFilter(&msgbus.NodeTrustUpdated{}, d.labelLocalhost)
 
 	// need forward to peers
 	sub.AddFilter(&msgbus.ObjectCreated{}, d.labelLocalhost)
@@ -634,6 +639,8 @@ func (d *data) onSubEvent(i interface{}) {
 		d.hbStatusChanged = true
 	case *msgbus.HeartbeatStale, *msgbus.HeartbeatAlive:
 		d.hbStatusChanged = true
+	case *msgbus.NodeTrustUpdated:
+		d.onLocalTrustUpdated(c)
 	case *msgbus.ClusterDataSnapshotRequest:
 		select {
 		case c.ReplyC <- d.clusterData.DeepCopy():

@@ -73,7 +73,7 @@ Receive only events matching the filtering expression formatted as:
 ### Node
 
      EnterOverloadPeriod, LeaveOverloadPeriod
-     NodeAgentUpdated
+     NodeAgentUpdated, NodeTrustUpdated
      NodeAlive, NodeStale
      NodeConfigUpdated, NodeDataUpdated, NodeFrozen
      NodeFrozenFileRemoved, NodeFrozenFileUpdated

@@ -19,6 +19,7 @@ import (
 	"github.com/opensvc/om3/v3/daemon/listener/lsnrhttpvsock"
 	"github.com/opensvc/om3/v3/util/funcopt"
 	"github.com/opensvc/om3/v3/util/plog"
+	"github.com/opensvc/om3/v3/util/pubsub"
 )
 
 type (
@@ -26,6 +27,10 @@ type (
 		log      *plog.Logger
 		stopFunc []func() error
 		cancel   context.CancelFunc
+
+		// publisher publishes what this node says of its cluster ca,
+		// as the certificate files are installed.
+		publisher pubsub.Publisher
 	}
 
 	// authOption implements interfaces for daemonauth.Init
@@ -67,6 +72,7 @@ func (t *T) Start(ctx context.Context) error {
 	t.log.Infof("listeners starting")
 	ctx, cancel := context.WithCancel(ctx)
 	t.cancel = cancel
+	t.publisher = pubsub.PubFromContext(ctx)
 	type startStopper interface {
 		Start(context.Context) error
 		Stop() error
@@ -81,7 +87,9 @@ func (t *T) Start(ctx context.Context) error {
 			return t.stopCertFS(ctx)
 		})
 	}
+	t.publishTrust()
 	t.startCertWatch(ctx)
+	t.startCATrust(ctx)
 	if err := daemonauth.Start(ctx, &authOption{}); err != nil {
 		return fmt.Errorf("can't start daemon auth: %w", err)
 	} else {

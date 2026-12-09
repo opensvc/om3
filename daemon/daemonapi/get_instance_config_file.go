@@ -10,6 +10,7 @@ import (
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/tombstone"
 	"github.com/opensvc/om3/v3/daemon/api"
+	"github.com/opensvc/om3/v3/daemon/daemonauth"
 	"github.com/opensvc/om3/v3/util/file"
 )
 
@@ -18,11 +19,22 @@ func (a *DaemonAPI) GetInstanceConfigFile(ctx echo.Context, nodename, namespace 
 	if err != nil {
 		return JSONProblemf(ctx, http.StatusBadRequest, "Invalid parameter", "invalid path: %s", err)
 	}
-	redact, ok, err := configReadAccess(ctx, objPath)
-	if !ok {
+	nodename = a.parseNodename(nodename)
+	var (
+		redact bool
+		ok     bool
+	)
+	if strategyFromContext(ctx) == daemonauth.StrategyClusterCert {
+		// A peer of a new ca of its own fetching the cluster ca: the
+		// strategy accepted the route of system/sec/ca of this node
+		// alone. Served whole, the peer holding the cluster secret its
+		// keys are encrypted with.
+		if objPath != naming.SecCa || nodename != a.localhost {
+			return JSONProblemf(ctx, http.StatusForbidden, "Forbidden", "%s: not the cluster ca of this node", objPath)
+		}
+	} else if redact, ok, err = configReadAccess(ctx, objPath); !ok {
 		return err
 	}
-	nodename = a.parseNodename(nodename)
 	if a.localhost == nodename {
 		logName := "GetInstanceConfigFile"
 		log := LogHandler(ctx, logName)

@@ -21,6 +21,7 @@ type header struct {
 	UpdatedAt  time.Time    `json:"updated_at"`
 	Nodename   string       `json:"nodename"`
 	RunID      string       `json:"run_id,omitempty"`
+	Trust      *node.Trust  `json:"trust,omitempty"`
 
 	Events   json.RawMessage `json:"event,omitempty"`
 	NodeData json.RawMessage `json:"node_data,omitempty"`
@@ -50,6 +51,7 @@ func decode(b []byte, local uint64) (Msg, error) {
 		UpdatedAt:  h.UpdatedAt,
 		Nodename:   h.Nodename,
 		RunID:      h.RunID,
+		Trust:      h.Trust,
 	}
 	if msg.DataCompat == 0 {
 		msg.DataCompat = 1

@@ -1,0 +1,5 @@
+What a node says of its cluster ca changed: its state (pending, new or established), the fingerprints of its ca and of its certificate, and the not before of its ca.
+
+Published by the listener for this node, as it installs the certificate files, and by the daemon data for a peer, from the header of its hb messages, read whatever the data format level of the peer. Not forwarded to the peers: each node reads it from the hb messages of the node it is about.
+
+The nodes of a cluster that each bootstrapped a ca of their own, as the ones of a v2 cluster with no ca on their upgrade, say it new and agree on one: the ca of the earliest not before wins, then the one of the lowest node name.

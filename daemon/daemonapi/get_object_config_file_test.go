@@ -125,3 +125,30 @@ func TestAKilledVersionIsNotServed(t *testing.T) {
 	require.NoError(t, os.Chtimes(p.ConfigFile(), later, later))
 	assert.False(t, tombstone.Data.Kills(p.String(), file.ModTime(p.ConfigFile())))
 }
+
+// A peer of a new ca of its own, authenticated by its certificate said in
+// its hb messages, is served the cluster ca of this node, whole, and nothing
+// else: neither another config, nor the cluster ca of another node.
+func TestTheClusterCertStrategyIsServedTheClusterCAAlone(t *testing.T) {
+	testhelper.Setup(t)
+	require.NoError(t, os.MkdirAll(filepath.Dir(naming.SecCa.ConfigFile()), 0o755))
+	require.NoError(t, os.WriteFile(naming.SecCa.ConfigFile(), []byte("[DEFAULT]\n[data]\nprivate_key = crypt\n"), 0o600))
+	require.NoError(t, os.WriteFile(naming.SecHb.ConfigFile(), []byte("[DEFAULT]\n[data]\nsecret = crypt\n"), 0o600))
+	get := func(nodename string, p naming.Path) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		rec := httptest.NewRecorder()
+		c := echo.New().NewContext(req, rec)
+		c.Set("logger", plog.NewDefaultLogger())
+		c.Set("grants", rbac.Grants{})
+		c.Set("strategy", daemonauth.StrategyClusterCert)
+		c.Set("user", &daemonauth.Info{Username: "n2", Strategy: daemonauth.StrategyClusterCert})
+		require.NoError(t, (&DaemonAPI{localhost: "n1"}).GetInstanceConfigFile(c, nodename, p.Namespace, p.Kind, p.Name))
+		return rec
+	}
+	rec := get("n1", naming.SecCa)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "private_key = crypt", "served whole")
+
+	assert.Equal(t, http.StatusForbidden, get("n1", naming.SecHb).Code)
+	assert.Equal(t, http.StatusForbidden, get("n3", naming.SecCa).Code)
+}

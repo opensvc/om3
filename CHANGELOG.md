@@ -6,6 +6,14 @@
 
     * [2.1-1890] Don't purge /etc/opensvc and /var/lib/opensvc on `apt [auto]remove --purge`
 
+* Create the cluster CA in v2, `system/sec/ca-<clustername>`, on a cluster of more than one node that has none.
+
+    v3 migrates this CA to `system/sec/ca`. With no CA to migrate, each node starting v3 bootstraps a CA of its own: the peers refuse each other's certificate and node token, so the configurations stop replicating while the heartbeats still look healthy. The nodes then agree on one CA through their heartbeats: the one of the earliest node wins, the others fetch it from a node holding it, which the cluster secret authorizes, the heartbeats saying each node's certificate signed with it, until every node has it. A node not agreeing with every cluster node an hour after it bootstrapped its CA says it in `om mon`. Created in v2, the CA is migrated on every node and nothing is exchanged. The creation issues the certificate, valid 365 days by default: v3 does not renew a CA certificate it did not issue, so give it a longer validity.
+
+    ```
+    om system/sec/ca-<clustername> create --kw cn=<clustername> --kw o=OpenSVC --kw validity=3650d
+    ```
+
 * Define `[pool#default]` with `type = directory` to keep the former default pool.
 
     The `default` pool a node has with no configuration is a `loop` pool, and `loop`

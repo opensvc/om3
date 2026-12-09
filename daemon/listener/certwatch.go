@@ -210,6 +210,8 @@ func (t *T) reinstallCaFiles() {
 		t.log.Warnf("cert watch: install %s files: %s", caPath, err)
 		return
 	}
+	// the trust first: the clustercert strategy is initialized from it
+	t.publishTrust()
 	daemonauth.RefreshStrategies()
 }
 
@@ -337,6 +339,7 @@ func (t *T) reinstallCertFiles(ctx context.Context) {
 		t.log.Warnf("cert watch: install %s files: %s", certPath, err)
 		return
 	}
+	t.publishTrust()
 	localhost := hostname.Hostname()
 	pubsub.PubFromContext(ctx).Pub(&msgbus.DaemonListenerCertificateUpdated{
 		Node:        localhost,

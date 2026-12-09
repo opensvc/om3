@@ -245,6 +245,8 @@ var (
 
 		"NodeAgentUpdated": func() any { return &NodeAgentUpdated{} },
 
+		"NodeTrustUpdated": func() any { return &NodeTrustUpdated{} },
+
 		"NodeStatsUpdated": func() any { return &NodeStatsUpdated{} },
 
 		"NodeStatusArbitratorsUpdated": func() any { return &NodeStatusArbitratorsUpdated{} },
@@ -1053,6 +1055,16 @@ type (
 		pubsub.Msg `yaml:",inline"`
 		Node       string      `json:"node" yaml:"node"`
 		Value      agentinfo.T `json:"agent" yaml:"agent"`
+	}
+
+	// NodeTrustUpdated says what a node says of its cluster ca: the
+	// local node as its listener installed it, a peer as its hb
+	// messages say it. It is not forwarded to the peers: each node
+	// reads it from the hb header of the node it is about.
+	NodeTrustUpdated struct {
+		pubsub.Msg `yaml:",inline"`
+		Node       string     `json:"node" yaml:"node"`
+		Value      node.Trust `json:"trust" yaml:"trust"`
 	}
 
 	NodeStatsUpdated struct {
@@ -1941,6 +1953,14 @@ func (e *NodeAgentUpdated) Kind() string {
 
 func (e *NodeAgentUpdated) Key() string {
 	return fmt.Sprintf("NodeAgentUpdated,node=%s", e.Node)
+}
+
+func (e *NodeTrustUpdated) Kind() string {
+	return "NodeTrustUpdated"
+}
+
+func (e *NodeTrustUpdated) Key() string {
+	return fmt.Sprintf("NodeTrustUpdated,node=%s", e.Node)
 }
 
 func (e *NodeStatsUpdated) Kind() string {
