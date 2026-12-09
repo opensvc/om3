@@ -83,6 +83,9 @@ func (t *Manager) certIssuesNow(now time.Time) []string {
 		issues = append(issues, issue)
 	}
 	issues = append(issues, trustedCAIssues(now)...)
+	if issue := t.caTrustIssue(now); issue != "" {
+		issues = append(issues, issue)
+	}
 	return issues
 }
 

@@ -263,6 +263,7 @@ func initStategies(ctx context.Context, i any) (Union, error) {
 		initJWTOpenID,
 		initBasicUser,
 		initX509,
+		initClusterCert,
 	} {
 		name, s, err := fn(ctx, i)
 		if err != nil {

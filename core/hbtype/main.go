@@ -41,6 +41,12 @@ type (
 		// from a sender not setting it.
 		RunID string `json:"run_id,omitempty"`
 
+		// Trust is what the sender says of its cluster ca, read before the
+		// body whatever the level, as the agent: the nodes of a cluster
+		// whose data levels differ still agree on one ca. Nil from a
+		// sender not saying it.
+		Trust *node.Trust `json:"trust,omitempty"`
+
 		// BodyIgnored tells a message of a peer of another data format
 		// level than this node's, whose body, the events and the node
 		// data, was not decoded: only its header is read.

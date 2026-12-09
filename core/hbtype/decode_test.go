@@ -137,3 +137,24 @@ func TestTheBodyOfAnotherDataLevelIsIgnored(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, out.BodyIgnored)
 }
+
+// The header says the trust of the sender, read whatever its level: the
+// nodes agree on one cluster ca whatever their data levels. A sender saying
+// none, an agent before it, gives none.
+func TestTheTrustIsReadWhateverTheLevel(t *testing.T) {
+	b := []byte(`{"kind":"ping","data_compat":3,"nodename":"n2","trust":{"state":"new","ca_fingerprint":"ab","cert_fingerprint":"cd","ca_not_before":"2026-12-09T10:00:00Z"}}`)
+	out, err := decode(b, 2)
+	require.NoError(t, err)
+	assert.True(t, out.BodyIgnored)
+	require.NotNil(t, out.Trust)
+	assert.Equal(t, node.Trust{
+		State:           node.TrustNew,
+		CAFingerprint:   "ab",
+		CertFingerprint: "cd",
+		CANotBefore:     time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC),
+	}, *out.Trust)
+
+	out, err = decode([]byte(`{"kind":"ping","data_compat":2,"nodename":"n2"}`), 2)
+	require.NoError(t, err)
+	assert.Nil(t, out.Trust)
+}

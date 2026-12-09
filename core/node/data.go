@@ -11,7 +11,7 @@ type (
 	Gen map[string]uint64
 
 	Dataer interface {
-		Config | Monitor | san.Paths | Stats | Status | Gen | PeerCompat | agentinfo.T
+		Config | Monitor | san.Paths | Stats | Status | Gen | PeerCompat | agentinfo.T | Trust
 	}
 
 	DataElement[T Dataer] struct {
@@ -39,6 +39,7 @@ var (
 	_ deepCopyer[Status]      = (*Status)(nil)
 	_ deepCopyer[Gen]         = (*Gen)(nil)
 	_ deepCopyer[agentinfo.T] = (*agentinfo.T)(nil)
+	_ deepCopyer[Trust]       = (*Trust)(nil)
 
 	// ConfigData is the package data holder for all nodes Configs
 	ConfigData *Data[Config]
@@ -65,6 +66,11 @@ var (
 	// AgentData is the package data holder for what the agent of each
 	// node is.
 	AgentData *Data[agentinfo.T]
+
+	// TrustData is the package data holder for what each node says of
+	// its cluster ca: its own trust, and the one its peers say in their
+	// hb messages.
+	TrustData *Data[Trust]
 )
 
 func NewData[T Dataer]() *Data[T] {
@@ -117,6 +123,7 @@ func DropNode(nodename string) {
 	GenData.Unset(nodename)
 	CompatData.Unset(nodename)
 	AgentData.Unset(nodename)
+	TrustData.Unset(nodename)
 }
 
 // InitData reset package node data, it can be used for tests.
@@ -168,6 +175,12 @@ func InitData() {
 		defer AgentData.Unlock()
 	}
 	AgentData = NewData[agentinfo.T]()
+
+	if TrustData != nil {
+		TrustData.Lock()
+		defer TrustData.Unlock()
+	}
+	TrustData = NewData[Trust]()
 }
 
 func (t *Gen) DeepCopy() *Gen {

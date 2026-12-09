@@ -15,6 +15,7 @@ import (
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/rawconfig"
+	"github.com/opensvc/om3/v3/daemon/catrust"
 	"github.com/opensvc/om3/v3/daemon/daemonenv"
 	"github.com/opensvc/om3/v3/util/file"
 	"github.com/opensvc/om3/v3/util/filesystems"
@@ -183,6 +184,17 @@ func (t *T) installCaFiles(clusterName string) error {
 			t.log.Infof("install ca files bootstrap initial %s", caPath)
 			if err := t.bootStrapCaPath(clusterName); err != nil {
 				return fmt.Errorf("install ca files can't bootstrap initial %s: %w", caPath, err)
+			}
+			// Each node bootstrapping its own ca makes a ca of its own:
+			// the peers refuse each other's certificate and token until
+			// they share one.
+			// The marker makes the node say its ca new in its hb
+			// messages, for the nodes to agree on one: see catrust.
+			if nodes := cluster.ConfigData.Get().Nodes; len(nodes) > 1 {
+				t.log.Warnf("install ca files bootstrapped a new %s on a cluster of %d nodes: the peers must share one ca, the nodes of a new ca agree on one", caPath, len(nodes))
+				if err := catrust.WriteMarker(time.Now()); err != nil {
+					t.log.Warnf("install ca files: %s", err)
+				}
 			}
 		}
 	}

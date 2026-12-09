@@ -14,6 +14,7 @@ func (d *data) onReceiveHbMsg(msg *hbtype.Msg) {
 		return
 	}
 	d.setPeerAgent(msg.Nodename, msg.Agent)
+	d.setPeerTrust(msg.Nodename, msg.Trust)
 	if !d.acceptPeerCompat(msg) {
 		return
 	}

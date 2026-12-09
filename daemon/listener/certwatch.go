@@ -211,6 +211,7 @@ func (t *T) reinstallCaFiles() {
 		return
 	}
 	daemonauth.RefreshStrategies()
+	t.publishTrust()
 }
 
 // renewCA renews the certificate of system/sec/ca with the same key, within
@@ -337,6 +338,7 @@ func (t *T) reinstallCertFiles(ctx context.Context) {
 		t.log.Warnf("cert watch: install %s files: %s", certPath, err)
 		return
 	}
+	t.publishTrust()
 	localhost := hostname.Hostname()
 	pubsub.PubFromContext(ctx).Pub(&msgbus.DaemonListenerCertificateUpdated{
 		Node:        localhost,
