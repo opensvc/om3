@@ -1872,9 +1872,11 @@ func (t *T) MaterializeDefaultSection() {
 // A DEFAULT section holding no key yet, as the one of a cluster.conf with no
 // DEFAULT section, is given its header first: the id would otherwise be
 // written floating above the first section header, as if a "[DEFAULT]" line
-// had been lost. A DEFAULT section written with keys and no header, above the
-// first section header, keeps its layout.
-func (t T) initDefaultSection() error {
+// had been lost. So is the DEFAULT section of a configuration written for
+// the first time, created file-less with keys set, as a sec a daemon
+// bootstraps: it has no layout to keep. A DEFAULT section read with keys and
+// no header, above the first section header, keeps its layout.
+func (t T) initDefaultSection(firstWrite bool) error {
 	defaultSection, err := t.file.GetSection("DEFAULT")
 	if err != nil {
 		defaultSection, err = t.file.NewSection("DEFAULT")
@@ -1882,7 +1884,7 @@ func (t T) initDefaultSection() error {
 			return err
 		}
 	}
-	if len(defaultSection.Keys()) == 0 {
+	if firstWrite || len(defaultSection.Keys()) == 0 {
 		t.file.MaterializeDefaultSection()
 	}
 	if !defaultSection.HasKey("id") {
@@ -1915,7 +1917,9 @@ func (t *T) rawCommit(configData rawconfig.T, configPath string, validate bool) 
 		return nil
 	}
 	t.deleteSection("metadata")
-	if err := t.initDefaultSection(); err != nil {
+	// the file written, whatever configPath says
+	_, statErr := os.Stat(t.ConfigFilePath)
+	if err := t.initDefaultSection(errors.Is(statErr, os.ErrNotExist)); err != nil {
 		return err
 	}
 	if validate {
