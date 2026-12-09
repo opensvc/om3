@@ -76,8 +76,8 @@ The template syntax follows the go template standard, with a few custom extra fu
 * Object is avail up and provisioned true:
 
       --wait --filter ObjectStatusUpdated,path=foo --template \
-          '{{if setSuccess (and (eq .data.instance_status.avail "up")
-                           (eq .data.instance_status.provisioned "true"))}}{{end}}'
+          '{{if setSuccess (and (eq .data.object_status.avail "up")
+                           (eq .data.object_status.provisioned "true"))}}{{end}}'
 
 * Instance is avail up and provisioned true:
 
@@ -88,7 +88,7 @@ The template syntax follows the go template standard, with a few custom extra fu
 * Node is frozen:
 
       --wait --filter NodeStatusUpdated,node=dev1n1 --template \
-        '{{if setSuccess (eq .data.instance_status.frozen_at "0001-01-01T00:00:00Z")}}{{end}}'
+        '{{if setSuccess (ne .data.node_status.frozen_at "0001-01-01T00:00:00Z")}}{{end}}'
 
 * All cluster nodes are frozen:
 
