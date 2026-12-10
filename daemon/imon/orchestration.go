@@ -481,12 +481,22 @@ func (t *Manager) clearStoppedFlagOnRequest() {
 // resource yet, not provisioned for one with others. A decision on it waits
 // for the status the configuration change refreshes. A status saying no
 // checksum, as one from an agent that does not, is taken as current.
+//
+// The status it waits for is asked for, not waited for until the next
+// scheduled one: the status the configuration change refreshed may have been
+// lost, and a purge waited 9 minutes for the next (qatests 525.08).
 func (t *Manager) isLocalStatusCurrent() bool {
 	csum := t.instStatus[t.localhost].ConfigCsum
 	if csum == "" || t.instConfig.Checksum == "" || csum == t.instConfig.Checksum {
+		t.waitLocalStatusMsg = ""
 		return true
 	}
-	t.log.Debugf("wait for the status of the local instance computed from the current configuration")
+	msg := fmt.Sprintf("wait for a status of the local instance computed from the configuration %s, the status says %s", t.instConfig.Checksum, csum)
+	if msg != t.waitLocalStatusMsg {
+		t.log.Infof("%s", msg)
+		t.waitLocalStatusMsg = msg
+	}
+	t.scheduleEventRefresh("a status of the current configuration is waited for")
 	return false
 }
 

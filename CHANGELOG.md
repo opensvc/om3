@@ -61,6 +61,17 @@ says the actions an upgrade needs under **Upgrade**.
   monitor of it, up to 30s, and is answered 503, to ask again, past it; an
   object configured on no node is answered not found, and says so.
 
+* **A status computed just before a stopped, frozen or run file change is no
+  longer lost.** The change dated the status the daemon kept, so a status
+  computed before it, and posted after, was ignored as outdated, and the
+  node showed the former status until the next scheduled one. A provision, an
+  unprovision or a purge that followed a configuration change waited that
+  long for a status of the new configuration: a purge took 9 minutes. The
+  daemon now compares when the statuses were computed, and keeps the changes
+  after the computation over what the status posted says. An orchestration
+  waiting for a status of the current configuration also asks for one, and
+  logs what it waits for.
+
 * **An error answer with no detail is said:** the client printed `error: `
   alone; it says the title of the answer, else the text of its status code.
 
