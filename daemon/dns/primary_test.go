@@ -54,9 +54,13 @@ func primaryManager(t *testing.T) *Manager {
 func TestTheSerialNeverGoesBack(t *testing.T) {
 	testhelper.Setup(t)
 	m := dnsManager(t)
+	// The time of the load, read before it: the serial is not behind it.
+	// Read after it, past the synced write of the reserve, the clock may
+	// have moved on to the next second on a slow disk.
+	before := uint32(time.Now().Unix())
 	m.loadSerial()
 	first := m.serial
-	assert.GreaterOrEqual(t, first, uint32(time.Now().Unix()))
+	assert.GreaterOrEqual(t, first, before)
 	a := m.nextSerial()
 	b := m.nextSerial()
 	assert.Less(t, a, b)
