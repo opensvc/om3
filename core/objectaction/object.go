@@ -1027,19 +1027,33 @@ func (t errRefused) Error() string {
 	return "error: " + t.detail
 }
 
+// problemText returns what an error answer says: its detail, else its
+// title, else the text of its status code, never nothing, as a daemon
+// answering a problem with no detail, which left the error empty.
+func problemText(code int, title, detail string) string {
+	switch {
+	case detail != "":
+		return detail
+	case title != "":
+		return title
+	}
+	return http.StatusText(code)
+}
+
 func handleStatusCode(status int, body []byte, json400, json401, json403, json404, json408, json409, json500 any) ([]byte, error) {
 	handleProblem := func(code int, i any) error {
 		if i == nil {
 			return fmt.Errorf("error: %s", http.StatusText(code))
 		}
 		if prob, ok := i.(*api.Problem); ok {
-			return fmt.Errorf("error: %s", prob.Detail)
+			return fmt.Errorf("error: %s", problemText(code, prob.Title, prob.Detail))
 		}
 		if refused, ok := i.(*api.OrchestrationRefused); ok && refused != nil {
+			detail := problemText(code, refused.Title, refused.Detail)
 			if refused.OrchestrationID != nil {
-				return errRefused{id: *refused.OrchestrationID, detail: refused.Detail}
+				return errRefused{id: *refused.OrchestrationID, detail: detail}
 			}
-			return fmt.Errorf("error: %s", refused.Detail)
+			return fmt.Errorf("error: %s", detail)
 		}
 		return fmt.Errorf("error: unexpected problem format: %#v", i)
 	}
