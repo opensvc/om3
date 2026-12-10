@@ -516,7 +516,7 @@ func (t *Manager) primaryAddr() string {
 		return ""
 	}
 	if port == 0 {
-		port = 953
+		port = 335
 	}
 	addr := t.clusterConfig.Listener.DNSAddr
 	if addr == "" {

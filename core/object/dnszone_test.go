@@ -71,7 +71,7 @@ func TestTheDNSAddrAndPortReferences(t *testing.T) {
 	}
 	conf := "[cluster]\nname = cluster1\n"
 	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(conf), 0o600))
-	assert.Equal(t, "127.0.0.1@953 53", primary())
+	assert.Equal(t, "127.0.0.1@335 53", primary())
 
 	conf += "[listener]\ndns_addr = ::1\ndns_port = 5353\ndns_notify_port = 1053\n"
 	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(conf), 0o600))
@@ -80,5 +80,5 @@ func TestTheDNSAddrAndPortReferences(t *testing.T) {
 	// 0 is the port the daemon uses for it.
 	conf = "[cluster]\nname = cluster1\n[listener]\ndns_port = 0\ndns_notify_port = 0\n"
 	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(conf), 0o600))
-	assert.Equal(t, "127.0.0.1@953 53", primary())
+	assert.Equal(t, "127.0.0.1@335 53", primary())
 }
