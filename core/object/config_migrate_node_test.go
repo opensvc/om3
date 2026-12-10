@@ -398,3 +398,28 @@ uri = arb4.example.com
 	assert.False(t, refusedAbout(m, "arbitrator#3"), "an http check names its port in its url")
 	assert.False(t, refusedAbout(m, "arbitrator#4"), "an om uri")
 }
+
+// A configuration naming the collector om feeds ran the actions it queued:
+// om refuses them unless collector.actions says otherwise, which is
+// reported, not written. One setting collector.actions decided, and one
+// naming no collector, as the v2 node.dbopensvc om ignores, has nothing to
+// decide.
+func TestNodeMigrationReportsTheCollectorActions(t *testing.T) {
+	for _, config := range []string{
+		"[node]\ncollector = https://collector.example.com\n",
+		"[collector]\nurl = https://collector.example.com\n",
+		"[collector]\nfeeder = https://feeder.example.com\n",
+	} {
+		m := clusterMigrationOf(t, config)
+		assert.True(t, refusedAbout(m, "set collector.actions = true"), "%s: %v", config, m.Refusals)
+	}
+	for _, config := range []string{
+		"[collector]\nurl = https://collector.example.com\nactions = false\n",
+		"[collector]\nurl = https://collector.example.com\nactions = true\n",
+		"[node]\ndbopensvc = https://collector.example.com\n",
+		"[cluster]\nname = c1\n",
+	} {
+		m := clusterMigrationOf(t, config)
+		assert.False(t, refusedAbout(m, "collector.actions"), "%s: %v", config, m.Refusals)
+	}
+}

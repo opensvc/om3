@@ -1,0 +1,11 @@
+Set to `true` for the node to run the actions the collector queues for
+it, as a service, node or cluster action asked from the collector. They
+run as root.
+
+Not set or `false`, the node does not run them. It still takes them, so
+the collector stops telling it it has actions queued, and sends the
+result of each without running it: a failure, its error saying the node
+refused it. The node logs each action refused as a warning.
+
+Set in the cluster configuration, it applies to every node; set in the
+configuration of a node, to that node alone.

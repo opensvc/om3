@@ -791,6 +791,15 @@ var (
 		Default:   "10s",
 		Text:      keywords.NewText(fs, "text/kw/node/collector.action_log_timeout"),
 	}
+	kwCollectorActions = keywords.Keyword{
+		Option:    "actions",
+		Group:     nodeGroupAuthentication.ID,
+		Section:   "collector",
+		Since:     "v3.0.1",
+		Converter: converters.Bool,
+		Default:   "false",
+		Text:      keywords.NewText(fs, "text/kw/node/collector.actions"),
+	}
 	kwNodeDBInsecure = keywords.Keyword{
 		Converter: converters.Bool,
 		Option:    "dbinsecure",
@@ -2519,6 +2528,7 @@ var (
 		&kwCollectorTimeout,
 		&kwCollectorActionBatch,
 		&kwCollectorActionLogTimeout,
+		&kwCollectorActions,
 		&kwNodeBranch,
 		&kwNodeRepo,
 		&kwNodeRepoPkg,
