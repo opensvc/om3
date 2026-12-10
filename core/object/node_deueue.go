@@ -16,7 +16,9 @@ import (
 	"github.com/opensvc/om3/v3/core/oc3path"
 	"github.com/opensvc/om3/v3/util/args"
 	"github.com/opensvc/om3/v3/util/command"
+	"github.com/opensvc/om3/v3/util/hostname"
 	"github.com/opensvc/om3/v3/util/httphelper"
+	"github.com/opensvc/om3/v3/util/key"
 )
 
 type (
@@ -81,9 +83,26 @@ func (t *Node) Dequeue() error {
 	if err != nil {
 		return err
 	}
+	var refusal string
+	if !t.MergedConfig().GetBool(key.New(kwCollectorActions.Section, kwCollectorActions.Option)) {
+		refusal = fmt.Sprintf("refused: node %s does not run the actions of the collector, %s is not true", hostname.Hostname(), kwCollectorActions.String())
+	}
+	return dequeue(&oc3dequeue{oc3: oc3}, refusal)
+}
 
-	runner := &oc3dequeue{oc3: oc3}
+// dequeuer is the collector side of the dequeue.
+type dequeuer interface {
+	getActions(ctx context.Context) ([]QueuedAction, error)
+	ackReceive(ctx context.Context, ids []int) error
+	sendDone(ctx context.Context, result QueuedActionDone) error
+}
 
+// dequeue fetches the actions the collector queued for the node, runs them,
+// and posts their results. With a refusal, as when the node does not run
+// the actions of the collector, an action is not run: it is taken all the
+// same, and its result says the refusal, so the collector shows why, and
+// stops telling the node it has actions queued.
+func dequeue(runner dequeuer, refusal string) error {
 	ctx, cancel := collectorContext()
 	queuedActions, err := runner.getActions(ctx)
 	cancel()
@@ -108,11 +127,25 @@ func (t *Node) Dequeue() error {
 	}
 
 	for _, action := range queuedActions {
-		done, err1 := action.exec(context.Background())
-		if err1 != nil {
-			log.Error().Msgf("dequeue action %d: %d", action.Id, done.Ret)
+		var (
+			done QueuedActionDone
+			err1 error
+		)
+		if refusal != "" {
+			log.Warn().Msgf("dequeue action %d: %s: %s", action.Id, action.Command, refusal)
+			done = QueuedActionDone{
+				Id:         action.Id,
+				DequeuedAt: time.Now(),
+				Ret:        1,
+				Stderr:     refusal,
+			}
 		} else {
-			log.Info().Msgf("dequeue action %d: %d", action.Id, done.Ret)
+			done, err1 = action.exec(context.Background())
+			if err1 != nil {
+				log.Error().Msgf("dequeue action %d: %d", action.Id, done.Ret)
+			} else {
+				log.Info().Msgf("dequeue action %d: %d", action.Id, done.Ret)
+			}
 		}
 		err = errors.Join(err, err1)
 

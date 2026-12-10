@@ -40,6 +40,19 @@ says the actions an upgrade needs under **Upgrade**.
   it is accepted. A query of a type the zone server does not serve was
   answered REFUSED to any user of the node.
 
+* **The actions of the collector are refused unless allowed.** A node runs the
+  service, node and cluster actions the collector queues for it, as root, only
+  when `collector.actions = true`, a keyword new in this release. Not set or
+  `false`, it takes them and sends the result of each without running it, a
+  failure whose error says the node refused it, and logs each refusal as a
+  warning. `om cluster config migrate` and `om node config migrate` report a
+  configuration naming a collector, by `collector.url`, `collector.feeder`,
+  `collector.server` or their deprecated `node.collector*` forms, and not
+  setting `collector.actions`.
+
+  **Upgrade:** set `collector.actions = true` in the cluster configuration to
+  keep running them on every node, as 3.0.0 and 2.1 did.
+
 ### Fixed
 
 * **md resync:** each configured leg is resolved on its own, one leg not

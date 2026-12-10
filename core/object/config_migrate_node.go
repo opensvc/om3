@@ -65,7 +65,9 @@ var NodeMigrationRules = MigrationRules{
 			"what replaces them is a decision, a relay user with the heartbeat grant and a password secret, " +
 			"an ssh key or a password secret. " +
 			"An arbitrator written with name, reached by a tcp connect without a port, is reported: om reaches it on listener.port, " +
-			"1215 by default, where a v2 agent was reached on 1214, and only its admin knows whether it still runs one.",
+			"1215 by default, where a v2 agent was reached on 1214, and only its admin knows whether it still runs one. " +
+			"A configuration naming a collector and not setting collector.actions is reported: " +
+			"the node ran the actions the collector queued for it, as root, and om runs them only when collector.actions = true.",
 		apply: reportNodeDecisions,
 	},
 }
@@ -382,6 +384,31 @@ func reportNodeDecisions(cfg *xconfig.T, m *Migration) {
 			m.Refusals = append(m.Refusals, fmt.Sprintf("%s: telnet sends the password in clear and is refused: set %s.method = ssh, with a key or a password secret", section, section))
 		}
 	}
+	// Granting the collector the root actions it queues is a decision,
+	// which the default refuses.
+	actionsKey := key.New(kwCollectorActions.Section, kwCollectorActions.Option)
+	if k, ok := collectorNamedBy(cfg); ok && !cfg.HasKey(actionsKey) {
+		m.Refusals = append(m.Refusals, fmt.Sprintf("%s names a collector, and %s is not set: the node ran the actions the collector queued for it, as root, and om refuses them, saying it to the collector: set %s = true to run them", k, actionsKey, actionsKey))
+	}
+}
+
+// collectorNamedBy returns the key naming the collector om feeds: a
+// collector one, or a deprecated node.collector* one. The v2
+// node.dbopensvc names none: om ignores it, and the migration drops it.
+func collectorNamedBy(cfg *xconfig.T) (key.T, bool) {
+	for _, k := range []key.T{
+		key.New(kwCollectorURL.Section, kwCollectorURL.Option),
+		key.New(kwCollectorFeeder.Section, kwCollectorFeeder.Option),
+		key.New(kwCollectorServer.Section, kwCollectorServer.Option),
+		key.New(kwNodeCollector.Section, kwNodeCollector.Option),
+		key.New(kwNodeCollectorFeeder.Section, kwNodeCollectorFeeder.Option),
+		key.New(kwNodeCollectorServer.Section, kwNodeCollectorServer.Option),
+	} {
+		if cfg.HasKey(k) {
+			return k, true
+		}
+	}
+	return key.T{}, false
 }
 
 // arbitratorDialsTheListenerPort says whether om checks the arbitrator of the
