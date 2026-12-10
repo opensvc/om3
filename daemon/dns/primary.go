@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -466,13 +465,6 @@ func (t *Manager) servePrimary(ctx context.Context, sem chan struct{}, w dns.Res
 		}
 		return
 	}
-	if udp {
-		client, err1 := netip.ParseAddrPort(w.RemoteAddr().String())
-		server, err2 := netip.ParseAddrPort(w.LocalAddr().String())
-		if err1 != nil || err2 != nil || !t.udpPeerAllowed(client, server) {
-			return
-		}
-	}
 	answer, err := t.askPrimary(ctx, q.Name, q.Qtype)
 	if err != nil {
 		m.Rcode = dns.RcodeServerFailure
@@ -598,7 +590,7 @@ func (t *Manager) runPrimary(ctx context.Context) {
 			return
 		}
 		servers = []*dns.Server{
-			{PacketConn: pc, Handler: handler},
+			{PacketConn: peerPacketConn{PacketConn: pc, t: t}, Handler: handler},
 			{Listener: netutil.LimitListener(peerListener{Listener: ln, t: t}, primaryTCPConns), Handler: handler},
 		}
 		for _, srv := range servers {

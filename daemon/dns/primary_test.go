@@ -289,6 +289,28 @@ func TestThePrimaryRefusesOtherUsers(t *testing.T) {
 	}
 	_, err := ask("udp", 64953, 1000)
 	assert.Error(t, err, "a port another user also holds")
+
+	// A query of a type the primary does not serve is refused to the
+	// nameserver of the node, and answered nothing at all to another user:
+	// its datagram is dropped before it is parsed.
+	askA := func(uids ...uint32) (int, error) {
+		mu.Lock()
+		owners = uids
+		mu.Unlock()
+		c := &dns.Client{Net: "udp", Timeout: 300 * time.Millisecond}
+		q := new(dns.Msg)
+		q.SetQuestion("web.ns1.svc.cluster1.", dns.TypeA)
+		r, _, err := c.Exchange(q, addr)
+		if err != nil {
+			return 0, err
+		}
+		return r.Rcode, nil
+	}
+	rcode, err := askA(64953)
+	require.NoError(t, err, "the nameserver of the node")
+	assert.Equal(t, dns.RcodeRefused, rcode)
+	_, err = askA(1000)
+	assert.Error(t, err, "another user gets no answer, not even a refusal")
 }
 
 // The zones are served on no port in a cluster naming no nameserver, nor
