@@ -2612,7 +2612,7 @@ username = relayuser
 password = system/sec/relay-v3
 ```
 
-Where the password is the value of the `þassword` key in `system/sec/relay-v3`.
+Where the password is the value of the `password` key in `system/sec/relay-v3`.
 
 ### Arbitrator
 
