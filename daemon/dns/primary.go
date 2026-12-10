@@ -509,12 +509,15 @@ func (t *Manager) servePrimary(ctx context.Context, sem chan struct{}, w dns.Res
 }
 
 // primaryAddr returns the address the primary is to serve on, empty when
-// listener.dns_port is negative, which leaves the zones unserved.
+// the zones are to be served to no nameserver: cluster.dns names none, or
+// listener.dns_port is negative. A configuration decides it, not the
+// addresses the node holds: no port is bound on a node of a cluster with no
+// nameserver.
 func (t *Manager) primaryAddr() string {
-	port := t.clusterConfig.Listener.DNSPort
-	if port < 0 {
+	if t.primaryOffReason() != "" {
 		return ""
 	}
+	port := t.clusterConfig.Listener.DNSPort
 	if port == 0 {
 		port = 335
 	}
@@ -523,6 +526,18 @@ func (t *Manager) primaryAddr() string {
 		addr = "127.0.0.1"
 	}
 	return net.JoinHostPort(addr, strconv.Itoa(port))
+}
+
+// primaryOffReason says why the zones are served to no nameserver, empty
+// when they are.
+func (t *Manager) primaryOffReason() string {
+	switch {
+	case len(t.clusterConfig.DNS) == 0:
+		return "cluster.dns names no nameserver"
+	case t.clusterConfig.Listener.DNSPort < 0:
+		return "listener.dns_port is negative"
+	}
+	return ""
 }
 
 // pushPrimaryAddr hands the address to serve on to the primary listener,
@@ -658,6 +673,9 @@ func (t *Manager) onCmdPrimaryState(c cmdPrimaryState) {
 	if c.err != nil {
 		primary = ""
 	}
+	if c.addr == "" && c.err == nil {
+		errS = t.primaryOffReason()
+	}
 	warning := ""
 	if primary != "" {
 		warning = unprotectedPortWarning(primary)
@@ -670,7 +688,7 @@ func (t *Manager) onCmdPrimaryState(c cmdPrimaryState) {
 	case c.err != nil:
 		t.log.Warnf("can not serve the zones on %s, trying again every %s: %s", c.addr, primaryRetryInterval, c.err)
 	case c.addr == "":
-		t.log.Infof("serve the zones to no nameserver: listener.dns_port is negative")
+		t.log.Infof("serve the zones to no nameserver: %s", t.primaryOffReason())
 		t.nameserverAsked = true
 	default:
 		t.log.Infof("serve the zones on %s", c.addr)

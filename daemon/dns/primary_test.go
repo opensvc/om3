@@ -291,6 +291,31 @@ func TestThePrimaryRefusesOtherUsers(t *testing.T) {
 	assert.Error(t, err, "a port another user also holds")
 }
 
+// The zones are served on no port in a cluster naming no nameserver, nor
+// with listener.dns_port negative: the configuration decides it, not the
+// addresses the node holds.
+func TestThePrimaryBindsOnlyForNameservers(t *testing.T) {
+	m := primaryManager(t)
+	m.clusterConfig.Listener.DNSPort = 335
+	assert.Equal(t, "127.0.0.1:335", m.primaryAddr())
+	assert.Empty(t, m.primaryOffReason())
+
+	m.clusterConfig.DNS = nil
+	assert.Empty(t, m.primaryAddr(), "cluster.dns names no nameserver")
+	assert.Contains(t, m.primaryOffReason(), "cluster.dns")
+
+	m.clusterConfig.DNS = []string{"10.29.0.11"}
+	m.clusterConfig.Listener.DNSPort = -1
+	assert.Empty(t, m.primaryAddr(), "listener.dns_port negative")
+	assert.Contains(t, m.primaryOffReason(), "listener.dns_port")
+
+	// the status says why
+	m.ctx = context.Background()
+	m.onCmdPrimaryState(cmdPrimaryState{addr: m.primaryAddr()})
+	assert.Empty(t, m.status.Primary)
+	assert.Equal(t, "listener.dns_port is negative", m.status.PrimaryError)
+}
+
 // An address the primary can not bind, as one another program holds, fails
 // nothing: the error is said in the status, and the bind tried again.
 func TestAPortHeldElsewhereFailsNothing(t *testing.T) {
