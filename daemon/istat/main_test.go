@@ -196,3 +196,91 @@ func TestLoadRunningInfoReadsARegularRunFileOnly(t *testing.T) {
 	_, err = LoadRunningInfo("task#1", bad)
 	assert.Error(t, err)
 }
+
+// postStatus posts a status of p computed at at, with the configuration
+// checksum csum.
+func postStatus(t *T, p naming.Path, at time.Time, csum string, stoppedAt time.Time, running resource.RunningInfoList) {
+	t.onInstanceStatusPost(&msgbus.InstanceStatusPost{Path: p, Node: t.localhost, Value: instance.Status{
+		UpdatedAt: at, ConfigCsum: csum, StoppedAt: stoppedAt, Running: running,
+	}})
+}
+
+// A status computed before the stopped flag was removed, and posted after, is
+// kept: its UpdatedAt is before the one the removal gave the status kept, but
+// it was computed after the status kept. A purge waited 9 minutes for the
+// status of the configuration changed meanwhile (qatests 525.08).
+func TestOnInstanceStatusPostKeepsAStatusComputedBeforeAFlagEvent(tt *testing.T) {
+	p, err := naming.ParsePath("ns1/svc/db")
+	require.NoError(tt, err)
+	t := newTestT(&bytes.Buffer{})
+	publisher := &recordPublisher{}
+	t.publisher = publisher
+	instance.ConfigData.Set(p, t.localhost, &instance.Config{})
+	defer instance.ConfigData.Unset(p, t.localhost)
+	defer instance.StatusData.Unset(p, t.localhost)
+
+	t0 := time.Now()
+	stoppedAt := t0.Add(-time.Minute)
+	postStatus(t, p, t0, "old", stoppedAt, nil)
+	removedAt := t0.Add(1700 * time.Millisecond)
+	t.onInstanceStoppedFileRemoved(&msgbus.InstanceStoppedFileRemoved{Path: p, At: removedAt})
+	postStatus(t, p, t0.Add(1500*time.Millisecond), "new", stoppedAt, nil)
+
+	kept := t.iStatusM[p.String()]
+	assert.Equal(tt, "new", kept.ConfigCsum, "the status computed from the current configuration is kept")
+	assert.True(tt, kept.StoppedAt.IsZero(), "the stopped flag removed after its computation stays removed")
+	assert.True(tt, kept.UpdatedAt.After(removedAt), "newer than the status published before, for the monitors to take it")
+	require.Len(tt, publisher.msgs, 3)
+	published := publisher.msgs[2].(*msgbus.InstanceStatusUpdated)
+	assert.Equal(tt, "new", published.Value.ConfigCsum)
+	assert.Equal(tt, kept.UpdatedAt, published.Value.UpdatedAt)
+	assert.Equal(tt, "new", instance.StatusData.GetByPathAndNode(p, t.localhost).ConfigCsum)
+}
+
+// A status computed before the one kept is still ignored, whatever the flag
+// events did meanwhile.
+func TestOnInstanceStatusPostIgnoresAStatusComputedBeforeTheOneKept(tt *testing.T) {
+	p, err := naming.ParsePath("ns1/svc/db")
+	require.NoError(tt, err)
+	t := newTestT(&bytes.Buffer{})
+	instance.ConfigData.Set(p, t.localhost, &instance.Config{})
+	defer instance.ConfigData.Unset(p, t.localhost)
+	defer instance.StatusData.Unset(p, t.localhost)
+
+	t0 := time.Now()
+	postStatus(t, p, t0, "new", time.Time{}, nil)
+	t.onInstanceStoppedFileUpdated(&msgbus.InstanceStoppedFileUpdated{Path: p, At: t0.Add(time.Second)})
+	postStatus(t, p, t0.Add(-time.Second), "old", time.Time{}, nil)
+
+	kept := t.iStatusM[p.String()]
+	assert.Equal(tt, "new", kept.ConfigCsum)
+	assert.Equal(tt, t0.Add(time.Second), kept.StoppedAt)
+}
+
+// The flags and run files a status was computed from are the ones read
+// before its computation: the events after it are kept over what it says,
+// and the events before it give way to what it says.
+func TestOnInstanceStatusPostKeepsTheLaterFlagAndRunFileEvents(tt *testing.T) {
+	p, err := naming.ParsePath("ns1/svc/db")
+	require.NoError(tt, err)
+	t := newTestT(&bytes.Buffer{})
+	instance.ConfigData.Set(p, t.localhost, &instance.Config{})
+	defer instance.ConfigData.Unset(p, t.localhost)
+	defer instance.StatusData.Unset(p, t.localhost)
+
+	t0 := time.Now()
+	postStatus(t, p, t0, "c", time.Time{}, resource.RunningInfoList{{RID: "task#1"}})
+	// before the computation of the next status: what it says wins
+	t.onRunFileDeleted(&msgbus.RunFileRemoved{Path: p, RID: "task#1", At: t0.Add(time.Second)})
+	// after it: the events win
+	stoppedAt := t0.Add(3 * time.Second)
+	t.onInstanceStoppedFileUpdated(&msgbus.InstanceStoppedFileUpdated{Path: p, At: stoppedAt})
+	t.onInstanceFrozenFileUpdated(&msgbus.InstanceFrozenFileUpdated{Path: p, At: stoppedAt, Scope: "node"})
+	postStatus(t, p, t0.Add(2*time.Second), "c", time.Time{}, resource.RunningInfoList{{RID: "task#1"}, {RID: "task#2"}})
+
+	kept := t.iStatusM[p.String()]
+	assert.Equal(tt, stoppedAt, kept.StoppedAt)
+	assert.Equal(tt, stoppedAt, kept.FrozenAt)
+	assert.Equal(tt, resource.RunningInfoList{{RID: "task#1"}, {RID: "task#2"}}, kept.Running,
+		"task#1 runs again, as the status computed after its run file removal says")
+}

@@ -49,6 +49,17 @@ type (
 		//    msgbus.InstanceStatusUpdated.
 		iStatusM map[string]instance.Status
 
+		// computedAtM is, by path, the UpdatedAt of the last status
+		// posted and kept: when it was computed. The UpdatedAt of the
+		// status kept moves on with the flag and run file events, which
+		// change it after, so it can not tell an outdated post.
+		computedAtM map[string]time.Time
+
+		// eventsM is, by path, when the flag and run file events last
+		// changed the status kept: a status posted, computed before one,
+		// takes what it changed from the status kept.
+		eventsM map[string]*localEvents
+
 		log *plog.Logger
 
 		ctx    context.Context
@@ -62,12 +73,22 @@ type (
 		labelLocalhost pubsub.Label
 		wg             sync.WaitGroup
 	}
+
+	// localEvents are the times of the last flag and run file events of an
+	// instance.
+	localEvents struct {
+		frozen  time.Time
+		stopped time.Time
+		run     map[string]time.Time
+	}
 )
 
 func New(subQS pubsub.QueueSizer) *T {
 	localhost := hostname.Hostname()
 	return &T{
 		iStatusM:       make(map[string]instance.Status),
+		computedAtM:    make(map[string]time.Time),
+		eventsM:        make(map[string]*localEvents),
 		localhost:      localhost,
 		labelLocalhost: pubsub.Label{"node", localhost},
 		subQS:          subQS,
@@ -152,9 +173,59 @@ func (t *T) worker() {
 	}
 }
 
+// events returns the times of the last flag and run file events of the
+// instance s.
+func (t *T) events(s string) *localEvents {
+	e, ok := t.eventsM[s]
+	if !ok {
+		e = &localEvents{run: make(map[string]time.Time)}
+		t.eventsM[s] = e
+	}
+	return e
+}
+
+// later returns the later of a and b.
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
+// mergeLaterEvents gives v, a status posted, what the flag and run file
+// events after its computation changed in prev, the status kept: v was
+// computed from the flags and run files read before them. A stopped flag
+// removed as the instance came up, then a status computed just before it,
+// posted just after, would have said the instance stopped again.
+func mergeLaterEvents(v *instance.Status, prev instance.Status, e *localEvents) {
+	if e == nil {
+		return
+	}
+	if e.stopped.After(v.UpdatedAt) {
+		v.StoppedAt = prev.StoppedAt
+	}
+	if e.frozen.After(v.UpdatedAt) {
+		v.FrozenAt = prev.FrozenAt
+		v.FrozenScope = prev.FrozenScope
+	}
+	for rid, at := range e.run {
+		if !at.After(v.UpdatedAt) {
+			continue
+		}
+		v.Running = slices.DeleteFunc(v.Running, func(r resource.RunningInfo) bool { return r.RID == rid })
+		for _, r := range prev.Running {
+			if r.RID == rid {
+				v.Running = append(v.Running, r)
+			}
+		}
+	}
+}
+
 func (t *T) onInstanceConfigDeleted(msg *msgbus.InstanceConfigDeleted) {
 	s := msg.Path.String()
 	delete(t.iStatusM, msg.Path.String())
+	delete(t.computedAtM, s)
+	delete(t.eventsM, s)
 	instance.StatusData.Unset(msg.Path, t.localhost)
 	t.publisher.Pub(&msgbus.InstanceStatusDeleted{Path: msg.Path, Node: t.localhost},
 		t.labelLocalhost,
@@ -170,6 +241,8 @@ func (t *T) onInstanceFrozenFileRemoved(msg *msgbus.InstanceFrozenFileRemoved) {
 		// no instance status to update
 		return
 	}
+	e := t.events(s)
+	e.frozen = later(e.frozen, msg.At)
 	if iStatus.FrozenAt.IsZero() {
 		// no change
 		return
@@ -197,6 +270,8 @@ func (t *T) onRunFileUpdated(msg *msgbus.RunFileUpdated) {
 		// no instance status to update
 		return
 	}
+	e := t.events(s)
+	e.run[msg.RID] = later(e.run[msg.RID], msg.At)
 	if msg.At.Before(iStatus.UpdatedAt) {
 		// skip event from past
 		return
@@ -267,6 +342,8 @@ func (t *T) onRunFileDeleted(msg *msgbus.RunFileRemoved) {
 		// no instance status to update
 		return
 	}
+	e := t.events(s)
+	e.run[msg.RID] = later(e.run[msg.RID], msg.At)
 	if msg.At.Before(iStatus.UpdatedAt) {
 		// skip event from past
 		return
@@ -295,6 +372,8 @@ func (t *T) onInstanceFrozenFileUpdated(msg *msgbus.InstanceFrozenFileUpdated) {
 		// no instance status to update
 		return
 	}
+	e := t.events(s)
+	e.frozen = later(e.frozen, msg.At)
 	if msg.At.Before(iStatus.FrozenAt) {
 		// skip event from past
 		return
@@ -321,31 +400,45 @@ func (t *T) onInstanceStatusPost(msg *msgbus.InstanceStatusPost) {
 	}
 	s := msg.Path.String()
 	prev := t.iStatusM[s]
-	if msg.Value.UpdatedAt.Before(prev.UpdatedAt) {
-		// Outdated instance status must be ignored: concurrent post from `scheduled status` and `end instance action`
-		// This prevents from reverting value until the next scheduled status and fix possible unexpected orchestration
-		// --wait failure.
-		naming.LogWithPath(t.log, msg.Path).Tracef("%s: ignore outdated %s vs %s", s, msg.Value.UpdatedAt, prev.UpdatedAt)
+	// A status computed before the one kept is outdated, as the status of
+	// a scheduled refresh posted after the one of the end of an action, and
+	// is ignored: it would revert the status until the next refresh, and
+	// fail an orchestration --wait. The time compared is the computation of
+	// the one kept, not its UpdatedAt, which the flag and run file events
+	// move on: a status computed just before the stopped flag was removed,
+	// and posted just after, was ignored, so a configuration changed meanwhile
+	// was not seen in the status before the next scheduled refresh, and the
+	// orchestrations waiting for it, as a purge, waited as long.
+	if computedAt := t.computedAtM[s]; msg.Value.UpdatedAt.Before(computedAt) {
+		naming.LogWithPath(t.log, msg.Path).Tracef("%s: ignore outdated %s vs %s", s, msg.Value.UpdatedAt, computedAt)
 		return
 	}
-	t.logResourceStatusChanges(msg.Path, prev.Resources, msg.Value.Resources)
-	if prev.Avail != msg.Value.Avail {
-		naming.LogWithPath(t.log, msg.Path).Infof("%s: change avail %s -> %s", s, prev.Avail, msg.Value.Avail)
+	value := *msg.Value.DeepCopy()
+	t.computedAtM[s] = value.UpdatedAt
+	mergeLaterEvents(&value, prev, t.eventsM[s])
+	if !value.UpdatedAt.After(prev.UpdatedAt) {
+		// newer than the status kept, for the instance monitor and the
+		// peers to take it
+		value.UpdatedAt = prev.UpdatedAt.Add(time.Nanosecond)
 	}
-	if prev.Overall != msg.Value.Overall {
-		naming.LogWithPath(t.log, msg.Path).Infof("%s: change overall %s -> %s", s, prev.Overall, msg.Value.Overall)
+	t.logResourceStatusChanges(msg.Path, prev.Resources, value.Resources)
+	if prev.Avail != value.Avail {
+		naming.LogWithPath(t.log, msg.Path).Infof("%s: change avail %s -> %s", s, prev.Avail, value.Avail)
 	}
-	if prev.Provisioned != msg.Value.Provisioned {
-		naming.LogWithPath(t.log, msg.Path).Infof("%s: change provisioned %s -> %s", s, prev.Provisioned, &msg.Value.Provisioned)
+	if prev.Overall != value.Overall {
+		naming.LogWithPath(t.log, msg.Path).Infof("%s: change overall %s -> %s", s, prev.Overall, value.Overall)
 	}
-	if prev.IsFrozen() != msg.Value.IsFrozen() {
-		naming.LogWithPath(t.log, msg.Path).Infof("%s: change frozen to %v", s, msg.Value.IsFrozen())
+	if prev.Provisioned != value.Provisioned {
+		naming.LogWithPath(t.log, msg.Path).Infof("%s: change provisioned %s -> %s", s, prev.Provisioned, &value.Provisioned)
+	}
+	if prev.IsFrozen() != value.IsFrozen() {
+		naming.LogWithPath(t.log, msg.Path).Infof("%s: change frozen to %v", s, value.IsFrozen())
 	}
 	// A copy is kept: the slices of the status kept are changed in place, as
-	// Running by a run file removed, and the value posted is the one published.
-	t.iStatusM[s] = *msg.Value.DeepCopy()
-	instance.StatusData.Set(msg.Path, msg.Node, msg.Value.DeepCopy())
-	t.publisher.Pub(&msgbus.InstanceStatusUpdated{Path: msg.Path, Node: msg.Node, Value: msg.Value},
+	// Running by a run file removed, and the value published is not.
+	t.iStatusM[s] = *value.DeepCopy()
+	instance.StatusData.Set(msg.Path, msg.Node, value.DeepCopy())
+	t.publisher.Pub(&msgbus.InstanceStatusUpdated{Path: msg.Path, Node: msg.Node, Value: value},
 		t.labelLocalhost,
 		pubsub.Label{"namespace", msg.Path.Namespace},
 		pubsub.Label{"path", s})
@@ -381,6 +474,8 @@ func (t *T) onInstanceStoppedFileUpdated(msg *msgbus.InstanceStoppedFileUpdated)
 		// no instance status to update
 		return
 	}
+	e := t.events(s)
+	e.stopped = later(e.stopped, msg.At)
 	if msg.At.Before(iStatus.StoppedAt) {
 		// skip event from past
 		return
@@ -407,6 +502,8 @@ func (t *T) onInstanceStoppedFileRemoved(msg *msgbus.InstanceStoppedFileRemoved)
 		// no instance status to update
 		return
 	}
+	e := t.events(s)
+	e.stopped = later(e.stopped, msg.At)
 	if iStatus.StoppedAt.IsZero() {
 		// no change
 		return
