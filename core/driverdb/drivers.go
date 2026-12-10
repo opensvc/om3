@@ -1,14 +1,6 @@
 package driverdb
 
 import (
-	// Uncomment to load
-	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
-
-	"github.com/opensvc/om3/v3/core/driver"
-	"github.com/opensvc/om3/v3/core/rawconfig"
 	_ "github.com/opensvc/om3/v3/drivers/arrayceph"
 	_ "github.com/opensvc/om3/v3/drivers/arrayfreenas"
 	_ "github.com/opensvc/om3/v3/drivers/arrayhds"
@@ -37,10 +29,10 @@ import (
 	_ "github.com/opensvc/om3/v3/drivers/claimnetwork"
 	_ "github.com/opensvc/om3/v3/drivers/claimpool"
 	_ "github.com/opensvc/om3/v3/drivers/pooldirectory"
-	_ "github.com/opensvc/om3/v3/drivers/poolshare"
 	_ "github.com/opensvc/om3/v3/drivers/poolfreenas"
 	_ "github.com/opensvc/om3/v3/drivers/poolhoc"
 	_ "github.com/opensvc/om3/v3/drivers/poolpure"
+	_ "github.com/opensvc/om3/v3/drivers/poolshare"
 	_ "github.com/opensvc/om3/v3/drivers/poolshm"
 
 	_ "github.com/opensvc/om3/v3/drivers/poolsymmetrix"
@@ -82,21 +74,3 @@ import (
 	_ "github.com/opensvc/om3/v3/drivers/storetar"
 	_ "github.com/opensvc/om3/v3/drivers/switchbrocade"
 )
-
-func init() {
-	filepath.WalkDir(rawconfig.Paths.Drivers, func(path string, e os.DirEntry, err error) error {
-		if e == nil {
-			return nil
-		}
-		if e.IsDir() && path != rawconfig.Paths.Drivers {
-			return filepath.SkipDir
-		}
-		if !strings.HasSuffix(path, ".so") {
-			return nil
-		}
-		if err := driver.LoadBundle(path); err != nil {
-			fmt.Fprintf(os.Stderr, "loading bundle %s: %s\n", path, err)
-		}
-		return nil
-	})
-}

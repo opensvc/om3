@@ -1,18 +1,12 @@
 package driver
 
 import (
-	"fmt"
-	"plugin"
 	"sort"
 )
 
 type (
-	Dumper interface {
-		Dump() map[ID]any
-	}
 	Driver struct {
 		Allocator any
-		Plugin    string
 
 		// Doc is a line saying what the driver does, as a catalog of
 		// the drivers shows it.
@@ -133,7 +127,6 @@ func RegisterAlias(id, of ID) {
 	}
 	All[id] = Driver{
 		Allocator: drv.Allocator,
-		Plugin:    drv.Plugin,
 		Doc:       drv.Doc,
 		AliasOf:   of,
 	}
@@ -145,13 +138,6 @@ func SetSelects(id ID, ids ...ID) {
 	if drv, ok := All[id]; ok {
 		drv.Selects = append(IDs{}, ids...)
 		All[id] = drv
-	}
-}
-
-func RegisterFromPlugin(id ID, allocator any, plugin string) {
-	All[id] = Driver{
-		Allocator: allocator,
-		Plugin:    plugin,
 	}
 }
 
@@ -175,25 +161,4 @@ func (t Registry) WithGroup(group Group) Registry {
 		m[did] = drv
 	}
 	return m
-}
-
-func LoadBundle(pluginPath string) error {
-	p, err := plugin.Open(pluginPath)
-	if err != nil {
-		return fmt.Errorf("failed to open plugin at %s: %w", pluginPath, err)
-	}
-
-	symbol, err := p.Lookup("Factory")
-	if err != nil {
-		return fmt.Errorf("failed to lookup symbol 'Factory': %w", err)
-	}
-
-	factory, ok := symbol.(Dumper)
-	if !ok {
-		return fmt.Errorf("symbol 'Factory' loaded from plugin %s is not of type driver.Dumper: %T", pluginPath, symbol)
-	}
-	for drvID, allocator := range factory.Dump() {
-		RegisterFromPlugin(drvID, allocator, pluginPath)
-	}
-	return nil
 }
