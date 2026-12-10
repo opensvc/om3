@@ -1,6 +1,7 @@
 package md
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -227,4 +228,43 @@ func TestAbsentLegs(t *testing.T) {
 	got := absentLegs(detail, configured, uuid, resolve, arrayUUIDOf, plog.NewDefaultLogger())
 	assert.Equal(t, []string{"/dev/mapper/lun42"}, got)
 	assert.Empty(t, absentLegs(detail, nil, uuid, resolve, arrayUUIDOf, plog.NewDefaultLogger()), "no configured leg, nothing added back")
+}
+
+// The array uuid of a superblock is on its "Array UUID" line for a 1.x one,
+// apart from its "Device UUID" line, and on its "UUID" line for a 0.90 one,
+// followed by the host it is local to.
+func TestExaminedArrayUUID(t *testing.T) {
+	v12 := `/dev/loop0:
+          Magic : a92b4efc
+        Version : 1.2
+    Feature Map : 0x0
+     Array UUID : 5eb84bf3:1c6a1d2e:7f0b9a11:2d3e4f50
+           Name : dev2n1:aikidotest
+    Device UUID : 0f1e2d3c:4b5a6978:8796a5b4:c3d2e1f0
+    Array State : AA ('A' == active, '.' == missing, 'R' == replacing)
+`
+	v090 := `/dev/loop0:
+          Magic : a92b4efc
+        Version : 0.90.00
+           UUID : 681965c3:5c0f4e1a:9d8b7c6e:5f4e3d2c (local to host dev2n1)
+  Creation Time : Wed Dec  9 14:00:00 2026
+     Raid Level : raid1
+`
+	assert.Equal(t, "5eb84bf3:1c6a1d2e:7f0b9a11:2d3e4f50", examinedArrayUUID(v12))
+	assert.Equal(t, "681965c3:5c0f4e1a:9d8b7c6e:5f4e3d2c", examinedArrayUUID(v090))
+	assert.Empty(t, examinedArrayUUID("mdadm: No md superblock detected on /dev/loop0.\n"))
+}
+
+// mdadm not run, as on a canceled action, is not a no of mdadm: manage says
+// why, rather than "error -1", and addBack does not try --add-spare after
+// such a --re-add.
+func TestManageNotRun(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := T{name: "test.disk.10"}.manage(ctx, "--re-add", "/dev/null", nil)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, errNotRun)
+	assert.ErrorIs(t, err, context.Canceled)
+	err = T{name: "test.disk.10"}.addBack(ctx, "/dev/null")
+	assert.ErrorIs(t, err, errNotRun)
 }

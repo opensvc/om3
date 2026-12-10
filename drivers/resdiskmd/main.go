@@ -520,11 +520,26 @@ func (t *T) Ingest(ctx context.Context) error {
 // Resync adds back to the array its removed legs: the faulty ones, and the
 // devices the configuration names absent from it, when they hold a
 // superblock of this array.
+//
+// Each member the configuration names is resolved on its own: one not
+// resolved, as a resource down or a loop file not attached, is warned of
+// and left out, not the others with it.
 func (t *T) Resync(ctx context.Context) error {
-	configured, err := vpath.DevpathsOf(ctx, t.RID(), t.Devs, t.Path.Namespace, vpath.ResolverOf(t.GetObject()))
-	if err != nil {
-		t.Log().Warnf("the configured legs are not added back: %s", err)
-		configured = nil
+	resolver := vpath.ResolverOf(t.GetObject())
+	configured := make([]string, 0, len(t.Devs))
+	for _, s := range t.Devs {
+		devs, err := vpath.Devpaths(ctx, t.RID(), s, t.Path.Namespace, resolver)
+		if err != nil {
+			t.Log().Warnf("configured leg %s not added back: %s", s, err)
+			continue
+		}
+		for _, dev := range devs {
+			if dev == "" {
+				t.Log().Warnf("configured leg %s not added back: no device", s)
+				continue
+			}
+			configured = append(configured, dev)
+		}
 	}
 	return t.md().Resync(ctx, configured)
 }

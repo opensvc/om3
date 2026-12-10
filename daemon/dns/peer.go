@@ -19,8 +19,9 @@ import (
 // as one on another host or in a network namespace of its own, is refused
 // too. A tcp client is checked as its connection is accepted, a refused one
 // closed at once, so no other user holds a connection, and a udp one at each
-// query, answered nothing: a refusal costs the daemon a lookup of a socket,
-// and nothing more.
+// datagram, as it is read, a refused one dropped before it is parsed and
+// answered nothing, a query of a type the primary refuses included: a
+// refusal costs the daemon a lookup of a socket, and nothing more.
 
 var (
 	// peerOwners returns the uids owning the sockets a client queries
@@ -67,7 +68,36 @@ type (
 		net.Listener
 		t *Manager
 	}
+
+	// peerPacketConn is the udp socket of the primary, returning the
+	// datagrams of root and the nameserver of the node alone, dropping the
+	// others as it reads them.
+	peerPacketConn struct {
+		net.PacketConn
+		t *Manager
+	}
 )
+
+// ReadFrom returns the next datagram of root or of the nameserver of the
+// node, the ones of any other client dropped unread by the dns server, which
+// parses a datagram only once returned.
+func (c peerPacketConn) ReadFrom(b []byte) (int, net.Addr, error) {
+	for {
+		n, addr, err := c.PacketConn.ReadFrom(b)
+		if err != nil {
+			return n, addr, err
+		}
+		client, err1 := netip.ParseAddrPort(addr.String())
+		server, err2 := netip.ParseAddrPort(c.PacketConn.LocalAddr().String())
+		if err := errors.Join(err1, err2); err != nil {
+			c.t.refusals.say(c.t, "", fmt.Sprintf("udp %s: %s", addr, err))
+			continue
+		}
+		if c.t.udpPeerAllowed(client, server) {
+			return n, addr, nil
+		}
+	}
+}
 
 // Accept returns the next connection of root or of the nameserver of the
 // node.

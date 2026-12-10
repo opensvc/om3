@@ -3,6 +3,7 @@ package md
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -157,7 +158,8 @@ func (t T) Resync(ctx context.Context, configured []string) error {
 		}
 	}
 	if removed > added {
-		for _, devpath := range absentLegs(buff, configured, t.uuid, filepath.EvalSymlinks, t.examineArrayUUID, t.log) {
+		arrayUUIDOf := func(devpath string) (string, error) { return t.examineArrayUUID(ctx, devpath) }
+		for _, devpath := range absentLegs(buff, configured, t.uuid, filepath.EvalSymlinks, arrayUUIDOf, t.log) {
 			if added >= removed {
 				break
 			}
@@ -179,15 +181,25 @@ func (t T) Resync(ctx context.Context, configured []string) error {
 // onto at once: what the leg holds is a past state of the array, which runs
 // on its other legs, and mdadm refuses to re-add it.
 func (t T) addBack(ctx context.Context, devpath string) error {
-	if err := t.manage(ctx, "--re-add", devpath, nil); err == nil {
+	err := t.manage(ctx, "--re-add", devpath, nil)
+	switch {
+	case err == nil:
 		return nil
+	case errors.Is(err, errNotRun):
+		// mdadm did not say no: it did not run, as the action was
+		// canceled, and would not run for --add-spare either.
+		return fmt.Errorf("failed to add back %s to %s: %w", devpath, t.devpathFromName(), err)
 	}
 	t.log.Infof("%s is not re-added: add it as a spare, the array rebuilt onto it", devpath)
 	if err := t.manage(ctx, "--add-spare", devpath, func(s string) bool { return strings.HasPrefix(s, "mdadm: added ") }); err != nil {
-		return fmt.Errorf("failed to add back %s to %s", devpath, t.devpathFromName())
+		return fmt.Errorf("failed to add back %s to %s: %w", devpath, t.devpathFromName(), err)
 	}
 	return nil
 }
+
+// errNotRun is the error of manage when mdadm did not run, as its context
+// was canceled: not an answer of mdadm.
+var errNotRun = errors.New("mdadm not run")
 
 // manage runs mdadm op on the array for devpath. What mdadm says on stderr
 // is logged as an error, but the lines ok says are not, as its report of a
@@ -209,10 +221,18 @@ func (t T) manage(ctx context.Context, op, devpath string, ok func(string) bool)
 			t.log.Errorf("%s", s)
 		}),
 	)
-	cmd.Run()
+	err := cmd.Run()
 	forgetProbes()
-	if cmd.ExitCode() != 0 {
-		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
+	switch code := cmd.ExitCode(); {
+	case code == -1:
+		// No exit code: mdadm did not start, or was killed, as its
+		// context was canceled. Say why, rather than "error -1".
+		if err == nil {
+			err = errors.New("no exit code")
+		}
+		return fmt.Errorf("%w: %s: %w", errNotRun, cmd, err)
+	case code != 0:
+		return fmt.Errorf("%s error %d", cmd, code)
 	}
 	return nil
 }
@@ -264,8 +284,9 @@ func absentLegs(detail string, configured []string, uuid string, resolve func(st
 
 // examineArrayUUID returns the array uuid the md superblock of devpath
 // says, or an error when it has none.
-func (t T) examineArrayUUID(devpath string) (string, error) {
+func (t T) examineArrayUUID(ctx context.Context, devpath string) (string, error) {
 	cmd := command.New(
+		command.WithContext(ctx),
 		command.WithName(mdadm),
 		command.WithVarArgs("--examine", devpath),
 		command.WithLogger(t.log),
@@ -278,13 +299,30 @@ func (t T) examineArrayUUID(devpath string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("no md superblock read: %w", err)
 	}
-	for _, line := range strings.Split(string(b), "\n") {
-		name, value, ok := strings.Cut(line, ":")
-		if ok && strings.TrimSpace(name) == "Array UUID" {
-			return strings.TrimSpace(value), nil
-		}
+	if uuid := examinedArrayUUID(string(b)); uuid != "" {
+		return uuid, nil
 	}
 	return "", fmt.Errorf("no array uuid in its md superblock")
+}
+
+// examinedArrayUUID returns the array uuid of an mdadm --examine output, or
+// "" when it says none. A 1.x superblock says it on its "Array UUID" line,
+// apart from its "Device UUID" one; a 0.90 superblock on its "UUID" line,
+// followed by "(local to host <name>)" for an array of this host.
+func examinedArrayUUID(s string) string {
+	for _, line := range strings.Split(s, "\n") {
+		name, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		switch strings.TrimSpace(name) {
+		case "Array UUID", "UUID":
+			if fields := strings.Fields(value); len(fields) > 0 {
+				return fields[0]
+			}
+		}
+	}
+	return ""
 }
 
 func (t T) Wipe(ctx context.Context) error {

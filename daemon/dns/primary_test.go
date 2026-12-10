@@ -54,9 +54,13 @@ func primaryManager(t *testing.T) *Manager {
 func TestTheSerialNeverGoesBack(t *testing.T) {
 	testhelper.Setup(t)
 	m := dnsManager(t)
+	// The time of the load, read before it: the serial is not behind it.
+	// Read after it, past the synced write of the reserve, the clock may
+	// have moved on to the next second on a slow disk.
+	before := uint32(time.Now().Unix())
 	m.loadSerial()
 	first := m.serial
-	assert.GreaterOrEqual(t, first, uint32(time.Now().Unix()))
+	assert.GreaterOrEqual(t, first, before)
 	a := m.nextSerial()
 	b := m.nextSerial()
 	assert.Less(t, a, b)
@@ -285,6 +289,53 @@ func TestThePrimaryRefusesOtherUsers(t *testing.T) {
 	}
 	_, err := ask("udp", 64953, 1000)
 	assert.Error(t, err, "a port another user also holds")
+
+	// A query of a type the primary does not serve is refused to the
+	// nameserver of the node, and answered nothing at all to another user:
+	// its datagram is dropped before it is parsed.
+	askA := func(uids ...uint32) (int, error) {
+		mu.Lock()
+		owners = uids
+		mu.Unlock()
+		c := &dns.Client{Net: "udp", Timeout: 300 * time.Millisecond}
+		q := new(dns.Msg)
+		q.SetQuestion("web.ns1.svc.cluster1.", dns.TypeA)
+		r, _, err := c.Exchange(q, addr)
+		if err != nil {
+			return 0, err
+		}
+		return r.Rcode, nil
+	}
+	rcode, err := askA(64953)
+	require.NoError(t, err, "the nameserver of the node")
+	assert.Equal(t, dns.RcodeRefused, rcode)
+	_, err = askA(1000)
+	assert.Error(t, err, "another user gets no answer, not even a refusal")
+}
+
+// The zones are served on no port in a cluster naming no nameserver, nor
+// with listener.dns_port negative: the configuration decides it, not the
+// addresses the node holds.
+func TestThePrimaryBindsOnlyForNameservers(t *testing.T) {
+	m := primaryManager(t)
+	m.clusterConfig.Listener.DNSPort = 335
+	assert.Equal(t, "127.0.0.1:335", m.primaryAddr())
+	assert.Empty(t, m.primaryOffReason())
+
+	m.clusterConfig.DNS = nil
+	assert.Empty(t, m.primaryAddr(), "cluster.dns names no nameserver")
+	assert.Contains(t, m.primaryOffReason(), "cluster.dns")
+
+	m.clusterConfig.DNS = []string{"10.29.0.11"}
+	m.clusterConfig.Listener.DNSPort = -1
+	assert.Empty(t, m.primaryAddr(), "listener.dns_port negative")
+	assert.Contains(t, m.primaryOffReason(), "listener.dns_port")
+
+	// the status says why
+	m.ctx = context.Background()
+	m.onCmdPrimaryState(cmdPrimaryState{addr: m.primaryAddr()})
+	assert.Empty(t, m.status.Primary)
+	assert.Equal(t, "listener.dns_port is negative", m.status.PrimaryError)
 }
 
 // An address the primary can not bind, as one another program holds, fails

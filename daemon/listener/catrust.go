@@ -32,9 +32,15 @@ import (
 
 const (
 	// caTrustCheckInterval is the interval a node of a new ca decides
-	// again at, besides the trust its peers say: a fetch failed is retried
-	// then.
+	// again at, besides the trust its peers say.
 	caTrustCheckInterval = 10 * time.Second
+
+	// caTrustRetryMin is the delay an attempt failed is retried after,
+	// doubled at each failure up to caTrustCheckInterval, and the least
+	// delay between two attempts: right after the daemons start, a peer
+	// may refuse the certificate of this node a moment, not knowing it
+	// yet.
+	caTrustRetryMin = time.Second
 
 	// caFetchTimeout bounds the fetch of the cluster ca from a peer.
 	caFetchTimeout = 10 * time.Second
@@ -85,10 +91,50 @@ func (t *T) publishTrust() {
 	t.publisher.Pub(&msgbus.NodeTrustUpdated{Node: localhost, Value: trust}, pubsub.Label{"node", localhost})
 }
 
+// caAttemptPacer paces the attempts of a node of a new ca to agree with its
+// peers, an adoption or a certificate issued again: an attempt failed is
+// retried after caTrustRetryMin, then twice the delay at each failure up to
+// caTrustCheckInterval, and two attempts are caTrustRetryMin apart at
+// least, however many trusts the peers say meanwhile. Its own delay, not
+// the ticker's, so an attempt between two ticks is not put off to the
+// second.
+type caAttemptPacer struct {
+	next     time.Time
+	delay    time.Duration
+	failures int
+}
+
+// due says whether an attempt may run at now.
+func (p *caAttemptPacer) due(now time.Time) bool {
+	return !now.Before(p.next)
+}
+
+// failed records an attempt failed at now, and returns the delay to retry
+// it after.
+func (p *caAttemptPacer) failed(now time.Time) time.Duration {
+	p.failures++
+	switch {
+	case p.delay == 0:
+		p.delay = caTrustRetryMin
+	case p.delay < caTrustCheckInterval:
+		p.delay = min(2*p.delay, caTrustCheckInterval)
+	}
+	p.next = now.Add(p.delay)
+	return p.delay
+}
+
+// succeeded records an attempt succeeded at now.
+func (p *caAttemptPacer) succeeded(now time.Time) {
+	p.delay = 0
+	p.failures = 0
+	p.next = now.Add(caTrustRetryMin)
+}
+
 // startCATrust makes this node agree with its peers on one cluster ca when
 // it bootstrapped its own: see the catrust package. It decides again when a
-// node says another trust, when the cluster nodes change, and on a ticker,
-// which retries a fetch failed. A node of an established ca does nothing.
+// node says another trust, when the cluster nodes change, on a ticker, and
+// when an attempt failed is due again. A node of an established ca does
+// nothing.
 func (t *T) startCATrust(ctx context.Context) {
 	localhost := hostname.Hostname()
 	sub := pubsub.SubFromContext(ctx, "daemon.listener.catrust")
@@ -104,7 +150,9 @@ func (t *T) startCATrust(ctx context.Context) {
 		ticker := time.NewTicker(caTrustCheckInterval)
 		defer ticker.Stop()
 		var (
-			lastAttempt time.Time
+			pacer  caAttemptPacer
+			retryC <-chan time.Time
+
 			lastIssue   string
 			lastIssueAt time.Time
 
@@ -138,14 +186,15 @@ func (t *T) startCATrust(ctx context.Context) {
 						warnedCertOfAnotherCA = true
 					}
 				} else if err != nil {
-					if time.Since(lastAttempt) < caTrustCheckInterval {
+					if !pacer.due(time.Now()) {
 						return
 					}
-					lastAttempt = time.Now()
 					t.log.Infof("ca trust: issue %s again: %s", certPath, err)
 					if err := reissueCert(); err != nil {
+						retryC = time.After(pacer.failed(time.Now()))
 						t.log.Warnf("ca trust: %s", err)
 					} else {
+						pacer.succeeded(time.Now())
 						t.log.Infof("ca trust: issued %s again, signed by %s", certPath, caPath)
 					}
 					return
@@ -163,13 +212,24 @@ func (t *T) startCATrust(ctx context.Context) {
 				// new ca only
 				daemonauth.RefreshStrategies()
 			case catrust.ActionAdopt:
-				if time.Since(lastAttempt) < caTrustCheckInterval {
+				if !pacer.due(time.Now()) {
 					return
 				}
-				lastAttempt = time.Now()
 				t.log.Infof("ca trust: adopt the ca %s of node %s, earlier than the ca %s of this node", d.CAFingerprint, d.Source, local.CAFingerprint)
 				if err := t.adoptCA(ctx, d.Source, d.CAFingerprint); err != nil {
-					t.log.Warnf("ca trust: adopt the ca of node %s: %s", d.Source, err)
+					delay := pacer.failed(time.Now())
+					retryC = time.After(delay)
+					if pacer.failures == 1 {
+						// The daemons starting together, the node
+						// may refuse the certificate of this node
+						// until the hb messages of this node told it:
+						// an information, retried in a second.
+						t.log.Infof("ca trust: adopt the ca of node %s, again in %s, the node may not know the certificate of this node yet: %s", d.Source, delay, err)
+					} else {
+						t.log.Warnf("ca trust: adopt the ca of node %s, again in %s: %s", d.Source, delay, err)
+					}
+				} else {
+					pacer.succeeded(time.Now())
 				}
 			case catrust.ActionWait:
 				if d.Issue != "" && (d.Issue != lastIssue || time.Since(lastIssueAt) > caTrustIssueLogInterval) {
@@ -184,6 +244,9 @@ func (t *T) startCATrust(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				decide()
+			case <-retryC:
+				retryC = nil
 				decide()
 			case i := <-sub.C:
 				if _, ok := i.(*msgbus.ClusterConfigUpdated); ok {

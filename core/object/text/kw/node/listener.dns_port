@@ -1,8 +1,17 @@
 The port the daemon serves the cluster zones on, at `listener.dns_addr`.
 
+No port is bound in a cluster whose `cluster.dns` names no nameserver, nor
+with a negative value: the `primary_error` of the dns subsystem status says
+why. Set a negative value on a node running no nameserver of the cluster.
+
 The default leaves the port 53 to the nameserver of the node. A port below
 1024, as the default, can not be taken by a user of the node while the
-daemon is down, to serve the nameserver a zone of its own. The
+daemon is down, to serve the nameserver a zone of its own. A port below 512,
+as the default, is out of the ports the RPC programs bind at random, as
+rpc.statd at boot (512 to 1023, by bindresvport) and the NFS client of the
+kernel (665 to 1023 by default): one of them holding the port would leave
+the zones unserved until it lets it go. The default, 335, is a port IANA
+assigns to no service. The
 daemon goes on running without serving the zones while the port can not be
 bound, as when another program holds it, and binds it again every 10s.
 

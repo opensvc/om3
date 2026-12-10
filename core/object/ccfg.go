@@ -88,13 +88,13 @@ func (t *Ccfg) DNSAddr() string {
 }
 
 // DNSPort returns listener.dns_port, the port the daemon serves the cluster
-// zones on, 953 when 0, as the daemon serves them. A negative port serves
+// zones on, 335 when 0, as the daemon serves them. A negative port serves
 // them on no port.
 func (t *Ccfg) DNSPort() int {
 	if port := t.config.GetInt(key.New("listener", "dns_port")); port != 0 {
 		return port
 	}
-	return 953
+	return 335
 }
 
 // DNSNotifyPort returns listener.dns_notify_port, the port the nameserver

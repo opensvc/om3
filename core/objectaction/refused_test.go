@@ -28,3 +28,12 @@ func TestARefusedActionKeepsTheIDOfItsRefusal(t *testing.T) {
 	assert.False(t, errors.As(err, &refused))
 	assert.Equal(t, "error: shrink refused", err.Error())
 }
+
+// An error answer says its detail, else its title, else the text of its
+// status code: a daemon answered a problem with no detail, and the purge of
+// the QA teardown said "error: " and nothing more.
+func TestProblemText(t *testing.T) {
+	assert.Equal(t, "the detail", problemText(404, "object not found", "the detail"))
+	assert.Equal(t, "object not found", problemText(404, "object not found", ""))
+	assert.Equal(t, "Not Found", problemText(404, "", ""))
+}

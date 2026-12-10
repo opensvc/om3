@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -125,4 +126,30 @@ func TestCertOfAnotherCAIsKept(t *testing.T) {
 	after, err := os.ReadFile(certPath.ConfigFile())
 	require.NoError(t, err)
 	assert.Equal(t, before, after, "kept")
+}
+
+// An attempt failed is retried after a second, then twice the delay at each
+// failure up to the check interval, whatever the ticker: the first retry of
+// an adoption refused by a peer just started comes a second later, not on
+// the second tick. A success starts the delays again, two attempts a
+// second apart at least, and the failures are counted again from it.
+func TestCAAttemptPacer(t *testing.T) {
+	var p caAttemptPacer
+	now := time.Now()
+	require.True(t, p.due(now), "the first attempt")
+	var delays []time.Duration
+	for range 6 {
+		delays = append(delays, p.failed(now))
+	}
+	require.Equal(t, 6, p.failures)
+	require.Equal(t, []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 10 * time.Second, 10 * time.Second}, delays)
+	require.False(t, p.due(now.Add(9*time.Second)))
+	require.True(t, p.due(now.Add(10*time.Second)))
+
+	p.succeeded(now)
+	require.False(t, p.due(now.Add(500*time.Millisecond)), "two attempts a second apart at least")
+	require.True(t, p.due(now.Add(time.Second)))
+	require.Zero(t, p.failures)
+	require.Equal(t, time.Second, p.failed(now), "the delays start again")
+	require.Equal(t, 1, p.failures, "a first failure, said as an information")
 }

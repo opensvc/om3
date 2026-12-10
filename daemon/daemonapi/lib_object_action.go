@@ -3,6 +3,7 @@ package daemonapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"time"
@@ -25,6 +26,39 @@ func (a *DaemonAPI) postObjectAction(eCtx echo.Context, namespace string, kind n
 	if err != nil {
 		return JSONProblem(eCtx, http.StatusBadRequest, "Invalid parameters", err.Error())
 	}
+	if done, err := a.postObjectActionTo(eCtx, p, globalExpect, fn, options...); done {
+		return err
+	}
+	if !discovered.Settled() {
+		return JSONProblemExpand(eCtx, ErrDiscovering)
+	}
+	if len(instance.ConfigData.GetByPath(p)) == 0 {
+		return JSONProblem(eCtx, http.StatusNotFound, "object not found", fmt.Sprintf("no node of the cluster has a configuration of %s", p))
+	}
+	// Configured, but no instance monitor published yet: a daemon just
+	// started publishes the monitor of an instance at the end of its first
+	// status, which waits for the runner, as after a restart of the daemons
+	// with many objects. Wait for it as a creation does, then decide again.
+	sub := a.subscribeObjectKnown(fmt.Sprintf("api.post_object_action.monitored %s %s", p, eCtx.Get("uuid")), p)
+	defer func() { _ = sub.Stop() }()
+	ctx, cancel := context.WithTimeout(eCtx.Request().Context(), objectKnownTimeout)
+	defer cancel()
+	a.waitConfigPropagatedTo(ctx, sub, func() []string {
+		if len(instance.MonitorData.GetNodesByPath(p)) > 0 {
+			return nil
+		}
+		return []string{p.String()}
+	})
+	if done, err := a.postObjectActionTo(eCtx, p, globalExpect, fn, options...); done {
+		return err
+	}
+	return JSONProblem(eCtx, http.StatusServiceUnavailable, "Starting", fmt.Sprintf("the instance monitors of %s are not started yet, %s after the request: ask again", p, objectKnownTimeout))
+}
+
+// postObjectActionTo asks the orchestration of the instance monitor of p on
+// this node, or hands the request to a node of an instance monitor of p, and
+// says whether there was one to ask.
+func (a *DaemonAPI) postObjectActionTo(eCtx echo.Context, p naming.Path, globalExpect instance.MonitorGlobalExpect, fn func(c *client.T) (*http.Response, error), options ...any) (bool, error) {
 	if instMon := instance.MonitorData.GetByPathAndNode(p, a.localhost); instMon != nil {
 		ctx, cancel := context.WithTimeout(eCtx.Request().Context(), 500*time.Millisecond)
 		defer cancel()
@@ -40,15 +74,12 @@ func (a *DaemonAPI) postObjectAction(eCtx echo.Context, namespace string, kind n
 
 		a.Bus.Pub(msg, pubsub.Label{"namespace", p.Namespace}, pubsub.Label{"path", p.String()}, labelOriginAPI)
 
-		return JSONFromSetInstanceMonitorError(eCtx, p, a.localhost, &value, setImonErr.Receive())
+		return true, JSONFromSetInstanceMonitorError(eCtx, p, a.localhost, &value, setImonErr.Receive())
 	}
 	if nodename := actionNode(a.localhost, instance.MonitorData.GetByPath(p), hearsPeer); nodename != "" {
-		return a.proxy(eCtx, nodename, fn)
+		return true, a.proxy(eCtx, nodename, fn)
 	}
-	if !discovered.Settled() {
-		return JSONProblemExpand(eCtx, ErrDiscovering)
-	}
-	return JSONProblem(eCtx, http.StatusNotFound, "object not found", "")
+	return false, nil
 }
 
 // actionNode returns the node a node without an instance of the object hands
