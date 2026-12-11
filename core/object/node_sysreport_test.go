@@ -61,3 +61,62 @@ func TestSendSysreport(t *testing.T) {
 	assert.Equal(t, []string{"/etc/c"}, gotDeleted)
 	assert.Equal(t, "false", gotFull)
 }
+
+// The configuration files of the agent are sent to the collector with their
+// secrets hidden, as config show --redact-secrets hides them: the node and
+// cluster keywords declared secret, the keys of the data section of a sec,
+// and nothing of a service, whose keywords name the secs holding its
+// secrets. The other files are sent as they are.
+func TestRedactSysreportFile(t *testing.T) {
+	testhelper.Setup(t)
+	etc := rawconfig.Paths.Etc
+	for _, c := range []struct {
+		name, path, conf string
+		hidden, kept     []string
+	}{
+		{
+			name:   "cluster",
+			path:   filepath.Join(etc, "cluster.conf"),
+			conf:   "[cluster]\nname = c1\nsecret = 0123456789abcdef\n",
+			hidden: []string{"0123456789abcdef"},
+			kept:   []string{"name = c1"},
+		},
+		{
+			name:   "node",
+			path:   filepath.Join(etc, "node.conf"),
+			conf:   "[node]\nuuid = 00000000-0000-0000-0000-000000000001\nenv = PRD\n",
+			hidden: []string{"00000000-0000-0000-0000-000000000001"},
+			kept:   []string{"env = PRD"},
+		},
+		{
+			name:   "sec",
+			path:   filepath.Join(etc, "namespaces", "test", "sec", "s1.conf"),
+			conf:   "[DEFAULT]\nid = 00000000-0000-0000-0000-000000000002\n\n[data]\npassword = crypt:QUJD\n",
+			hidden: []string{"crypt:QUJD"},
+			kept:   []string{"id = 00000000-0000-0000-0000-000000000002"},
+		},
+		{
+			name: "svc",
+			path: filepath.Join(etc, "namespaces", "test", "svc", "s1.conf"),
+			conf: "[DEFAULT]\nnodes = n1\n\n[env]\nfoo = bar\n",
+			kept: []string{"foo = bar", "nodes = n1"},
+		},
+		{
+			name: "not a configuration",
+			path: filepath.Join(etc, "sysreport.conf.d", "custom"),
+			conf: "secret = abc\n",
+			kept: []string{"secret = abc"},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			b, err := redactSysreportFile(c.path, []byte(c.conf))
+			require.NoError(t, err)
+			for _, s := range c.hidden {
+				assert.NotContains(t, string(b), s)
+			}
+			for _, s := range c.kept {
+				assert.Contains(t, string(b), s)
+			}
+		})
+	}
+}

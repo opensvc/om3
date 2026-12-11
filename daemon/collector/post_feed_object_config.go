@@ -17,6 +17,7 @@ import (
 	"github.com/opensvc/om3/v3/core/client"
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/oc3path"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/daemon/api"
@@ -202,7 +203,8 @@ func (r objectConfigResult) apply(t *T) {
 
 // objectConfigBody returns the feed object config body of the instance
 // config v, read from the local config file when v is the localhost one,
-// else fetched from the v node daemon, and the checksum of the config.
+// else fetched from the v node daemon, its secrets hidden, and the checksum
+// of the config.
 func objectConfigBody(ctx context.Context, localhost string, p naming.Path, v *msgbus.InstanceConfigUpdated) (checksum string, b []byte, err error) {
 	if p.IsZero() {
 		return "", []byte{}, fmt.Errorf("called from empty object path")
@@ -285,7 +287,13 @@ func objectConfigBody(ctx context.Context, localhost string, p naming.Path, v *m
 	} else {
 		return "", nil, fmt.Errorf("no node to fetch the config from")
 	}
+	// The checksum is the one of the configuration as written, which the
+	// cache of the configs sent compares with the checksum of the instance
+	// config, and the collector is sent it with its secrets hidden.
 	checksum = fmt.Sprintf("%x", md5.Sum(pa.RawConfig))
+	if pa.RawConfig, err = object.RedactSecrets(pa.RawConfig, p.Kind.String()); err != nil {
+		return "", nil, err
+	}
 	b, err = json.Marshal(pa)
 	return checksum, b, err
 }

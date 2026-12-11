@@ -10,8 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/oc3path"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/util/sysreport"
@@ -43,7 +45,32 @@ func (t Node) ForceSysreport() error {
 func (t Node) newSysreport() *sysreport.T {
 	sr := sysreport.New(rawconfig.Paths.Etc, rawconfig.Paths.Var)
 	sr.SetSender(t)
+	sr.SetRedact(redactSysreportFile)
 	return sr
+}
+
+// redactSysreportFile hides the secrets of a configuration file of the agent
+// before the sysreport sends it to the collector, as config show
+// --redact-secrets does: the values of the keywords declared secret, as
+// node.uuid and cluster.secret, and the keys of the data section of a sec, a
+// usr or another datastore. The other files are sent as they are.
+func redactSysreportFile(path string, b []byte) ([]byte, error) {
+	rel, err := filepath.Rel(rawconfig.Paths.Etc, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.Ext(path) != ".conf" {
+		return b, nil
+	}
+	var kind string
+	switch rel {
+	case "cluster.conf", "node.conf":
+		// The node keywords, as the api reads them.
+	default:
+		p, err := naming.ConfigFilePath(path)
+		if err != nil {
+			return nil, err
+		}
+		kind = p.Kind.String()
+	}
+	return RedactSecrets(b, kind)
 }
 
 // SendSysreport posts a sysreport to the oc3 feeder, as a multipart form: the

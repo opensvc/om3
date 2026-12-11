@@ -72,6 +72,21 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **The configuration files sent to the collector hide their secrets.** The
+  sysreport sent the configuration files of the agent as they are, but for a
+  hexadecimal `cluster.secret`, replaced by its md5: `node.uuid`, which the
+  node authenticates to the collector with, the secrets of the `store`
+  sections, and the keys of the data section of a sec, a usr or another
+  datastore, encrypted with the cluster secret, reached the collector. They are
+  now hidden as `config show --redact-secrets` hides them, `cluster.secret`
+  included, written `********`, and a file whose secrets can not be hidden,
+  unparsable, is not sent. The first sysreport after the upgrade sends each of
+  these files again, hidden: the copies the collector received before, and any
+  history it keeps of them, are its own to purge. The configurations of the
+  services and the volumes the daemon sends are hidden the same way: their
+  keywords name the secs holding their secrets, so none is declared secret
+  today, and the values of `[env]` and `environment` are sent as written.
+
 * **An instance action on a node without the configuration of the object
   is refused, not accepted and failed in silence.** An action asked of
   every node of an object right after its creation, as

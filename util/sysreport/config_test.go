@@ -23,11 +23,15 @@ type recorder struct {
 	members []string
 	deleted []string
 	full    bool
+
+	// contents is the content of each file member of the last report.
+	contents map[string]string
 }
 
 func (r *recorder) SendSysreport(archive string, deleted []string, full bool) error {
 	r.calls++
 	r.members = nil
+	r.contents = make(map[string]string)
 	r.deleted = deleted
 	r.full = full
 	if r.fail {
@@ -51,6 +55,13 @@ func (r *recorder) SendSysreport(archive string, deleted []string, full bool) er
 			r.t.Fatalf("read archive: %s", err)
 		}
 		r.members = append(r.members, hdr.Name)
+		if hdr.Typeflag == tar.TypeReg {
+			b, err := io.ReadAll(tr)
+			if err != nil {
+				r.t.Fatalf("read archive member %s: %s", hdr.Name, err)
+			}
+			r.contents[hdr.Name] = string(b)
+		}
 	}
 	sort.Strings(r.members)
 	return nil
@@ -192,5 +203,42 @@ func TestSysreportUnchangedSendsNothing(t *testing.T) {
 	run(t, root, tracked, rec, false)
 	if rec.calls != calls {
 		t.Fatalf("an unchanged report sent %v", rec.members)
+	}
+}
+
+// A file is reported as the redactor returns it, and not at all when the
+// redactor fails: reported as it is, it could hand its secrets over.
+func TestSysreportRedacts(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "data")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	hidden := filepath.Join(dir, "hidden.conf")
+	failed := filepath.Join(dir, "failed.conf")
+	for _, f := range []string{hidden, failed} {
+		if err := os.WriteFile(f, []byte("secret = abc"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec := &recorder{t: t}
+	sr := New(filepath.Join(root, "etc"), filepath.Join(root, "var"))
+	sr.SetConfigReader(strings.NewReader("FILE " + hidden + "\nFILE " + failed + "\n"))
+	sr.SetSender(rec)
+	sr.SetRedact(func(path string, b []byte) ([]byte, error) {
+		if path == failed {
+			return nil, errors.New("unparsable")
+		}
+		return []byte(strings.ReplaceAll(string(b), "abc", "********")), nil
+	})
+	if err := sr.Do(); err != nil {
+		t.Fatalf("sysreport: %s", err)
+	}
+	prefix := hostname.Hostname() + "/file"
+	if got := rec.contents[prefix+hidden]; got != "secret = ********" {
+		t.Fatalf("redacted member: %q, members %v", got, rec.members)
+	}
+	if rec.has(prefix + failed) {
+		t.Fatalf("a file the redactor failed on is reported: %v", rec.members)
 	}
 }
