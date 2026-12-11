@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -51,6 +52,19 @@ const maxIPFilterRanges = 1 << 19
 // ipFilterTimeout is the time systemd is given to take a filter, or the
 // cappings of a group of the v1 hierarchy.
 const ipFilterTimeout = 2 * time.Minute
+
+// liftRanges is the allowed list a filter of no range is given to systemd
+// as, so it is lifted.
+//
+// systemd compiles the lists of a slice into the programs of the units in it,
+// and two empty lists into none: the programs of the units running are left
+// attached, and go on filtering as the lists said before they were emptied
+// (systemd 255 and 257). An allowed list alone, with no denied one, filters
+// nothing, and is compiled into programs replacing the ones in force. It is
+// the loopback ranges, which every filter of netwarden allows, rather than
+// any address: an allowed range of a slice also lets through what a slice
+// above it denies, as an administrator may on opensvc.slice.
+var liftRanges = []string{"127.0.0.0/8", "::1/128"}
 
 // ipFilterDropIns are the files systemd keeps the two runtime properties
 // of the filter in, under the drop-in directory of the slice.
@@ -135,6 +149,9 @@ func ipFilterProperties(allow, deny []string) ([]sddbus.Property, error) {
 	if n := len(allow) + len(deny); n > maxIPFilterRanges {
 		return nil, fmt.Errorf("%w: %d ranges, and a filter is %d at most", ErrIPFilterTooLong, n, maxIPFilterRanges)
 	}
+	if len(allow) == 0 && len(deny) == 0 {
+		allow = liftRanges
+	}
 	props := make([]sddbus.Property, 0, 4)
 	add := func(name string, ranges []string) error {
 		l, err := ipFilterPrefixes(ranges)
@@ -191,7 +208,7 @@ func systemdConn(ctx context.Context) (*sddbus.Conn, error) {
 // systemd applies the filter to the units of the slice already running, so
 // it is how a filter is changed under a running resource too. A process
 // written straight into the group, in no unit, is not filtered. No range
-// lifts the filter.
+// lifts the filter, systemd being given liftRanges for it.
 //
 // The properties are given to systemd over D-Bus, not as arguments of
 // systemctl: the kernel takes no argument of a command longer than 128 KiB,
@@ -248,7 +265,24 @@ func (c Config) IPFilter() (allow, deny []string, err error) {
 			deny = strings.Fields(v)
 		}
 	}
+	if len(deny) == 0 && isLiftRanges(allow) {
+		// the filter lifted, see liftRanges
+		return nil, nil, nil
+	}
 	return allow, deny, nil
+}
+
+// isLiftRanges says the allowed list systemd holds is liftRanges, in any order.
+func isLiftRanges(allow []string) bool {
+	if len(allow) != len(liftRanges) {
+		return false
+	}
+	for _, s := range liftRanges {
+		if !slices.Contains(allow, s) {
+			return false
+		}
+	}
+	return true
 }
 
 // HasIPFilter says a network filter was set on the group, which a set of no

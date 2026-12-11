@@ -123,14 +123,34 @@ func TestSetIPFilterOfOnlyDeniedRanges(t *testing.T) {
 	assert.Equal(t, []ipAddressPrefix{v4(32, 10, 29, 0, 13)}, call.ranges(t, 2))
 }
 
+// A filter of no range is lifted with an allowed list of the loopback
+// ranges, not two empty lists: systemd compiles empty lists into no program,
+// and leaves the ones of the units running attached, filtering as before.
 func TestSetIPFilterOfNoRangeLiftsTheFilter(t *testing.T) {
 	calls := fakeBus(t, nil)
 	require.NoError(t, Config{ID: ipFilterGroup}.SetIPFilter(nil, nil))
 	require.Len(t, *calls, 1)
 	call := (*calls)[0]
-	require.Equal(t, []string{"IPAddressAllow", "IPAddressDeny"}, call.names())
+	require.Equal(t, []string{"IPAddressAllow", "IPAddressAllow", "IPAddressDeny"}, call.names())
 	assert.Empty(t, call.ranges(t, 0))
-	assert.Empty(t, call.ranges(t, 1))
+	assert.Equal(t, []ipAddressPrefix{v4(8, 127, 0, 0, 0), v6(128, "::1")}, call.ranges(t, 1),
+		"an allowed list alone filters nothing, and replaces the programs in force")
+	assert.Empty(t, call.ranges(t, 2))
+}
+
+// A slice whose filter was lifted reads as one of no range.
+func TestIPFilterReadsALiftedFilterAsNoRange(t *testing.T) {
+	fakeSystemctl(t, "IPAddressAllow=::1/128 127.0.0.0/8\nIPAddressDeny=\n")
+	allow, deny, err := Config{ID: ipFilterGroup}.IPFilter()
+	require.NoError(t, err)
+	assert.Empty(t, allow)
+	assert.Empty(t, deny)
+
+	fakeSystemctl(t, "IPAddressAllow=::1/128 127.0.0.0/8\nIPAddressDeny=0.0.0.0/0 ::/0\n")
+	allow, deny, err = Config{ID: ipFilterGroup}.IPFilter()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"::1/128", "127.0.0.0/8"}, allow, "the loopback allowed by a filter denying the rest")
+	assert.Equal(t, []string{"0.0.0.0/0", "::/0"}, deny)
 }
 
 func TestIPFilterPrefixes(t *testing.T) {

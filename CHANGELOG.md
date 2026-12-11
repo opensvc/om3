@@ -72,6 +72,13 @@ says the actions an upgrade needs under **Upgrade**.
   waiting for a status of the current configuration also asks for one, and
   logs what it waits for.
 
+* **A network filter lifted is lifted.** A `net_rules` changed to let every
+  address through, removed, or lifted at a stop, emptied the two lists of the
+  slice: systemd compiles empty lists into no program, and left the ones of
+  the units running in the slice attached, still filtering as before. The
+  slice is now given an allowed list of the loopback ranges alone, which
+  filters nothing and replaces the programs in force, and reads as no filter.
+
 * **An error answer with no detail is said:** the client printed `error: `
   alone; it says the title of the answer, else the text of its status code.
 
