@@ -593,7 +593,7 @@ func migrateTmpfsMountOption(cfg *xconfig.T, m *Migration, section, scope string
 				continue
 			}
 			m.Sets = append(m.Sets, set(section, scoped("mode"), value))
-			m.Notes = append(m.Notes, fmt.Sprintf("%s: %s of %s is the mode keyword now", section, opt, mntOptKey))
+			m.Notes = append(m.Notes, fmt.Sprintf("%s: %s of %s becomes the mode keyword", section, opt, mntOptKey))
 			changed = true
 		case "":
 		default:

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/opensvc/om3/v3/core/keywords"
 	"github.com/opensvc/om3/v3/core/xconfig"
 	"github.com/opensvc/om3/v3/util/httppolicy"
 	"github.com/opensvc/om3/v3/util/key"
@@ -18,11 +19,20 @@ import (
 var NodeMigrationRules = MigrationRules{
 	{
 		Doc: "A keyword written under a former name, which om still reads as an alias, " +
-			"is written under its name: node.db_min_ping_interval becomes collector_ping_interval, " +
+			"is written under its name: " +
 			"node.min_avail_mem_pct becomes min_avail_mem, listener.tls_port becomes port, " +
 			"the name of an arbitrator becomes uri, the cmd of a stonith becomes command, " +
 			"and so on for every alias the keyword reference lists.",
 		apply: migrateAliases,
+	},
+	{
+		Doc: "The collector keywords of the node section move to the collector section, without their collector_ prefix: " +
+			"node.collector becomes collector.url, node.collector_feeder collector.feeder, " +
+			"node.collector_server collector.server, node.collector_timeout collector.timeout, " +
+			"node.collector_ping_interval, or its v2 name node.db_min_ping_interval, collector.ping_interval, " +
+			"and node.collector_status_delay, or its v2 name node.db_min_update_interval, collector.status_delay. " +
+			"One the collector section sets already is dropped, as om reads the collector section first.",
+		apply: migrateCollectorSection,
 	},
 	{
 		Doc:   "The secret of a pure array becomes its private_key, which names the same secret and reads its private_key key.",
@@ -54,9 +64,10 @@ var NodeMigrationRules = MigrationRules{
 		apply: migrateSSRFLists,
 	},
 	{
-		Doc: "What om no longer reads is removed: the rotate_root_pw, stats_collection and dequeue_actions sections, " +
+		Doc: "What om no longer reads is removed: the rotate_root_pw, stats_collection, dequeue_actions and patches sections, " +
 			"the schedule and once of the reboot section, which om node reboot no longer runs on, " +
-			"node.default_mon_format, the timeout and the secret of an arbitrator, " +
+			"node.default_mon_format, node.dblogcron, as om reports no action the scheduler starts, " +
+			"node.db_update_interval, the timeout and the secret of an arbitrator, " +
 			"and the secret of a relay heartbeat that authenticates with a username.",
 		apply: migrateRemovedKeywords,
 	},
@@ -65,14 +76,28 @@ var NodeMigrationRules = MigrationRules{
 			"what replaces them is a decision, a relay user with the heartbeat grant and a password secret, " +
 			"an ssh key or a password secret. " +
 			"An arbitrator written with name, reached by a tcp connect without a port, is reported: om reaches it on listener.port, " +
-			"1215 by default, where a v2 agent was reached on 1214, and only its admin knows whether it still runs one.",
+			"1215 by default, where a v2 agent was reached on 1214, and only its admin knows whether it still runs one. " +
+			"A configuration naming a collector and not setting collector.actions is reported: " +
+			"om runs the actions the collector queues, as root, only when collector.actions = true, " +
+			"which the first start of the daemon of a node an earlier agent ran on sets.",
 		apply: reportNodeDecisions,
 	},
 }
 
 // removedNodeSections is the sections of a node or cluster configuration om
 // no longer reads anything of.
-var removedNodeSections = []string{"rotate_root_pw", "stats_collection", "dequeue_actions"}
+var removedNodeSections = []string{"rotate_root_pw", "stats_collection", "dequeue_actions", "patches"}
+
+// collectorMoves is the deprecated node keywords of the collector, and the
+// collector ones replacing them.
+var collectorMoves = []struct{ from, to *keywords.Keyword }{
+	{&kwNodeCollector, &kwCollectorURL},
+	{&kwNodeCollectorFeeder, &kwCollectorFeeder},
+	{&kwNodeCollectorServer, &kwCollectorServer},
+	{&kwNodeCollectorTimeout, &kwCollectorTimeout},
+	{&kwNodeCollectorPingInterval, &kwCollectorPingInterval},
+	{&kwNodeCollectorStatusDelay, &kwCollectorStatusDelay},
+}
 
 // migrateAliases writes the keywords written under a former name under their
 // name.
@@ -92,7 +117,78 @@ func migrateAliases(cfg *xconfig.T, m *Migration) {
 			if kw == nil || kw.Option == base || !slices.Contains(kw.Aliases, base) {
 				continue
 			}
+			if movesToCollector(kw) {
+				// migrateCollectorSection writes it under the
+				// collector keyword, not the deprecated one.
+				continue
+			}
 			renameKey(cfg, m, k, withScope(kw.Option, scope))
+		}
+	}
+}
+
+// movesToCollector says whether kw is a deprecated node keyword of the
+// collector, which migrateCollectorSection moves.
+func movesToCollector(kw *keywords.Keyword) bool {
+	for _, move := range collectorMoves {
+		if kw.Section == move.from.Section && kw.Option == move.from.Option {
+			return true
+		}
+	}
+	return false
+}
+
+// migrateCollectorSection moves the deprecated node keywords of the
+// collector, and their v2 names, to the collector section.
+//
+// om reads the first of the collector keyword, the deprecated one and its
+// former names set without a node scope, then the value its scope gives the
+// node. The keywords it reads are moved, scopes included, and the others,
+// which it does not read, are dropped.
+func migrateCollectorSection(cfg *xconfig.T, m *Migration) {
+	options := cfg.Keys("node")
+	drop := func(k, read key.T) {
+		m.Unsets = append(m.Unsets, k)
+		m.Notes = append(m.Notes, fmt.Sprintf("%s is dropped: om reads %s", k, read))
+	}
+	for _, move := range collectorMoves {
+		toKey := key.New(move.to.Section, move.to.Option)
+		read := toKey
+		if !cfg.HasKey(toKey) {
+			for _, name := range append([]string{move.from.Option}, move.from.Aliases...) {
+				if k := key.New("node", name); cfg.HasKey(k) {
+					read = k
+					break
+				}
+			}
+		}
+		movedScopes := make(map[string]bool)
+		for _, option := range options {
+			base, scope := cutScope(option)
+			if base != move.from.Option && !slices.Contains(move.from.Aliases, base) {
+				continue
+			}
+			from := key.New("node", option)
+			if base != read.Option || read.Section != "node" {
+				drop(from, read)
+				continue
+			}
+			to := key.New(move.to.Section, withScope(move.to.Option, scope))
+			m.Sets = append(m.Sets, set(to.Section, to.Option, rawValue(cfg, from)))
+			m.Unsets = append(m.Unsets, from)
+			m.Notes = append(m.Notes, fmt.Sprintf("%s becomes %s", from, to))
+			movedScopes[scope] = true
+		}
+		if read.Section != "node" {
+			continue
+		}
+		// A scoped collector keyword was not read, the node keyword
+		// was: it would be, where no scoped node keyword replaces it.
+		for _, option := range cfg.Keys(move.to.Section) {
+			base, scope := cutScope(option)
+			if base == move.to.Option && scope != "" && !movedScopes[scope] {
+				drop(key.New(move.to.Section, option), key.New("node", withScope(read.Option, "")))
+			}
 		}
 	}
 }
@@ -197,7 +293,7 @@ func migrateOpenIDWellKnown(cfg *xconfig.T, m *Migration) {
 		}
 		m.Sets = append(m.Sets, set("listener", target, issuer))
 		m.Unsets = append(m.Unsets, k)
-		m.Notes = append(m.Notes, fmt.Sprintf("%s is listener.%s %s now", k, target, issuer))
+		m.Notes = append(m.Notes, fmt.Sprintf("%s becomes listener.%s = %s", k, target, issuer))
 	}
 	reportMissingOpenIDClientID(cfg, m)
 }
@@ -271,7 +367,7 @@ func migrateBrocadeSchedule(cfg *xconfig.T, m *Migration) {
 			}
 			m.Sets = append(m.Sets, set(section, target, value))
 			carried++
-			m.Notes = append(m.Notes, fmt.Sprintf("%s is %s.%s now", k, section, target))
+			m.Notes = append(m.Notes, fmt.Sprintf("%s becomes %s.%s", k, section, target))
 		}
 		if carried == 0 {
 			m.Notes = append(m.Notes, fmt.Sprintf("%s is dropped: no brocade switch section without a schedule to carry it to", k))
@@ -323,7 +419,7 @@ func migrateSSRFList(cfg *xconfig.T, m *Migration, from, to string, parse func(k
 		}
 		m.Sets = append(m.Sets, set("node", toKey.Option, value))
 		m.Unsets = append(m.Unsets, k)
-		m.Notes = append(m.Notes, fmt.Sprintf("%s is %s now: %s", k, toKey, value))
+		m.Notes = append(m.Notes, fmt.Sprintf("%s becomes %s = %s", k, toKey, value))
 	}
 }
 
@@ -345,7 +441,7 @@ func migrateRemovedKeywords(cfg *xconfig.T, m *Migration) {
 			}
 		}
 	}
-	unset("node", "default_mon_format", "dbopensvc", "dbcompliance")
+	unset("node", "default_mon_format", "dbopensvc", "dbcompliance", "dblogcron", "db_update_interval")
 	unset("reboot", "schedule", "once")
 	for _, section := range sectionsOf(cfg, "arbitrator") {
 		unset(section, "timeout", "secret")
@@ -381,6 +477,15 @@ func reportNodeDecisions(cfg *xconfig.T, m *Migration) {
 		if rawValue(cfg, key.New(section, "method")) == "telnet" {
 			m.Refusals = append(m.Refusals, fmt.Sprintf("%s: telnet sends the password in clear and is refused: set %s.method = ssh, with a key or a password secret", section, section))
 		}
+	}
+	// Granting the collector the root actions it queues is a decision,
+	// which the default refuses.
+	actionsKey := key.New(kwCollectorActions.Section, kwCollectorActions.Option)
+	if _, set := collectorActionsSetBy(cfg); set {
+		return
+	}
+	if k, ok := collectorNamedBy(cfg); ok {
+		m.Refusals = append(m.Refusals, fmt.Sprintf("%s names a collector, and %s is not set: om runs the actions the collector queues, as root, only when it is true, which the first start of the daemon of a node an earlier agent ran on sets: set %s = true or false to decide", k, actionsKey, actionsKey))
 	}
 }
 
@@ -422,7 +527,7 @@ func renameKey(cfg *xconfig.T, m *Migration, from key.T, to string) {
 	}
 	m.Sets = append(m.Sets, set(from.Section, to, value))
 	m.Unsets = append(m.Unsets, from)
-	m.Notes = append(m.Notes, fmt.Sprintf("%s is %s now", from, toKey))
+	m.Notes = append(m.Notes, fmt.Sprintf("%s becomes %s", from, toKey))
 }
 
 // sectionsOf returns the sections of a group, as "hb" for "hb#1" and "hb#2".

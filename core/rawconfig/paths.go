@@ -63,6 +63,14 @@ func CollectorActionPendingDir() string {
 	return filepath.Join(Paths.Var, "node", "collector", "action_pending")
 }
 
+// CollectorActionsDecidedFile is the file the daemon writes once it decided
+// whether the node keeps running the actions of the collector, as an
+// earlier agent did: the decision is made once, at the first start of an
+// agent knowing collector.actions.
+func CollectorActionsDecidedFile() string {
+	return filepath.Join(Paths.Var, "node", "collector", "actions_decided")
+}
+
 func NodeConfigFile() string {
 	return filepath.Join(Paths.Etc, "node.conf")
 }

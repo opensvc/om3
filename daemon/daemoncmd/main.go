@@ -156,7 +156,7 @@ type (
 	osProcesses struct{}
 )
 
-func bootStrapCcfg() error {
+func bootStrapCcfg(earlierAgent bool) error {
 	log := logger("bootstrap cluster config: ")
 	type mandatoryKeyT struct {
 		Key       key.T
@@ -223,8 +223,18 @@ func bootStrapCcfg() error {
 		log.Infof("add default heartbeat: %s", op)
 	}
 
+	decision, err := decideCollectorActions(ccfg, earlierAgent)
+	if err != nil {
+		log.Warnf("collector actions: %s", err)
+	}
+
 	if err := ccfg.Config().Commit(); err != nil {
 		return err
+	}
+	if decision != "" {
+		if err := writeCollectorActionsDecision(decision); err != nil {
+			log.Warnf("collector actions: %s", err)
+		}
 	}
 	if cfg, err := object.SetClusterConfig(); err != nil {
 		return err
@@ -384,6 +394,13 @@ func (t *T) run(ctx context.Context) error {
 		return true
 	}
 
+	// Look for the files of an earlier agent before this start makes any:
+	// the directories it makes are empty.
+	earlierAgent, err := hasEarlierAgentFiles(rawconfig.NodeVarDir())
+	if err != nil {
+		log.Warnf("look for the files of an earlier agent: %s", err)
+	}
+
 	if err := rawconfig.CreateMandatoryDirectories(); err != nil {
 		return fmt.Errorf("create mandatory directories: %w", err)
 	}
@@ -426,7 +443,7 @@ func (t *T) run(ctx context.Context) error {
 		return nil
 	}
 
-	if err := bootStrapCcfg(); err != nil {
+	if err := bootStrapCcfg(earlierAgent); err != nil {
 		log.Tracef("bootstrap cluster config %s", err)
 		return err
 	}
@@ -525,6 +542,72 @@ func (t *T) WaitRunning() error {
 		return fmt.Errorf("wait running: timeout")
 	}
 	return nil
+}
+
+// hasEarlierAgentFiles says whether an agent ran on the node before: a file
+// in dir, the var directory of the node, which the v2 and v3 agents write
+// in, as the timestamps of their scheduler. A node installed new has none:
+// only the empty directories CreateMandatoryDirectories makes.
+func hasEarlierAgentFiles(dir string) (bool, error) {
+	found := false
+	err := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if !d.IsDir() {
+			found = true
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return found, err
+}
+
+// decideCollectorActions decides, once, whether the node keeps running the
+// actions of the collector, which an earlier agent, v2 or v3.0.0, ran with
+// no keyword to turn them off, and collector.actions now refuses by
+// default: on a node an earlier agent ran on, with a collector configured
+// and collector.actions set nowhere, it sets collector.actions = true in the
+// cluster configuration ccfg, to commit. It returns the decision to write
+// in the decision file once committed, or "" when it was made before, the
+// file found.
+func decideCollectorActions(ccfg *object.Ccfg, earlierAgent bool) (string, error) {
+	log := logger("bootstrap cluster config: ")
+	if _, err := os.Stat(rawconfig.CollectorActionsDecidedFile()); err == nil {
+		return "", nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	if !earlierAgent {
+		return "default: a new installation", nil
+	}
+	n, err := object.NewNode(object.WithVolatile(true))
+	if err != nil {
+		return "", err
+	}
+	keep, reason := object.KeepCollectorActions(ccfg.Config(), n.Config())
+	if !keep {
+		return "default: an earlier agent ran on the node, " + reason, nil
+	}
+	k := key.New("collector", "actions")
+	if err := ccfg.Config().PrepareSet(*keyop.New(k, keyop.Set, "true", 0)); err != nil {
+		return "", err
+	}
+	log.Warnf("set %s = true: an earlier agent ran the actions the collector queued for the node, as root: %s", k, reason)
+	return "kept: an earlier agent ran on the node, " + reason, nil
+}
+
+// writeCollectorActionsDecision writes the decision file, which says the
+// decision of decideCollectorActions was made, and when.
+func writeCollectorActionsDecision(decision string) error {
+	p := rawconfig.CollectorActionsDecidedFile()
+	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(p, []byte(time.Now().UTC().Format(time.RFC3339)+" "+decision+"\n"), 0600)
 }
 
 // getLock() manage internal lock for functions that will stop/start/restart daemon

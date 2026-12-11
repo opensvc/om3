@@ -40,6 +40,43 @@ says the actions an upgrade needs under **Upgrade**.
   it is accepted. A query of a type the zone server does not serve was
   answered REFUSED to any user of the node.
 
+* **The actions of the collector are refused unless allowed.** A node runs the
+  service, node and cluster actions the collector queues for it, as root, only
+  when `collector.actions = true`, a keyword new in this release. Not set or
+  `false`, it takes them and sends the result of each without running it, a
+  failure whose error says the node refused it, and logs each refusal as a
+  warning. A new installation refuses them until the keyword says otherwise.
+  `om cluster config migrate` and `om node config migrate` report a
+  configuration naming a collector and not setting `collector.actions`.
+
+  **Upgrade:** an upgraded node keeps running them, as 3.0.0 and 2.1 did with
+  no keyword to turn them off. At its first start, the daemon of a node an
+  earlier agent ran on, told by a file in `<var>/node` where a new installation
+  has none, sets `collector.actions = true` in the cluster configuration when a
+  collector is configured, by `collector.url`, `collector.feeder`,
+  `collector.server` or their deprecated `node.collector*` forms, for every
+  node or for one, and `collector.actions` is set nowhere, and logs it as a
+  warning. The decision is made once, written in
+  `<var>/node/collector/actions_decided`: the keyword unset later is not set
+  again. Set `collector.actions = false` before the upgrade to refuse them.
+
+* **The configuration migration writes the collector section.** `om cluster
+  config migrate` and `om node config migrate` move the deprecated
+  `node.collector`, `node.collector_feeder`, `node.collector_server`,
+  `node.collector_timeout`, `node.collector_ping_interval` and
+  `node.collector_status_delay`, and the 2.1 `node.db_min_ping_interval` and
+  `node.db_min_update_interval`, to `collector.url`, `collector.feeder`,
+  `collector.server`, `collector.timeout`, `collector.ping_interval` and
+  `collector.status_delay`, scopes included: they wrote the 2.1 names under the
+  deprecated ones, which the validation warns about. A keyword om does not
+  read, beside the one it reads, is dropped. They also drop `node.dblogcron`,
+  as om reports no action the scheduler starts, `node.db_update_interval` and
+  the `patches` section, which om no longer reads.
+
+* **The default of `node.collector_timeout` is 10s,** as the one of
+  `collector.timeout`, which om reads when neither is set: the timeout of the
+  collector requests is 10s by default, where it was 5s in 2.1.
+
 ### Fixed
 
 * **md resync:** each configured leg is resolved on its own, one leg not

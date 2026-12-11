@@ -1,0 +1,20 @@
+Set to `true` for the node to run the actions the collector queues for
+it, as a service, node or cluster action asked from the collector. They
+run as root.
+
+Not set or `false`, the node does not run them. It still takes them, so
+the collector stops telling it it has actions queued, and sends the
+result of each without running it: a failure, its error saying the node
+refused it. The node logs each action refused as a warning.
+
+Set in the cluster configuration, it applies to every node; set in the
+configuration of a node, to that node alone.
+
+An earlier agent, v2 or v3.0.0, ran them with no keyword to turn them off.
+At its first start, the daemon of a node an earlier agent ran on, with a
+collector configured and `collector.actions` set nowhere, sets
+`collector.actions = true` in the cluster configuration, to keep running
+them, and logs it as a warning. The decision is made once, and written in
+`<var>/node/collector/actions_decided`: unset later, the keyword is not set
+again. A new installation is not decided for: the node refuses them until
+the keyword says otherwise.
