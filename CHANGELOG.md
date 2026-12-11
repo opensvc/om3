@@ -42,6 +42,23 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **A slow or stuck subscriber of the daemon bus no longer stalls the
+  daemon.** The bus handed each message over to its subscribers in turn, and
+  waited for room in the queue of one that fell behind: every component of
+  the daemon then waited, and the daemon panicked when a queue looked full
+  twice, 10 seconds apart, a slow subscriber killed as a stuck one. The
+  messages a subscriber has not taken now wait in its subscription, in their
+  order, and the bus goes on. A subscriber taking no message for 5 minutes,
+  or 500000 messages waiting in all, still restart the daemon. The lag of a
+  subscription is warned of from its queue size, now a warning threshold,
+  then at each doubling, and its end too, with `SubscriptionQueueThreshold`;
+  metrics `opensvc_pubsub_pending`, `opensvc_pubsub_subscription_pending` and
+  `opensvc_pubsub_subscription_stalled_seconds` replace
+  `opensvc_pubsub_subscription_queue_full_total`. An events stream whose
+  client does not read its events in time is ended, for the client to
+  reconnect, where it went on silently without them, and a hook listens
+  again.
+
 * **md resync:** each configured leg is resolved on its own, one leg not
   resolved no longer leaving the others out; the array uuid of a 0.90
   superblock, as of an imported array, is read, such a leg having been taken
