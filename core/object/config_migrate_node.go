@@ -175,7 +175,7 @@ func migrateCollectorSection(cfg *xconfig.T, m *Migration) {
 			to := key.New(move.to.Section, withScope(move.to.Option, scope))
 			m.Sets = append(m.Sets, set(to.Section, to.Option, rawValue(cfg, from)))
 			m.Unsets = append(m.Unsets, from)
-			m.Notes = append(m.Notes, fmt.Sprintf("%s is %s now", from, to))
+			m.Notes = append(m.Notes, fmt.Sprintf("%s becomes %s", from, to))
 			movedScopes[scope] = true
 		}
 		if read.Section != "node" {
@@ -292,7 +292,7 @@ func migrateOpenIDWellKnown(cfg *xconfig.T, m *Migration) {
 		}
 		m.Sets = append(m.Sets, set("listener", target, issuer))
 		m.Unsets = append(m.Unsets, k)
-		m.Notes = append(m.Notes, fmt.Sprintf("%s is listener.%s %s now", k, target, issuer))
+		m.Notes = append(m.Notes, fmt.Sprintf("%s becomes listener.%s = %s", k, target, issuer))
 	}
 	reportMissingOpenIDClientID(cfg, m)
 }
@@ -366,7 +366,7 @@ func migrateBrocadeSchedule(cfg *xconfig.T, m *Migration) {
 			}
 			m.Sets = append(m.Sets, set(section, target, value))
 			carried++
-			m.Notes = append(m.Notes, fmt.Sprintf("%s is %s.%s now", k, section, target))
+			m.Notes = append(m.Notes, fmt.Sprintf("%s becomes %s.%s", k, section, target))
 		}
 		if carried == 0 {
 			m.Notes = append(m.Notes, fmt.Sprintf("%s is dropped: no brocade switch section without a schedule to carry it to", k))
@@ -418,7 +418,7 @@ func migrateSSRFList(cfg *xconfig.T, m *Migration, from, to string, parse func(k
 		}
 		m.Sets = append(m.Sets, set("node", toKey.Option, value))
 		m.Unsets = append(m.Unsets, k)
-		m.Notes = append(m.Notes, fmt.Sprintf("%s is %s now: %s", k, toKey, value))
+		m.Notes = append(m.Notes, fmt.Sprintf("%s becomes %s = %s", k, toKey, value))
 	}
 }
 
@@ -542,7 +542,7 @@ func renameKey(cfg *xconfig.T, m *Migration, from key.T, to string) {
 	}
 	m.Sets = append(m.Sets, set(from.Section, to, value))
 	m.Unsets = append(m.Unsets, from)
-	m.Notes = append(m.Notes, fmt.Sprintf("%s is %s now", from, toKey))
+	m.Notes = append(m.Notes, fmt.Sprintf("%s becomes %s", from, toKey))
 }
 
 // sectionsOf returns the sections of a group, as "hb" for "hb#1" and "hb#2".
