@@ -143,6 +143,12 @@ type (
 		// no memory of what the slice holds.
 		reapply bool
 
+		// retry has the filter set on the slice whether it changed or
+		// not: the last set failed, which may have left the slice
+		// holding the filter asked, the units of the slice some on
+		// it and some on the former one, see pg.Config.SetIPFilter.
+		retry bool
+
 		// rules says the rules of the record are ones the
 		// configuration was found with, not written yet: the record
 		// is written whether the filter changed or not.

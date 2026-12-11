@@ -308,8 +308,10 @@ func (t *Manager) view() (netrule.View, error) {
 // The record is written with the filter set, so the status of the resource
 // compares the slice with it, and with the addresses held, the memory of the
 // next time. A filter that could not be set leaves the record as it was: the
-// status of the resource says the slice holds another, and the next change
-// sets it again.
+// status of the resource says the slice holds another, and the next
+// resolution sets the filter again, whatever it resolves to. A set failing on
+// a unit of the slice leaves the slice holding the filter asked, so one
+// resolving back to the filter recorded is set again too.
 //
 // The rules of the entry may be ones the configuration was found with, see
 // replace and adopt: the record is then written with them even when they
@@ -328,7 +330,7 @@ func (t *Manager) refresh(e *entry) bool {
 	// Judged in the form the backend holds: the same lists of a slice
 	// are not set again for steps that changed.
 	changed := !inForce(next).Equal(inForce(e.rec))
-	if changed || e.reapply || e.rules {
+	if changed || e.reapply || e.retry || e.rules {
 		// A datastore of another namespace that does not share its
 		// keys, or no longer does: its addresses leave the filter,
 		// the allowed and the denied ones, which nothing else says
@@ -340,7 +342,7 @@ func (t *Manager) refresh(e *entry) bool {
 			}
 		}
 	}
-	if !changed && !e.reapply {
+	if !changed && !e.reapply && !e.retry {
 		switch {
 		case e.rules:
 			was := e.rec.Filter
@@ -366,12 +368,12 @@ func (t *Manager) refresh(e *entry) bool {
 		// Nothing runs in the slice: the record is one a stop did not
 		// remove, as after a reboot, and the next start writes its own.
 		t.log.Debugf("%s %s: nothing runs in %s, its record left by a stop that did not remove it: %s is not set", e.path, e.rid, where(next), next.Filter.Describe())
-		e.reapply = false
+		e.reapply, e.retry = false, false
 		return false
 	}
 	if filtersNothing(next) && !s.HasFilter() {
 		t.log.Debugf("%s %s: the rules deny no address for now, and %s holds no filter: nothing to set", e.path, e.rid, where(next))
-		e.reapply = false
+		e.reapply, e.retry = false, false
 		return t.save(e, next)
 	}
 	if _, err := os.Stat(e.file); err != nil && !e.unrecorded {
@@ -382,6 +384,10 @@ func (t *Manager) refresh(e *entry) bool {
 	}
 	if err := s.Set(next.Filter); err != nil {
 		t.log.Errorf("%s %s: set the filter of %s: %s", e.path, e.rid, where(next), err)
+		// Set again by the next resolution, whatever it resolves to:
+		// the one of the filter recorded, not set again were it only
+		// to change, may not be the one the slice holds.
+		e.retry = true
 		return false
 	}
 	if !next.Held.Equal(e.rec.Held) || !next.Kept.Equal(e.rec.Kept) {
@@ -390,14 +396,18 @@ func (t *Manager) refresh(e *entry) bool {
 	switch {
 	case e.rules && changed:
 		t.log.Infof("%s %s: rules changed: %s on %s, was %s", e.path, e.rid, next.Filter.Describe(), where(next), e.rec.Filter.Describe())
+	case e.rules && e.retry:
+		t.log.Infof("%s %s: rules changed: %s on %s, as it was, set again, the last set failed", e.path, e.rid, next.Filter.Describe(), where(next))
 	case e.rules:
 		t.log.Infof("%s %s: rules changed: %s on %s, as it was, set again as the daemon starts", e.path, e.rid, next.Filter.Describe(), where(next))
 	case changed:
 		t.log.Infof("%s %s: %s on %s, was %s", e.path, e.rid, next.Filter.Describe(), where(next), e.rec.Filter.Describe())
+	case e.retry:
+		t.log.Infof("%s %s: %s on %s, set again, the last set failed", e.path, e.rid, next.Filter.Describe(), where(next))
 	default:
 		t.log.Infof("%s %s: %s on %s, set again as the daemon starts", e.path, e.rid, next.Filter.Describe(), where(next))
 	}
-	e.reapply = false
+	e.reapply, e.retry = false, false
 	return t.save(e, next)
 }
 
