@@ -220,6 +220,14 @@ func systemdConn(ctx context.Context) (*sddbus.Conn, error) {
 // as it is: a list holding what is no range, or more ranges than
 // maxIPFilterRanges, of which nothing is asked of systemd, and a systemd
 // that is not reachable, does not answer in ipFilterTimeout or refuses.
+//
+// A unit of the slice that could not be refreshed, see refreshUnitFilter,
+// is an error too, the slice then holding the new lists: each unit enforces
+// either the former filter or the new one, never less. The caller keeps the
+// record of the former filter, which the status compares the slice with,
+// and sets the filter again. Rolling the slice back would ask systemd the
+// same as what just failed, and move the units already on the new filter
+// back to the former one.
 func (c Config) SetIPFilter(allow, deny []string) error {
 	if err := c.CheckIPFilter(); err != nil {
 		return err
@@ -233,12 +241,15 @@ func (c Config) SetIPFilter(allow, deny []string) error {
 	if err := setUnitProperties(ctx, c.unit(), props...); err != nil {
 		return fmt.Errorf("set the IPAddressAllow and IPAddressDeny of %s: %w", c.unit(), err)
 	}
+	// Every unit is refreshed, a failure on one not leaving the next ones
+	// on the programs of the former filter.
+	var errs error
 	for _, unit := range memberUnits(c.Dir()) {
 		if err := refreshUnitFilter(ctx, unit); err != nil && !isNoSuchUnit(err) {
-			return fmt.Errorf("have systemd apply the filter of %s to %s: %w", c.unit(), unit, err)
+			errs = errors.Join(errs, fmt.Errorf("have systemd apply the filter of %s to %s: %w", c.unit(), unit, err))
 		}
 	}
-	return nil
+	return errs
 }
 
 // memberUnits returns the units in the directory of a slice, in the slices
@@ -267,7 +278,13 @@ func memberUnits(dir string) []string {
 // between; the revert of the properties of a group removed reloads too). A
 // property set on the unit itself has its programs compiled again, and the
 // slice passes its next changes on again. The property is IPAccounting, set
-// to the value the unit has: it changes nothing of the unit.
+// to the value the unit has: it changes nothing of the unit. It is a
+// setting of the unit alone, not one a unit takes from its slice, so a later
+// change on the slice is not masked. The units of the slices of the process
+// groups are transient ones, whose drop-in goes with them. The other
+// properties having systemd compile the programs again are the unit's own
+// lists and filter programs, which a unit may hold, and removing the drop-in
+// would take a daemon-reload, the very thing systemd 257 then fails at.
 //
 // It is replaced by the tests.
 var refreshUnitFilter = func(ctx context.Context, unit string) error {

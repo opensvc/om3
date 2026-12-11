@@ -416,8 +416,19 @@ func TestSetIPFilterRefreshesTheUnitsOfTheSlice(t *testing.T) {
 	// a unit gone since is no error, another failure is
 	fakeRefresh(t, map[string]error{"c1.scope": dbus.Error{Name: errNoSuchUnit}})
 	require.NoError(t, c.SetIPFilter(nil, nil))
-	fakeRefresh(t, map[string]error{"c1.scope": errors.New("refused")})
+	refreshed = fakeRefresh(t, map[string]error{"c1.scope": errors.New("refused")})
 	err := c.SetIPFilter(nil, nil)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "c1.scope")
+	assert.ElementsMatch(t, []string{"opensvc-svc.web-app.1.service", "c1.scope"}, *refreshed,
+		"a unit failing does not leave the others on the former filter")
+	refreshed = fakeRefresh(t, map[string]error{
+		"c1.scope":                      errors.New("refused"),
+		"opensvc-svc.web-app.1.service": errors.New("timeout"),
+	})
+	err = c.SetIPFilter(nil, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "c1.scope", "every failure is told")
+	assert.Contains(t, err.Error(), "opensvc-svc.web-app.1.service")
+	assert.Len(t, *refreshed, 2)
 }
