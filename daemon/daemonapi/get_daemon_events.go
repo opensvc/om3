@@ -546,7 +546,15 @@ func (a *DaemonAPI) getLocalDaemonEvents(ctx echo.Context, params api.GetDaemonE
 		select {
 		case <-evCtx.Done():
 			return nil
-		case i := <-sub.C:
+		case i, ok := <-sub.C:
+			if !ok {
+				// The bus stopped the subscription, its events not
+				// read within its timeout: the stream ends, for the
+				// client to reconnect and read the dataset again,
+				// rather than going on without the events lost.
+				log.Infof("end the stream: its client did not read the events in time")
+				return nil
+			}
 			if _, ok := i.(*msgbus.ClusterDataSnapshotRequest); ok {
 				// a request of an events stream to the daemondata manager,
 				// not an event
