@@ -187,14 +187,13 @@ func (t *Manager) hookExec(ctx context.Context, ev *event.Event, args []string) 
 
 // hookLoop runs the hook on the events of the subscription until the
 // context is done, or the bus closes the subscription, its events not taken
-// in time, which it returns true for.
-func (t *Manager) hookLoop(ctx context.Context, sub *pubsub.Subscription, name string, kinds, args []string) bool {
+// in time, which it returns true for. running tells a command of the hook
+// runs: it outlives the subscription, so a command still running when the
+// hook listens again is not doubled.
+func (t *Manager) hookLoop(ctx context.Context, sub *pubsub.Subscription, running *atomic.Bool, name string, kinds, args []string) bool {
 	t.log.Infof("%s: listening for events %s", name, kinds)
 	defer t.log.Infof("%s: stop listening for events %s", name, kinds)
-	var (
-		running atomic.Bool
-		j       uint64
-	)
+	var j uint64
 
 	for {
 		select {
@@ -204,11 +203,15 @@ func (t *Manager) hookLoop(ctx context.Context, sub *pubsub.Subscription, name s
 			if !ok {
 				return true
 			}
+			// The audit events are the daemon's own, not events of
+			// the hook: no command runs on them.
 			switch c := i.(type) {
 			case *msgbus.AuditStart:
 				t.log.HandleAuditStart(c.Q, c.Subsystems, "hook")
+				continue
 			case *msgbus.AuditStop:
 				t.log.HandleAuditStop(c.Q, c.Subsystems, "hook")
+				continue
 			}
 			j += 1
 			ev := event.ToEvent(i, j)
@@ -262,8 +265,9 @@ func (t *Manager) startHook(name string, kinds []string, args []string) func() {
 	sub := subscribe()
 
 	go func() {
+		var running atomic.Bool
 		for {
-			closed := t.hookLoop(ctx, sub, name, kinds, args)
+			closed := t.hookLoop(ctx, sub, &running, name, kinds, args)
 			_ = sub.Stop()
 			if !closed || ctx.Err() != nil {
 				return

@@ -42,6 +42,10 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **A hook no longer runs its command when an audit starts or stops**
+  (`om daemon audit`), with an `EVENT` of a kind it did not ask for: the
+  audit events it listens to for its own log are not events of the hook.
+
 * **A slow or stuck subscriber of the daemon bus no longer stalls the
   daemon.** The bus handed each message over to its subscribers in turn, and
   waited for room in the queue of one that fell behind: every component of
