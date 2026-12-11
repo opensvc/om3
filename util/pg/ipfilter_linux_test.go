@@ -375,3 +375,49 @@ func TestHasIPFilterAndMembers(t *testing.T) {
 	assert.Empty(t, Config{ID: "/opensvc/svc.web/app.1"}.Slice(), "no slice")
 	assert.Empty(t, Config{ID: ipFilterGroup, Delegation: &Delegation{}}.Slice(), "delegated to a user")
 }
+
+// fakeRefresh records the units whose filter is refreshed, and answers with
+// the error errs gives the unit.
+func fakeRefresh(t *testing.T, errs map[string]error) *[]string {
+	t.Helper()
+	units := make([]string, 0)
+	saved := refreshUnitFilter
+	t.Cleanup(func() { refreshUnitFilter = saved })
+	refreshUnitFilter = func(ctx context.Context, unit string) error {
+		units = append(units, unit)
+		return errs[unit]
+	}
+	return &units
+}
+
+// The units of the slice, in the slices under it too, have their programs
+// compiled again once the lists of the slice are set: after a daemon-reload,
+// systemd 257 no longer passes a change of the lists of a slice on to them
+// (qatests 414.07.2). The units a container makes in a group that is no unit
+// are the ones of its own systemd, not touched.
+func TestSetIPFilterRefreshesTheUnitsOfTheSlice(t *testing.T) {
+	savedMount := cgroupMount
+	t.Cleanup(func() { cgroupMount = savedMount })
+	cgroupMount = t.TempDir()
+	c := Config{ID: ipFilterGroup}
+	for _, d := range []string{
+		"opensvc-svc.web-app.1.service",
+		"opensvc-svc.web-app.1-sub.slice/c1.scope",
+		"lxc.payload.c1/init.scope",
+	} {
+		require.NoError(t, os.MkdirAll(filepath.Join(c.Dir(), d), 0o755))
+	}
+	calls := fakeBus(t, nil)
+	refreshed := fakeRefresh(t, nil)
+	require.NoError(t, c.SetIPFilter([]string{"10.29.0.12/32"}, []string{"0.0.0.0/0"}))
+	require.Len(t, *calls, 1)
+	assert.ElementsMatch(t, []string{"opensvc-svc.web-app.1.service", "c1.scope"}, *refreshed)
+
+	// a unit gone since is no error, another failure is
+	fakeRefresh(t, map[string]error{"c1.scope": dbus.Error{Name: errNoSuchUnit}})
+	require.NoError(t, c.SetIPFilter(nil, nil))
+	fakeRefresh(t, map[string]error{"c1.scope": errors.New("refused")})
+	err := c.SetIPFilter(nil, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "c1.scope")
+}

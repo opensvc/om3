@@ -79,6 +79,15 @@ says the actions an upgrade needs under **Upgrade**.
   slice is now given an allowed list of the loopback ranges alone, which
   filters nothing and replaces the programs in force, and reads as no filter.
 
+* **A network filter changed after a systemd reload is applied.** After a
+  `daemon-reload`, systemd 257 (Debian 13, RHEL 10, Ubuntu 26.04) no longer
+  passes a change of the lists of a slice on to the units running in it: they
+  went on filtering as before, the slice saying otherwise, until they were
+  restarted. A package install reloads systemd, and so does the revert of the
+  properties of a process group removed. Each unit of the slice is now given
+  its own IPAccounting value once the lists are set, which has systemd apply
+  them to it.
+
 * **An error answer with no detail is said:** the client printed `error: `
   alone; it says the title of the answer, else the text of its status code.
 

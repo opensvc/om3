@@ -233,7 +233,62 @@ func (c Config) SetIPFilter(allow, deny []string) error {
 	if err := setUnitProperties(ctx, c.unit(), props...); err != nil {
 		return fmt.Errorf("set the IPAddressAllow and IPAddressDeny of %s: %w", c.unit(), err)
 	}
+	for _, unit := range memberUnits(c.Dir()) {
+		if err := refreshUnitFilter(ctx, unit); err != nil && !isNoSuchUnit(err) {
+			return fmt.Errorf("have systemd apply the filter of %s to %s: %w", c.unit(), unit, err)
+		}
+	}
 	return nil
+}
+
+// memberUnits returns the units in the directory of a slice, in the slices
+// under it included: the services and scopes systemd attaches the filter of
+// the slice to.
+func memberUnits(dir string) []string {
+	l := make([]string, 0)
+	for _, name := range subDirs(dir) {
+		switch {
+		case isUnitDir(name):
+			l = append(l, name)
+		case strings.HasSuffix(name, ".slice"):
+			l = append(l, memberUnits(filepath.Join(dir, name))...)
+		}
+	}
+	return l
+}
+
+// refreshUnitFilter has systemd compile again the programs of a unit of the
+// slice a filter was set on, which then filter as the lists of the slice say.
+//
+// systemd compiles the lists of a slice into the programs of its units, and
+// after a daemon-reload, systemd 257 no longer compiles them again when the
+// lists of the slice change: the units went on filtering as before, the
+// slice saying otherwise (qatests 414.07.2, a reload of apt-listchanges in
+// between; the revert of the properties of a group removed reloads too). A
+// property set on the unit itself has its programs compiled again, and the
+// slice passes its next changes on again. The property is IPAccounting, set
+// to the value the unit has: it changes nothing of the unit.
+//
+// It is replaced by the tests.
+var refreshUnitFilter = func(ctx context.Context, unit string) error {
+	conn, err := systemdConn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	unitType := "Service"
+	if strings.HasSuffix(unit, ".scope") {
+		unitType = "Scope"
+	}
+	prop, err := conn.GetUnitTypePropertyContext(ctx, unit, unitType, "IPAccounting")
+	if err != nil {
+		return err
+	}
+	accounting, ok := prop.Value.Value().(bool)
+	if !ok {
+		return fmt.Errorf("the IPAccounting of %s is no boolean: %s", unit, prop.Value)
+	}
+	return conn.SetUnitPropertiesContext(ctx, unit, true, sddbus.Property{Name: "IPAccounting", Value: dbus.MakeVariant(accounting)})
 }
 
 // IPFilter returns the allowed and denied ranges of the network filter of
