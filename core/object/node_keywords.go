@@ -701,7 +701,7 @@ var (
 		Group:      nodeGroupTimeouts.ID,
 		Section:    "node",
 		Converter:  converters.Duration,
-		Default:    "5s",
+		Default:    "10s",
 		Text:       keywords.NewText(fs, "text/kw/node/node.collector_timeout"),
 	}
 	kwCollectorURL = keywords.Keyword{

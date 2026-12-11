@@ -42,7 +42,6 @@ func TestNodeMigrationRenamesAliases(t *testing.T) {
 [node]
 min_avail_mem_pct = 10
 min_avail_swap_pct@n2 = 5
-db_min_ping_interval = 30s
 
 [listener]
 tls_port = 1215
@@ -59,7 +58,6 @@ cmd = /bin/true
 	for from, to := range map[string]string{
 		"node.min_avail_mem_pct":         "node.min_avail_mem",
 		"node.min_avail_swap_pct@n2":     "node.min_avail_swap@n2",
-		"node.db_min_ping_interval":      "node.collector_ping_interval",
 		"listener.tls_port":              "listener.port",
 		"listener.rate_limiter_rate":     "listener.throttle_rate",
 		"listener.rate_limiter_burst@n2": "listener.throttle_burst@n2",
@@ -267,6 +265,8 @@ func TestNodeMigrationRemovedKeywords(t *testing.T) {
 default_mon_format = compact
 dbopensvc = https://collector.example.com
 dbcompliance = https://collector.example.com/init/compliance/call/xmlrpc
+dblogcron = false
+db_update_interval = 600
 
 [reboot]
 schedule = @1d
@@ -275,6 +275,9 @@ pre = yum upgrade -y
 
 [dequeue_actions]
 schedule = @1m
+
+[patches]
+schedule = ~00:00-06:00
 
 [arbitrator#1]
 uri = arb1.example.com
@@ -293,8 +296,9 @@ schedule = @10m
 `)
 	assert.False(t, deleted(m, "reboot"), "the reboot triggers are read")
 	assert.True(t, deleted(m, "dequeue_actions"))
+	assert.True(t, deleted(m, "patches"))
 	assert.False(t, deleted(m, "stats"), "the stats section is read")
-	for _, k := range []string{"node.default_mon_format", "node.dbopensvc", "node.dbcompliance", "reboot.schedule", "reboot.once", "arbitrator#1.timeout", "arbitrator#1.secret", "hb#1.secret"} {
+	for _, k := range []string{"node.default_mon_format", "node.dbopensvc", "node.dbcompliance", "node.dblogcron", "node.db_update_interval", "reboot.schedule", "reboot.once", "arbitrator#1.timeout", "arbitrator#1.secret", "hb#1.secret"} {
 		assert.True(t, unset(m, k), "%s is dropped", k)
 	}
 	assert.False(t, unset(m, "reboot.pre"), "the reboot pre trigger is read")
@@ -422,4 +426,73 @@ func TestNodeMigrationReportsTheCollectorActions(t *testing.T) {
 		m := clusterMigrationOf(t, config)
 		assert.False(t, refusedAbout(m, "collector.actions"), "%s: %v", config, m.Refusals)
 	}
+}
+
+// The collector keywords of the node section, and their v2 names, move to
+// the collector section, scopes included.
+func TestNodeMigrationMovesTheCollectorKeywords(t *testing.T) {
+	m := clusterMigrationOf(t, `
+[node]
+collector = https://collector.example.com
+collector_feeder = https://collector.example.com/feeder
+collector_server = https://collector.example.com/server
+collector_timeout = 8
+collector_timeout@n2 = 12
+db_min_ping_interval = 120
+db_min_update_interval = 30
+`)
+	for from, to := range map[string]string{
+		"node.collector":              "collector.url",
+		"node.collector_feeder":       "collector.feeder",
+		"node.collector_server":       "collector.server",
+		"node.collector_timeout":      "collector.timeout",
+		"node.collector_timeout@n2":   "collector.timeout@n2",
+		"node.db_min_ping_interval":   "collector.ping_interval",
+		"node.db_min_update_interval": "collector.status_delay",
+	} {
+		assert.True(t, unset(m, from), "%s is dropped", from)
+		_, ok := setOf(m, to)
+		assert.True(t, ok, "%s is set", to)
+	}
+	for k, v := range map[string]string{
+		"collector.url":           "https://collector.example.com",
+		"collector.timeout":       "8",
+		"collector.timeout@n2":    "12",
+		"collector.ping_interval": "120",
+	} {
+		got, _ := setOf(m, k)
+		assert.Equal(t, v, got, k)
+	}
+	_, ok := setOf(m, "node.collector_ping_interval")
+	assert.False(t, ok, "the alias is not written under the deprecated name")
+}
+
+// What om does not read is dropped, not moved: a node keyword beside the
+// collector one it reads, a v2 name beside the deprecated name, a scoped
+// node keyword with no unscoped one, and a scoped collector keyword the
+// node keyword was read in place of.
+func TestNodeMigrationCollectorKeywordsOmDoesNotRead(t *testing.T) {
+	m := clusterMigrationOf(t, `
+[node]
+collector = https://old.example.com
+collector_ping_interval = 90
+db_min_ping_interval = 120
+collector_status_delay@n2 = 20
+collector_timeout = 8
+
+[collector]
+url = https://collector.example.com
+timeout@n2 = 3
+`)
+	for _, k := range []string{"node.collector", "node.db_min_ping_interval", "node.collector_status_delay@n2", "collector.timeout@n2"} {
+		assert.True(t, unset(m, k), "%s is dropped", k)
+	}
+	for _, k := range []string{"collector.url", "collector.status_delay@n2"} {
+		_, ok := setOf(m, k)
+		assert.False(t, ok, "%s is not written", k)
+	}
+	v, _ := setOf(m, "collector.ping_interval")
+	assert.Equal(t, "90", v, "the deprecated name is read before the v2 one")
+	v, _ = setOf(m, "collector.timeout")
+	assert.Equal(t, "8", v)
 }
