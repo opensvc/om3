@@ -169,7 +169,7 @@ func (t *Manager) replace(e *entry, w rules) {
 		return
 	}
 	next := t.index(e.file, e.path, rec)
-	next.reapply = e.reapply
+	next.reapply, next.retry = e.reapply, e.retry
 	next.rules = true
 	t.entries[e.file] = next
 	if t.refresh(next) {

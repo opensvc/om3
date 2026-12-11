@@ -280,6 +280,10 @@ type (
 		// the instance monitors of peers starting.
 		waitPeersStartingMsg string
 
+		// waitLocalStatusMsg is the last message logged waiting for a
+		// status of the local instance computed from its configuration.
+		waitLocalStatusMsg string
+
 		// servedAt is the local time this node served the config of the
 		// object to each peer, as one installing it, its instance coming.
 		servedAt map[string]time.Time

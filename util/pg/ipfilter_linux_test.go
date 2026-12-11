@@ -123,14 +123,34 @@ func TestSetIPFilterOfOnlyDeniedRanges(t *testing.T) {
 	assert.Equal(t, []ipAddressPrefix{v4(32, 10, 29, 0, 13)}, call.ranges(t, 2))
 }
 
+// A filter of no range is lifted with an allowed list of the loopback
+// ranges, not two empty lists: systemd compiles empty lists into no program,
+// and leaves the ones of the units running attached, filtering as before.
 func TestSetIPFilterOfNoRangeLiftsTheFilter(t *testing.T) {
 	calls := fakeBus(t, nil)
 	require.NoError(t, Config{ID: ipFilterGroup}.SetIPFilter(nil, nil))
 	require.Len(t, *calls, 1)
 	call := (*calls)[0]
-	require.Equal(t, []string{"IPAddressAllow", "IPAddressDeny"}, call.names())
+	require.Equal(t, []string{"IPAddressAllow", "IPAddressAllow", "IPAddressDeny"}, call.names())
 	assert.Empty(t, call.ranges(t, 0))
-	assert.Empty(t, call.ranges(t, 1))
+	assert.Equal(t, []ipAddressPrefix{v4(8, 127, 0, 0, 0), v6(128, "::1")}, call.ranges(t, 1),
+		"an allowed list alone filters nothing, and replaces the programs in force")
+	assert.Empty(t, call.ranges(t, 2))
+}
+
+// A slice whose filter was lifted reads as one of no range.
+func TestIPFilterReadsALiftedFilterAsNoRange(t *testing.T) {
+	fakeSystemctl(t, "IPAddressAllow=::1/128 127.0.0.0/8\nIPAddressDeny=\n")
+	allow, deny, err := Config{ID: ipFilterGroup}.IPFilter()
+	require.NoError(t, err)
+	assert.Empty(t, allow)
+	assert.Empty(t, deny)
+
+	fakeSystemctl(t, "IPAddressAllow=::1/128 127.0.0.0/8\nIPAddressDeny=0.0.0.0/0 ::/0\n")
+	allow, deny, err = Config{ID: ipFilterGroup}.IPFilter()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"::1/128", "127.0.0.0/8"}, allow, "the loopback allowed by a filter denying the rest")
+	assert.Equal(t, []string{"0.0.0.0/0", "::/0"}, deny)
 }
 
 func TestIPFilterPrefixes(t *testing.T) {
@@ -354,4 +374,61 @@ func TestHasIPFilterAndMembers(t *testing.T) {
 	assert.Equal(t, "opensvc-svc.web-app.1.slice", c.Slice())
 	assert.Empty(t, Config{ID: "/opensvc/svc.web/app.1"}.Slice(), "no slice")
 	assert.Empty(t, Config{ID: ipFilterGroup, Delegation: &Delegation{}}.Slice(), "delegated to a user")
+}
+
+// fakeRefresh records the units whose filter is refreshed, and answers with
+// the error errs gives the unit.
+func fakeRefresh(t *testing.T, errs map[string]error) *[]string {
+	t.Helper()
+	units := make([]string, 0)
+	saved := refreshUnitFilter
+	t.Cleanup(func() { refreshUnitFilter = saved })
+	refreshUnitFilter = func(ctx context.Context, unit string) error {
+		units = append(units, unit)
+		return errs[unit]
+	}
+	return &units
+}
+
+// The units of the slice, in the slices under it too, have their programs
+// compiled again once the lists of the slice are set: after a daemon-reload,
+// systemd 257 no longer passes a change of the lists of a slice on to them
+// (qatests 414.07.2). The units a container makes in a group that is no unit
+// are the ones of its own systemd, not touched.
+func TestSetIPFilterRefreshesTheUnitsOfTheSlice(t *testing.T) {
+	savedMount := cgroupMount
+	t.Cleanup(func() { cgroupMount = savedMount })
+	cgroupMount = t.TempDir()
+	c := Config{ID: ipFilterGroup}
+	for _, d := range []string{
+		"opensvc-svc.web-app.1.service",
+		"opensvc-svc.web-app.1-sub.slice/c1.scope",
+		"lxc.payload.c1/init.scope",
+	} {
+		require.NoError(t, os.MkdirAll(filepath.Join(c.Dir(), d), 0o755))
+	}
+	calls := fakeBus(t, nil)
+	refreshed := fakeRefresh(t, nil)
+	require.NoError(t, c.SetIPFilter([]string{"10.29.0.12/32"}, []string{"0.0.0.0/0"}))
+	require.Len(t, *calls, 1)
+	assert.ElementsMatch(t, []string{"opensvc-svc.web-app.1.service", "c1.scope"}, *refreshed)
+
+	// a unit gone since is no error, another failure is
+	fakeRefresh(t, map[string]error{"c1.scope": dbus.Error{Name: errNoSuchUnit}})
+	require.NoError(t, c.SetIPFilter(nil, nil))
+	refreshed = fakeRefresh(t, map[string]error{"c1.scope": errors.New("refused")})
+	err := c.SetIPFilter(nil, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "c1.scope")
+	assert.ElementsMatch(t, []string{"opensvc-svc.web-app.1.service", "c1.scope"}, *refreshed,
+		"a unit failing does not leave the others on the former filter")
+	refreshed = fakeRefresh(t, map[string]error{
+		"c1.scope":                      errors.New("refused"),
+		"opensvc-svc.web-app.1.service": errors.New("timeout"),
+	})
+	err = c.SetIPFilter(nil, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "c1.scope", "every failure is told")
+	assert.Contains(t, err.Error(), "opensvc-svc.web-app.1.service")
+	assert.Len(t, *refreshed, 2)
 }

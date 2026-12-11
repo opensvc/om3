@@ -5,8 +5,10 @@ GOBUILD := $(GOCMD) build
 GOBUILDRACE := GORACE="halt_on_error=1" $(GOCMD) build -race
 GOCLEAN := $(GOCMD) clean
 # The test binaries are linked without DWARF, which stack traces do not
-# need, and without cgo: om needs it for its driver plugins only, and the
-# external linker it brings took half of the time of go test ./... .
+# need, and without cgo, whose external linker took half of the time of
+# go test ./... . om builds without cgo too, but the release binaries keep
+# it: without it, the users and groups om looks up (os/user) are read from
+# /etc/passwd and /etc/group alone, not through nsswitch, as sssd or ldap.
 # The race detector needs cgo.
 GOTEST := CGO_ENABLED=0 $(GOCMD) test -ldflags=-w
 GOTESTRACE := $(GOCMD) test -ldflags=-w

@@ -64,3 +64,19 @@ func TestAnUnprovisionWaitsForTheStatusOfTheCurrentConfig(t *testing.T) {
 	m.UnprovisionedFromIdle()
 	assert.Equal(t, instance.MonitorStateIdle, m.state.State, "no action is queued on a status of the former configuration")
 }
+
+// Waiting for a status of the current configuration asks for one, rather than
+// waiting for the next scheduled: the one the configuration change refreshed
+// may have been lost (qatests 525.08).
+func TestWaitingForTheStatusOfTheCurrentConfigAsksForIt(t *testing.T) {
+	m := newTestManager(&pubSpy{})
+	m.instConfig.Checksum = "current"
+	m.instStatus[m.localhost] = instance.Status{Avail: status.Up, ConfigCsum: "former"}
+	assert.False(t, m.isLocalStatusCurrent())
+	assert.True(t, m.eventRefreshScheduled, "a refresh is scheduled")
+	assert.NotEmpty(t, m.waitLocalStatusMsg, "the wait is told")
+
+	m.instStatus[m.localhost] = instance.Status{Avail: status.Up, ConfigCsum: "current"}
+	assert.True(t, m.isLocalStatusCurrent())
+	assert.Empty(t, m.waitLocalStatusMsg)
+}

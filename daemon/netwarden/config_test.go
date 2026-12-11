@@ -323,6 +323,7 @@ func TestRulesRefusedKeepTheFilter(t *testing.T) {
 	w.m.onEvent(&msgbus.InstanceConfigUpdated{Path: path(t, "test/svc/web"), Node: "n1"})
 	assert.Equal(t, netrule.Texts{"allow node n2"}, w.loaded("test/svc/web").NetRules)
 	assert.Equal(t, want, web.allowed())
+
 }
 
 // A resource given rules while it runs with none is filtered with no
@@ -755,4 +756,28 @@ func TestTheFilterFollowsTheSharingOfTheDatastoresOfOtherNamespaces(t *testing.T
 	shares["infra/cfg/bad"] = []string{"test"}
 	changed("infra/cfg/bad")
 	assert.Equal(t, "192.168.9.9/32", web2.denied())
+}
+
+// A set failing may leave the slice holding the filter asked, as when
+// systemd takes the lists of the slice and a unit of it fails to be
+// refreshed: the next resolution sets the filter again even when it resolves
+// back to the one recorded, where an unchanged filter is set no more.
+func TestAFailedSetIsSetAgainWhenTheFilterResolvesBack(t *testing.T) {
+	w := newWorld(t)
+	w.status("test/svc/db", "n2", "10.0.1.5")
+	web := w.start("test/svc/web", "object ./svc/db", "")
+	require.Contains(t, web.allowed(), "10.0.1.5")
+	want := web.allowed()
+
+	web.setErr = errors.New("systemctl failed on a unit of the slice")
+	w.status("test/svc/db", "n2", "10.0.1.6")
+	web.setErr = nil
+	sets := web.sets
+	lines := w.said(func() { w.status("test/svc/db", "n2", "10.0.1.5") })
+	assert.Equal(t, sets+1, web.sets, "the filter recorded is set again")
+	assert.Equal(t, want, web.allowed())
+	assert.Contains(t, strings.Join(lines, "\n"), "set again, the last set failed")
+
+	w.status("test/svc/db", "n2", "10.0.1.5")
+	assert.Equal(t, sets+1, web.sets, "set once again, not at every resolution")
 }

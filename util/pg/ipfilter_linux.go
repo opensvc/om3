@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -51,6 +52,19 @@ const maxIPFilterRanges = 1 << 19
 // ipFilterTimeout is the time systemd is given to take a filter, or the
 // cappings of a group of the v1 hierarchy.
 const ipFilterTimeout = 2 * time.Minute
+
+// liftRanges is the allowed list a filter of no range is given to systemd
+// as, so it is lifted.
+//
+// systemd compiles the lists of a slice into the programs of the units in it,
+// and two empty lists into none: the programs of the units running are left
+// attached, and go on filtering as the lists said before they were emptied
+// (systemd 255 and 257). An allowed list alone, with no denied one, filters
+// nothing, and is compiled into programs replacing the ones in force. It is
+// the loopback ranges, which every filter of netwarden allows, rather than
+// any address: an allowed range of a slice also lets through what a slice
+// above it denies, as an administrator may on opensvc.slice.
+var liftRanges = []string{"127.0.0.0/8", "::1/128"}
 
 // ipFilterDropIns are the files systemd keeps the two runtime properties
 // of the filter in, under the drop-in directory of the slice.
@@ -135,6 +149,9 @@ func ipFilterProperties(allow, deny []string) ([]sddbus.Property, error) {
 	if n := len(allow) + len(deny); n > maxIPFilterRanges {
 		return nil, fmt.Errorf("%w: %d ranges, and a filter is %d at most", ErrIPFilterTooLong, n, maxIPFilterRanges)
 	}
+	if len(allow) == 0 && len(deny) == 0 {
+		allow = liftRanges
+	}
 	props := make([]sddbus.Property, 0, 4)
 	add := func(name string, ranges []string) error {
 		l, err := ipFilterPrefixes(ranges)
@@ -191,7 +208,7 @@ func systemdConn(ctx context.Context) (*sddbus.Conn, error) {
 // systemd applies the filter to the units of the slice already running, so
 // it is how a filter is changed under a running resource too. A process
 // written straight into the group, in no unit, is not filtered. No range
-// lifts the filter.
+// lifts the filter, systemd being given liftRanges for it.
 //
 // The properties are given to systemd over D-Bus, not as arguments of
 // systemctl: the kernel takes no argument of a command longer than 128 KiB,
@@ -203,6 +220,14 @@ func systemdConn(ctx context.Context) (*sddbus.Conn, error) {
 // as it is: a list holding what is no range, or more ranges than
 // maxIPFilterRanges, of which nothing is asked of systemd, and a systemd
 // that is not reachable, does not answer in ipFilterTimeout or refuses.
+//
+// A unit of the slice that could not be refreshed, see refreshUnitFilter,
+// is an error too, the slice then holding the new lists: each unit enforces
+// either the former filter or the new one, never less. The caller keeps the
+// record of the former filter, which the status compares the slice with,
+// and sets the filter again. Rolling the slice back would ask systemd the
+// same as what just failed, and move the units already on the new filter
+// back to the former one.
 func (c Config) SetIPFilter(allow, deny []string) error {
 	if err := c.CheckIPFilter(); err != nil {
 		return err
@@ -216,7 +241,71 @@ func (c Config) SetIPFilter(allow, deny []string) error {
 	if err := setUnitProperties(ctx, c.unit(), props...); err != nil {
 		return fmt.Errorf("set the IPAddressAllow and IPAddressDeny of %s: %w", c.unit(), err)
 	}
-	return nil
+	// Every unit is refreshed, a failure on one not leaving the next ones
+	// on the programs of the former filter.
+	var errs error
+	for _, unit := range memberUnits(c.Dir()) {
+		if err := refreshUnitFilter(ctx, unit); err != nil && !isNoSuchUnit(err) {
+			errs = errors.Join(errs, fmt.Errorf("have systemd apply the filter of %s to %s: %w", c.unit(), unit, err))
+		}
+	}
+	return errs
+}
+
+// memberUnits returns the units in the directory of a slice, in the slices
+// under it included: the services and scopes systemd attaches the filter of
+// the slice to.
+func memberUnits(dir string) []string {
+	l := make([]string, 0)
+	for _, name := range subDirs(dir) {
+		switch {
+		case isUnitDir(name):
+			l = append(l, name)
+		case strings.HasSuffix(name, ".slice"):
+			l = append(l, memberUnits(filepath.Join(dir, name))...)
+		}
+	}
+	return l
+}
+
+// refreshUnitFilter has systemd compile again the programs of a unit of the
+// slice a filter was set on, which then filter as the lists of the slice say.
+//
+// systemd compiles the lists of a slice into the programs of its units, and
+// after a daemon-reload, systemd 257 no longer compiles them again when the
+// lists of the slice change: the units went on filtering as before, the
+// slice saying otherwise (qatests 414.07.2, a reload of apt-listchanges in
+// between; the revert of the properties of a group removed reloads too). A
+// property set on the unit itself has its programs compiled again, and the
+// slice passes its next changes on again. The property is IPAccounting, set
+// to the value the unit has: it changes nothing of the unit. It is a
+// setting of the unit alone, not one a unit takes from its slice, so a later
+// change on the slice is not masked. The units of the slices of the process
+// groups are transient ones, whose drop-in goes with them. The other
+// properties having systemd compile the programs again are the unit's own
+// lists and filter programs, which a unit may hold, and removing the drop-in
+// would take a daemon-reload, the very thing systemd 257 then fails at.
+//
+// It is replaced by the tests.
+var refreshUnitFilter = func(ctx context.Context, unit string) error {
+	conn, err := systemdConn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	unitType := "Service"
+	if strings.HasSuffix(unit, ".scope") {
+		unitType = "Scope"
+	}
+	prop, err := conn.GetUnitTypePropertyContext(ctx, unit, unitType, "IPAccounting")
+	if err != nil {
+		return err
+	}
+	accounting, ok := prop.Value.Value().(bool)
+	if !ok {
+		return fmt.Errorf("the IPAccounting of %s is no boolean: %s", unit, prop.Value)
+	}
+	return conn.SetUnitPropertiesContext(ctx, unit, true, sddbus.Property{Name: "IPAccounting", Value: dbus.MakeVariant(accounting)})
 }
 
 // IPFilter returns the allowed and denied ranges of the network filter of
@@ -248,7 +337,24 @@ func (c Config) IPFilter() (allow, deny []string, err error) {
 			deny = strings.Fields(v)
 		}
 	}
+	if len(deny) == 0 && isLiftRanges(allow) {
+		// the filter lifted, see liftRanges
+		return nil, nil, nil
+	}
 	return allow, deny, nil
+}
+
+// isLiftRanges says the allowed list systemd holds is liftRanges, in any order.
+func isLiftRanges(allow []string) bool {
+	if len(allow) != len(liftRanges) {
+		return false
+	}
+	for _, s := range liftRanges {
+		if !slices.Contains(allow, s) {
+			return false
+		}
+	}
+	return true
 }
 
 // HasIPFilter says a network filter was set on the group, which a set of no
