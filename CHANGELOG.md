@@ -45,13 +45,20 @@ says the actions an upgrade needs under **Upgrade**.
   when `collector.actions = true`, a keyword new in this release. Not set or
   `false`, it takes them and sends the result of each without running it, a
   failure whose error says the node refused it, and logs each refusal as a
-  warning. `om cluster config migrate` and `om node config migrate` report a
-  configuration naming a collector, by `collector.url`, `collector.feeder`,
-  `collector.server` or their deprecated `node.collector*` forms, and not
-  setting `collector.actions`.
+  warning. A new installation refuses them until the keyword says otherwise.
+  `om cluster config migrate` and `om node config migrate` report a
+  configuration naming a collector and not setting `collector.actions`.
 
-  **Upgrade:** set `collector.actions = true` in the cluster configuration to
-  keep running them on every node, as 3.0.0 and 2.1 did.
+  **Upgrade:** an upgraded node keeps running them, as 3.0.0 and 2.1 did with
+  no keyword to turn them off. At its first start, the daemon of a node an
+  earlier agent ran on, told by a file in `<var>/node` where a new installation
+  has none, sets `collector.actions = true` in the cluster configuration when a
+  collector is configured, by `collector.url`, `collector.feeder`,
+  `collector.server` or their deprecated `node.collector*` forms, for every
+  node or for one, and `collector.actions` is set nowhere, and logs it as a
+  warning. The decision is made once, written in
+  `<var>/node/collector/actions_decided`: the keyword unset later is not set
+  again. Set `collector.actions = false` before the upgrade to refuse them.
 
 * **The configuration migration writes the collector section.** `om cluster
   config migrate` and `om node config migrate` move the deprecated

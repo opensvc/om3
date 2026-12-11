@@ -403,16 +403,17 @@ uri = arb4.example.com
 	assert.False(t, refusedAbout(m, "arbitrator#4"), "an om uri")
 }
 
-// A configuration naming the collector om feeds ran the actions it queued:
-// om refuses them unless collector.actions says otherwise, which is
-// reported, not written. One setting collector.actions decided, and one
-// naming no collector, as the v2 node.dbopensvc om ignores, has nothing to
-// decide.
+// A configuration naming the collector om feeds, for every node or for one,
+// ran the actions it queued: om refuses them unless collector.actions says
+// otherwise, which is reported, not written. One setting collector.actions,
+// for every node or for one, decided, and one naming no collector, as the
+// v2 node.dbopensvc om ignores, has nothing to decide.
 func TestNodeMigrationReportsTheCollectorActions(t *testing.T) {
 	for _, config := range []string{
 		"[node]\ncollector = https://collector.example.com\n",
 		"[collector]\nurl = https://collector.example.com\n",
 		"[collector]\nfeeder = https://feeder.example.com\n",
+		"[collector]\nurl@n1 = https://collector.example.com\n",
 	} {
 		m := clusterMigrationOf(t, config)
 		assert.True(t, refusedAbout(m, "set collector.actions = true"), "%s: %v", config, m.Refusals)
@@ -420,6 +421,7 @@ func TestNodeMigrationReportsTheCollectorActions(t *testing.T) {
 	for _, config := range []string{
 		"[collector]\nurl = https://collector.example.com\nactions = false\n",
 		"[collector]\nurl = https://collector.example.com\nactions = true\n",
+		"[collector]\nurl = https://collector.example.com\nactions@n1 = true\n",
 		"[node]\ndbopensvc = https://collector.example.com\n",
 		"[cluster]\nname = c1\n",
 	} {
