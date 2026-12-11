@@ -53,6 +53,23 @@ says the actions an upgrade needs under **Upgrade**.
   **Upgrade:** set `collector.actions = true` in the cluster configuration to
   keep running them on every node, as 3.0.0 and 2.1 did.
 
+* **The configuration migration writes the collector section.** `om cluster
+  config migrate` and `om node config migrate` move the deprecated
+  `node.collector`, `node.collector_feeder`, `node.collector_server`,
+  `node.collector_timeout`, `node.collector_ping_interval` and
+  `node.collector_status_delay`, and the 2.1 `node.db_min_ping_interval` and
+  `node.db_min_update_interval`, to `collector.url`, `collector.feeder`,
+  `collector.server`, `collector.timeout`, `collector.ping_interval` and
+  `collector.status_delay`, scopes included: they wrote the 2.1 names under the
+  deprecated ones, which the validation warns about. A keyword om does not
+  read, beside the one it reads, is dropped. They also drop `node.dblogcron`,
+  as om reports no action the scheduler starts, `node.db_update_interval` and
+  the `patches` section, which om no longer reads.
+
+* **The default of `node.collector_timeout` is 10s,** as the one of
+  `collector.timeout`, which om reads when neither is set: the timeout of the
+  collector requests is 10s by default, where it was 5s in 2.1.
+
 ### Fixed
 
 * **md resync:** each configured leg is resolved on its own, one leg not
