@@ -37,9 +37,10 @@ func objectKnownContext(parent, waitCtx context.Context, waiting bool) (context.
 
 // subscribeObjectKnown subscribes to what makes p known to this daemon. It is
 // subscribed before the configuration is written, so that nothing happens
-// between the write and the wait.
+// between the write and the wait. Its events only wake the wait up, see
+// subscribeConfigPropagation.
 func (a *DaemonAPI) subscribeObjectKnown(name string, p naming.Path) *pubsub.Subscription {
-	sub := a.Bus.Sub(name)
+	sub := a.Bus.Sub(name, pubsub.Timeout(wakeSubscriptionTimeout))
 	label := pubsub.Label{"path", p.String()}
 	var filters pubsub.Filters
 	filters.Add(&msgbus.ObjectStatusUpdated{}, label)
