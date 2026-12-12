@@ -121,6 +121,18 @@ func TestRecordsStagedAgainTheSameKeepTheSerial(t *testing.T) {
 	assert.Equal(t, []Record{r}, m.nameIndex["web.ns1.svc.cluster1."])
 }
 
+// The zone of a name is found without building the list of the zones served
+// again, asked as it is for every record indexed, and the list follows a
+// change of the zone of the cluster.
+func TestTheZoneOfANameIsFoundWithoutAllocating(t *testing.T) {
+	m := primaryManager(t)
+	allocs := testing.AllocsPerRun(100, func() { m.zoneOfName("web.ns1.svc.cluster1.") })
+	assert.Zero(t, allocs)
+	m.clusterConfig.DNSZone = "cluster2"
+	assert.Equal(t, "cluster2.", m.zoneOfName("web.ns1.svc.cluster2."))
+	assert.Empty(t, m.zoneOfName("web.ns1.svc.cluster1."))
+}
+
 // A cluster.dns_zone written with capitals is served, its names in lower
 // case, as the names asked are compared.
 func TestAZoneWithCapitalsIsServed(t *testing.T) {
