@@ -1,6 +1,7 @@
 package nmon
 
 import (
+	"fmt"
 	"os"
 	"time"
 
@@ -99,17 +100,24 @@ func (t *Manager) crmActionWithOpts(title string, extraEnv []string, extraOpts [
 		)
 	}
 
+	// The lines of the exec carry its exec and session ids, not the ones
+	// of the daemon: they are the ones "om daemon exec logs" shows of it.
+	log := t.log.Attr("session_id", sessionID.String()).Attr("exec_id", execID.String())
+
+	// A failed om says why on its stderr, which no terminal shows here: it
+	// is logged with the failure, and said by the end of the exec.
 	opts := []funcopt.O{
 		command.WithName(cmdPath),
 		command.WithArgs(cmdArgs),
 		command.WithEnv(cmdEnv),
-		command.WithLogger(t.log),
+		command.WithLogger(log),
+		command.WithErrorReason(),
 	}
 	cmd := command.New(append(opts, extraOpts...)...)
 	if title != "" {
-		t.log.Infof("-> exec %s", cmd)
+		log.Infof("-> exec %s", cmd)
 	} else {
-		t.log.Tracef("-> exec %s", cmd)
+		log.Tracef("-> exec %s", cmd)
 	}
 	labels := []pubsub.Label{t.labelLocalhost, {"origin", "nmon"}}
 	startTime := time.Now()
@@ -139,7 +147,7 @@ func (t *Manager) crmActionWithOpts(title string, extraEnv []string, extraOpts [
 			OrchestrationID: orchestrationID,
 			Title:           title,
 		}, labels...)
-		t.log.Errorf("exec StartProcess: %s", err)
+		log.Errorf("exec StartProcess: %s", err)
 		return err
 	}
 	pid := cmd.Cmd().Process.Pid
@@ -147,6 +155,9 @@ func (t *Manager) crmActionWithOpts(title string, extraEnv []string, extraOpts [
 	err := cmd.Wait()
 	proc.Unregister(pid)
 	if err != nil {
+		if reason := cmd.ErrorReason(); reason != "" {
+			err = fmt.Errorf("%w: %s", err, reason)
+		}
 		duration := time.Now().Sub(startTime)
 		t.publisher.Pub(&msgbus.ExecFailed{
 			Command:         cmd.String(),
@@ -160,7 +171,7 @@ func (t *Manager) crmActionWithOpts(title string, extraEnv []string, extraOpts [
 			OrchestrationID: orchestrationID,
 			Title:           title,
 		}, labels...)
-		t.log.Errorf("failed %s: %s", cmd, err)
+		log.Errorf("failed %s: %s", cmd, err)
 		return err
 	}
 	duration := time.Now().Sub(startTime)
@@ -176,9 +187,9 @@ func (t *Manager) crmActionWithOpts(title string, extraEnv []string, extraOpts [
 		Title:           title,
 	}, labels...)
 	if title != "" {
-		t.log.Infof("<- exec %s", cmd)
+		log.Infof("<- exec %s", cmd)
 	} else {
-		t.log.Tracef("<- exec %s", cmd)
+		log.Tracef("<- exec %s", cmd)
 	}
 	return nil
 }

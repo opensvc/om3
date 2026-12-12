@@ -42,6 +42,17 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **`om daemon exec logs` shows the start and the end of an exec, and why it
+  failed.** The lines the daemon logs of a command it runs, for an api
+  request, a monitor, the scheduler or a node action, carried the exec id of
+  the daemon, not the one of the command: the logs of an exec showed only
+  what the command logged itself, nothing for a command failing before it
+  logs, as a node register the collector refuses. They now carry the exec
+  id of the command. The reason a command run for an api request or a node
+  action says it failed, on its stderr, which nothing kept, is said with its
+  end, in the logs and in the `ExecFailed` event, as the monitors and the
+  scheduler already did.
+
 * **A hook no longer runs its command when an audit starts or stops**
   (`om daemon audit`), with an `EVENT` of a kind it did not ask for: the
   audit events it listens to for its own log are not events of the hook.

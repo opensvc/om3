@@ -253,3 +253,15 @@ func WithOnStderrLine(f func(string)) funcopt.O {
 		return nil
 	})
 }
+
+// WithErrorReason has the command keep what it says on the last "Error: "
+// line of its stderr, ErrorReason: the reason an om command failed, which a
+// daemon running it, with no terminal to show its stderr, says with the
+// failure.
+func WithErrorReason() funcopt.O {
+	return funcopt.F(func(i interface{}) error {
+		t := i.(*T)
+		t.keepErrorReason = true
+		return nil
+	})
+}
