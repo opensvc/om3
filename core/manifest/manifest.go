@@ -2,8 +2,10 @@ package manifest
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"sync"
+	"sync/atomic"
 
 	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/keywords"
@@ -26,6 +28,16 @@ type (
 		// Groups are the groups of keywords the driver declares, beside
 		// the ones every resource has.
 		Groups []keywords.Group
+
+		// kws is the keywords of the attributes, sorted, and their
+		// index, built at the first lookup after the last change of the
+		// attributes, see keywordsOf.
+		kws atomic.Pointer[manifestKeywords]
+	}
+
+	manifestKeywords struct {
+		sorted []*keywords.Keyword
+		index  *keywords.StoreIndex
 	}
 
 	//
@@ -137,6 +149,7 @@ func (t *T) Add(attrs ...Attr) *T {
 	for _, attr := range attrs {
 		t.Attrs[attr.Name()] = attr
 	}
+	t.kws.Store(nil)
 	return t
 }
 
@@ -144,6 +157,7 @@ func (t *T) AddKeywords(attrs ...*keywords.Keyword) *T {
 	for _, attr := range attrs {
 		t.Attrs[attr.Name()] = attr
 	}
+	t.kws.Store(nil)
 	return t
 }
 
@@ -180,18 +194,26 @@ func (t *T) AllGroups() []keywords.Group {
 // release is diffed against the previous one, which a listing that comes out
 // in a different order every run makes impossible.
 func (t *T) Keywords() []*keywords.Keyword {
-	n := 0
-	for _, attr := range t.Attrs {
-		if _, ok := attr.(*keywords.Keyword); ok {
-			n++
-		}
+	return slices.Clone(t.keywordsOf().sorted)
+}
+
+// KeywordIndex returns the keywords of the manifest indexed by option and
+// alias, read only, for the lookups the configurations make of every key.
+func (t *T) KeywordIndex() *keywords.StoreIndex {
+	return t.keywordsOf().index
+}
+
+// keywordsOf returns the keywords of the attributes, sorted, and their
+// index, built once per change of the attributes: a manifest is asked them
+// at every key of every configuration read.
+func (t *T) keywordsOf() *manifestKeywords {
+	if c := t.kws.Load(); c != nil {
+		return c
 	}
-	l := make([]*keywords.Keyword, n)
-	n = 0
+	l := make([]*keywords.Keyword, 0, len(t.Attrs))
 	for _, attr := range t.Attrs {
 		if o, ok := attr.(*keywords.Keyword); ok {
-			l[n] = o
-			n++
+			l = append(l, o)
 		}
 	}
 	sort.Slice(l, func(i, j int) bool {
@@ -200,7 +222,9 @@ func (t *T) Keywords() []*keywords.Keyword {
 		}
 		return l[i].Option < l[j].Option
 	})
-	return l
+	c := &manifestKeywords{sorted: l, index: keywords.NewStoreIndex(l)}
+	t.kws.Store(c)
+	return c
 }
 
 type manifester interface {
