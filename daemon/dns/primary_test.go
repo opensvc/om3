@@ -95,6 +95,32 @@ func TestARecordChangeGivesItsZoneANewSerial(t *testing.T) {
 	assert.Equal(t, beforeReverse, m.zoneSerial(reverseZone))
 }
 
+// The records of an instance staged again the same, as at each update of
+// its status, keep the serial of their zone: the nameservers have nothing to
+// transfer.
+func TestRecordsStagedAgainTheSameKeepTheSerial(t *testing.T) {
+	m := primaryManager(t)
+	zone := "cluster1."
+	key := stateKey{path: "ns1/svc/web", node: "node1"}
+	records := func() map[recordKey]Record {
+		r := Record{Name: "web.ns1.svc.cluster1.", Type: "A", TTL: 60, Content: "10.100.0.7"}
+		return map[recordKey]Record{r.Key(): r}
+	}
+	m.setStateRecords(key, records())
+	m.flushDirtyZones()
+	serial := m.zoneSerial(zone)
+
+	m.setStateRecords(key, records())
+	m.flushDirtyZones()
+	assert.Equal(t, serial, m.zoneSerial(zone), "the same records")
+
+	r := Record{Name: "web.ns1.svc.cluster1.", Type: "A", TTL: 60, Content: "10.100.0.8"}
+	m.setStateRecords(key, map[recordKey]Record{r.Key(): r})
+	m.flushDirtyZones()
+	assert.Greater(t, m.zoneSerial(zone), serial, "a record changed")
+	assert.Equal(t, []Record{r}, m.nameIndex["web.ns1.svc.cluster1."])
+}
+
 // A cluster.dns_zone written with capitals is served, its names in lower
 // case, as the names asked are compared.
 func TestAZoneWithCapitalsIsServed(t *testing.T) {

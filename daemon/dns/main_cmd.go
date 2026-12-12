@@ -718,10 +718,16 @@ func (t *Manager) setClusterRecords() {
 // doesn't grow with the number of objects in the cluster.
 //
 // A nil recordMap drops the state key.
+//
+// Records the same as the ones of the key are left alone: their zones keep
+// their serial, and the nameservers transfer nothing. Every instance status
+// update of every node stages its records again, a few times a minute in an
+// idle cluster.
 func (t *Manager) setStateRecords(key stateKey, recordMap map[recordKey]Record) {
-	if !maps.Equal(t.state[key], recordMap) {
-		t.stateChanged = true
+	if maps.Equal(t.state[key], recordMap) {
+		return
 	}
+	t.stateChanged = true
 	for _, record := range t.state[key] {
 		t.delIndexRecord(record)
 	}
