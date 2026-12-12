@@ -63,6 +63,12 @@ says the actions an upgrade needs under **Upgrade**.
   reconnect, where it went on silently without them, and a hook listens
   again.
 
+* **An events stream whose client stops reading ends within 10 seconds.**
+  Each write of the stream must be taken by the client within 10 seconds,
+  or the stream ends: its handler waited for the TCP timeout of the
+  connection, minutes, holding the stream after the bus had stopped its
+  subscription.
+
 * **md resync:** each configured leg is resolved on its own, one leg not
   resolved no longer leaving the others out; the array uuid of a 0.90
   superblock, as of an imported array, is read, such a leg having been taken
