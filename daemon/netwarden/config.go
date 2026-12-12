@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/opensvc/om3/v3/core/naming"
-	"github.com/opensvc/om3/v3/core/netrule"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	drvnetwarden "github.com/opensvc/om3/v3/drivers/shared/netwarden"
@@ -163,6 +162,11 @@ func (t *Manager) has(p naming.Path) bool {
 // filter in force is kept, and the status of the resource says so until the
 // rules are fixed.
 func (t *Manager) replace(e *entry, w rules) {
+	if t.isSetting(e.file) {
+		// Read again once the filter in progress is set.
+		t.reread[e.path] = true
+		return
+	}
 	rec, err := e.rec.WithRules(w.net.Rules)
 	if err != nil {
 		t.log.Warnf("%s %s: the rules changed are refused, and the filter is kept, %s on %s: %s", e.path, e.rid, e.rec.Filter.Describe(), where(e.rec), err)
@@ -171,8 +175,14 @@ func (t *Manager) replace(e *entry, w rules) {
 	next := t.index(e.file, e.path, rec)
 	next.reapply, next.retry = e.reapply, e.retry
 	next.rules = true
+	next.prev = e
 	t.entries[e.file] = next
 	if t.refresh(next) {
+		return
+	}
+	if t.isSetting(e.file) {
+		// Being set: its result keeps the rules changed, or puts e
+		// back, see refreshed.
 		return
 	}
 	if _, ok := t.entries[e.file]; ok {
@@ -185,19 +195,16 @@ func (t *Manager) replace(e *entry, w rules) {
 // lift lifts the filter of a running resource whose configuration has no
 // rule any more, and forgets it, as its stop would.
 func (t *Manager) lift(e *entry) {
-	s := backendOf(e.rec)
-	if s.HasFilter() {
-		if err := s.Set(netrule.Filter{}); err != nil {
-			t.log.Errorf("%s %s: lift the filter of %s: %s", e.path, e.rid, where(e.rec), err)
-			return
-		}
+	if t.isSetting(e.file) {
+		// Read again once the filter in progress is set.
+		t.reread[e.path] = true
+		return
 	}
-	if err := os.Remove(e.file); err != nil && !errors.Is(err, os.ErrNotExist) {
-		t.log.Warnf("%s %s: %s", e.path, e.rid, err)
+	if backendOf(e.rec).HasFilter() {
+		t.set(&setJob{e: e, file: e.file, next: e.rec, lift: true})
+		return
 	}
-	delete(t.entries, e.file)
-	t.log.Infof("%s %s: rules removed: no filter on %s, was %s", e.path, e.rid, where(e.rec), e.rec.Filter.Describe())
-	t.outdate(e)
+	t.forget(e)
 }
 
 // adopt gives a filter to a resource running with none, its configuration
@@ -251,7 +258,7 @@ func (t *Manager) adopt(p naming.Path, rid string, w rules) {
 	e := t.index(filepath.Join(w.target.VarDir(), recordName), p, rec)
 	e.rules, e.unrecorded = true, true
 	t.entries[e.file] = e
-	if !t.refresh(e) {
+	if !t.refresh(e) && !t.isSetting(e.file) {
 		delete(t.entries, e.file)
 	}
 }

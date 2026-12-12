@@ -63,6 +63,17 @@ says the actions an upgrade needs under **Upgrade**.
   reconnect, where it went on silently without them, and a hook listens
   again.
 
+* **A systemd slow to take a network filter no longer holds the daemon.**
+  The daemon set the `net_rules` filters of the running resources in the
+  loop that follows the cluster events, and systemd is given up to 2
+  minutes per filter: a few slow sets in a row left the events unread for
+  minutes, which the bus now takes as a stuck subscriber, ending the daemon
+  past 5 minutes. The filters are set apart, one at a time and in order,
+  and a resource resolved again meanwhile is set again once its filter is.
+  A stopping daemon no longer waits for systemd to answer. A filter of
+  changed rules that could not be set now has the former one set again by
+  the next resolution, as the slice may hold the one asked.
+
 * **An events stream whose client stops reading ends within 10 seconds.**
   Each write of the stream must be taken by the client within 10 seconds,
   or the stream ends: its handler waited for the TCP timeout of the

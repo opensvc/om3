@@ -316,7 +316,15 @@ func (t *Manager) view() (netrule.View, error) {
 // The rules of the entry may be ones the configuration was found with, see
 // replace and adopt: the record is then written with them even when they
 // resolve to the filter in force, and the return value says it was.
+//
+// The filter is set off the loop, see set: the return value is false while
+// it is being set, and a resolution of the resource meanwhile is done again
+// once it is set.
 func (t *Manager) refresh(e *entry) bool {
+	if t.isSetting(e.file) {
+		t.again[e.file] = true
+		return false
+	}
 	v, err := t.view()
 	if err != nil {
 		t.log.Warnf("%s %s: %s", e.path, e.rid, err)
@@ -382,33 +390,7 @@ func (t *Manager) refresh(e *entry) bool {
 		delete(t.entries, e.file)
 		return false
 	}
-	if err := s.Set(next.Filter); err != nil {
-		t.log.Errorf("%s %s: set the filter of %s: %s", e.path, e.rid, where(next), err)
-		// Set again by the next resolution, whatever it resolves to:
-		// the one of the filter recorded, not set again were it only
-		// to change, may not be the one the slice holds.
-		e.retry = true
-		return false
-	}
-	if !next.Held.Equal(e.rec.Held) || !next.Kept.Equal(e.rec.Kept) {
-		t.log.Debugf("%s %s: %s, was %s", e.path, e.rid, memory(next), memory(e.rec))
-	}
-	switch {
-	case e.rules && changed:
-		t.log.Infof("%s %s: rules changed: %s on %s, was %s", e.path, e.rid, next.Filter.Describe(), where(next), e.rec.Filter.Describe())
-	case e.rules && e.retry:
-		t.log.Infof("%s %s: rules changed: %s on %s, as it was, set again, the last set failed", e.path, e.rid, next.Filter.Describe(), where(next))
-	case e.rules:
-		t.log.Infof("%s %s: rules changed: %s on %s, as it was, set again as the daemon starts", e.path, e.rid, next.Filter.Describe(), where(next))
-	case changed:
-		t.log.Infof("%s %s: %s on %s, was %s", e.path, e.rid, next.Filter.Describe(), where(next), e.rec.Filter.Describe())
-	case e.retry:
-		t.log.Infof("%s %s: %s on %s, set again, the last set failed", e.path, e.rid, next.Filter.Describe(), where(next))
-	default:
-		t.log.Infof("%s %s: %s on %s, set again as the daemon starts", e.path, e.rid, next.Filter.Describe(), where(next))
-	}
-	e.reapply, e.retry = false, false
-	return t.save(e, next)
+	return t.set(&setJob{e: e, file: e.file, next: next, changed: changed})
 }
 
 // memory says, in a line, the addresses a record holds of the objects its
