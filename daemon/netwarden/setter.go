@@ -128,6 +128,13 @@ func (t *Manager) isSetting(file string) bool {
 	return ok
 }
 
+// isLifting says the filter of the resource of a record is being lifted, its
+// configuration having no rule any more, see lift.
+func (t *Manager) isLifting(file string) bool {
+	job, ok := t.setting[file]
+	return ok && job.lift
+}
+
 // setDone follows the result of a set, says the filter was set and
 // recorded, and then does what was asked of the resource while it was
 // being set: resolve its rules again, or read its configuration again.
@@ -141,9 +148,11 @@ func (t *Manager) setDone(job *setJob) bool {
 	}
 	if t.reread[job.e.path] {
 		delete(t.reread, job.e.path)
-		delete(t.again, job.file)
 		t.converge(job.e.path)
-	} else if t.again[job.file] {
+	}
+	if t.again[job.file] && !t.isSetting(job.file) {
+		// Not set by the configuration read again: its rules are
+		// the ones of the entry.
 		delete(t.again, job.file)
 		if e, found := t.entries[job.file]; found {
 			t.refresh(e)
@@ -156,7 +165,7 @@ func (t *Manager) setDone(job *setJob) bool {
 // written with it, or the entry marked to set it again.
 func (t *Manager) refreshed(job *setJob) bool {
 	e, next, changed := job.e, job.next, job.changed
-	if cur, found := t.entries[job.file]; !found || cur != e {
+	if t.superseded(job) {
 		// Stopped meanwhile: the stop removed its record.
 		t.log.Debugf("%s %s: stopped while its filter was being set: %s is not recorded", e.path, e.rid, next.Filter.Describe())
 		return false
@@ -203,10 +212,35 @@ func (t *Manager) refreshed(job *setJob) bool {
 	return t.save(e, next)
 }
 
+// superseded says the resource of a job stopped while its filter was being
+// set: its entry is gone with its record, or is the one of a start since,
+// whose record is not the one of the job.
+//
+// The filter of that start was set on the same slice, before or after the
+// one of the job, which nothing tells: it is set again, whatever it resolves
+// to.
+func (t *Manager) superseded(job *setJob) bool {
+	cur, found := t.entries[job.file]
+	if found && cur == job.e {
+		return false
+	}
+	if found {
+		cur.reapply = true
+		t.again[job.file] = true
+	}
+	return true
+}
+
 // lifted follows the lift of the filter of a resource whose configuration
 // has no rule any more: forgotten, as its stop would.
 func (t *Manager) lifted(job *setJob) bool {
 	e := job.e
+	if t.superseded(job) {
+		// Stopped meanwhile: the stop lifted its filter, and removed
+		// its record.
+		t.log.Debugf("%s %s: stopped while its filter was being lifted", e.path, e.rid)
+		return false
+	}
 	if err := job.err; err != nil {
 		t.log.Errorf("%s %s: lift the filter of %s: %s", e.path, e.rid, where(e.rec), err)
 		return false

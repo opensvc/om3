@@ -213,6 +213,11 @@ func (t *Manager) scan(p naming.Path) bool {
 	changed := false
 	files := recordFiles(p)
 	for file, e := range t.entries {
+		if e.unrecorded && t.isSetting(file) {
+			// Adopted, its filter being set: no record until it
+			// is, see adopt.
+			continue
+		}
 		if e.path == p && !slices.Contains(files, file) {
 			t.log.Debugf("%s %s: record gone, removed by a stop: dropped from the filters followed, %d left", p, e.rid, len(t.entries)-1)
 			delete(t.entries, file)

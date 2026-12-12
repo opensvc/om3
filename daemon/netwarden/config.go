@@ -128,6 +128,11 @@ func (t *Manager) converge(p naming.Path) {
 			// of the keyword: the same rules laid out another way
 			// set no filter again.
 			t.replace(e, w)
+		case t.isLifting(e.file):
+			// Given back the rules of the filter being lifted: read
+			// again once it is, the resource forgotten, to be given
+			// them as one running with none, see adopt.
+			t.reread[e.path] = true
 		default:
 			t.log.Debugf("%s %s: the rules of the configuration are the ones of its filter: unchanged", p, e.rid)
 		}

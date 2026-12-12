@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/opensvc/om3/v3/daemon/msgbus"
 )
 
 // startSetter starts the setter of the manager of the world, as Start does:
@@ -165,4 +167,102 @@ func TestAnAdoptedResourceIsRecordedOnceItsFilterIsSet(t *testing.T) {
 	w.setDone()
 	assert.FileExists(t, file)
 	assert.Contains(t, web.allowed(), "10.29.0.12")
+}
+
+// A resource started again while its filter was being lifted keeps the
+// record and the filter of its start: the lift, set after the start, is
+// undone.
+func TestAStartWhileItsFilterIsBeingLiftedKeepsItsFilter(t *testing.T) {
+	w := newWorld(t)
+	web := w.start("test/svc/web", "node n2", "")
+	file := w.files[path(t, "test/svc/web")][0]
+	w.startSetter()
+	web.block = make(chan struct{})
+
+	w.within(func() { w.configure("test/svc/web", "", "") })
+	require.True(t, w.m.isSetting(file), "being lifted")
+
+	// The rules are given back, and the resource is started again: its
+	// start sets its filter, and writes its record.
+	w.within(func() { w.configure("test/svc/web", "node n1", "") })
+	w.within(func() { w.start("test/svc/web", "node n1", "") })
+	started := w.m.entries[file]
+	require.NotNil(t, started)
+
+	close(web.block)
+	w.setDone()
+	assert.FileExists(t, file, "the record of the start is kept")
+	require.Same(t, started, w.m.entries[file], "the start is followed")
+	require.True(t, w.m.isSetting(file), "the filter of the start being set again")
+	w.setDone()
+	assert.Contains(t, web.allowed(), "10.29.0.11")
+	assert.FileExists(t, file)
+	assert.False(t, w.m.isSetting(file))
+}
+
+// The rules given back as they were while the filter was being lifted are
+// read again once it is: the resource is given its filter again.
+func TestRulesGivenBackWhileTheFilterIsBeingLiftedAreSetAgain(t *testing.T) {
+	w := newWorld(t)
+	web := w.start("test/svc/web", "node n2", "")
+	file := w.files[path(t, "test/svc/web")][0]
+	w.startSetter()
+	web.block = make(chan struct{})
+
+	w.within(func() { w.configure("test/svc/web", "", "") })
+	require.True(t, w.m.isSetting(file), "being lifted")
+	w.within(func() { w.configure("test/svc/web", "node n2", "") })
+
+	close(web.block)
+	w.setDone()
+	require.True(t, w.m.isSetting(file), "the filter being set again")
+	w.setDone()
+	assert.Contains(t, web.allowed(), "10.29.0.12")
+	assert.FileExists(t, file)
+	assert.Contains(t, w.m.entries, file)
+}
+
+// A resource started again while a filter was being set keeps the filter of
+// its start: the one set after it is replaced.
+func TestAStartWhileItsFilterIsBeingSetKeepsItsFilter(t *testing.T) {
+	w := newWorld(t)
+	w.status("test/svc/db", "n2", "10.0.1.5")
+	web := w.start("test/svc/web", "object ./svc/db", "")
+	file := w.files[path(t, "test/svc/web")][0]
+	w.startSetter()
+	web.block = make(chan struct{})
+
+	w.within(func() { w.status("test/svc/db", "n2", "10.0.1.6") })
+	require.True(t, w.m.isSetting(file), "being set")
+	w.within(func() { w.configure("test/svc/web", "node n2", "") })
+	w.within(func() { w.start("test/svc/web", "node n2", "") })
+	started := w.m.entries[file]
+
+	close(web.block)
+	w.setDone()
+	require.Same(t, started, w.m.entries[file])
+	require.True(t, w.m.isSetting(file), "the filter of the start being set again")
+	w.setDone()
+	assert.Contains(t, web.allowed(), "10.29.0.12")
+	assert.NotContains(t, web.allowed(), "10.0.1.6")
+	assert.False(t, w.m.isSetting(file))
+}
+
+// A resource adopted keeps its entry while its filter is being set, whatever
+// its instance says meanwhile: it has no record yet.
+func TestAnAdoptedResourceBeingSetIsNotDroppedByAStatus(t *testing.T) {
+	w := newWorld(t)
+	w.startSetter()
+	web := w.slice(sliceID("test/svc/web"))
+	web.members = true
+	web.block = make(chan struct{})
+	w.within(func() { w.configure("test/svc/web", "node n2", "") })
+	file := w.files[path(t, "test/svc/web")][0]
+	require.True(t, w.m.isSetting(file), "being set")
+	w.within(func() { w.m.onEvent(&msgbus.InstanceStatusUpdated{Path: path(t, "test/svc/web"), Node: "n1"}) })
+	close(web.block)
+	w.setDone()
+	assert.Contains(t, web.allowed(), "10.29.0.12")
+	assert.FileExists(t, file)
+	assert.Contains(t, w.m.entries, file)
 }
