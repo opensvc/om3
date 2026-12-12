@@ -66,6 +66,10 @@ type (
 		// read by the backend socket handlers, which run apart.
 		reverseZones atomic.Pointer[[]string]
 
+		// served is the zones served, built again when the zone of the
+		// cluster or the reverse zones change, see servedZones.
+		served servedZonesCache
+
 		clusterConfig cluster.Config
 		ctx           context.Context
 		cancel        context.CancelFunc

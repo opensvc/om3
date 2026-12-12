@@ -187,7 +187,12 @@ func (t *T) Start(ctx context.Context) error {
 	bus := pubsub.NewBus("daemon")
 	bus.SetDefaultSubscriptionQueueSize(defaultSubscriptionQueueSize)
 	bus.SetDrainChanDuration(3 * daemonenv.DrainChanDuration)
-	bus.SetPanicOnFullQueue(10 * time.Second)
+	// The bus never waits for a subscriber. One that takes no message
+	// for 5 minutes is stuck, and the daemon is restarted rather than
+	// going on without it; the messages waiting for the slow ones are
+	// bounded too, as the memory they hold.
+	bus.SetStallTimeout(5 * time.Minute)
+	bus.SetMaxPending(500000)
 	t.ctx = pubsub.ContextWithBus(t.ctx, bus)
 	t.wg.Add(1)
 	bus.Start(t.ctx)

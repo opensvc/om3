@@ -406,22 +406,70 @@ func (t Store) WithKind(kind naming.Kind) (store Store) {
 }
 
 func (t Store) Lookup(k key.T, kind naming.Kind, sectionType string) *Keyword {
-	driverGroup := strings.Split(k.Section, "#")[0]
-	baseOption := k.BaseOption()
+	sectionGroup, baseOption := lookupKey(k)
 	for _, kw := range t {
-		if !kw.Kind.Has(kind) {
-			continue
-		}
 		if baseOption != kw.Option && !slices.Contains(kw.Aliases, baseOption) {
 			continue
 		}
-		if kw.Section == "" {
+		if kw.answers(k, sectionGroup, kind, sectionType) {
 			return kw
 		}
-		if sectionType != "" && len(kw.Types) > 0 && !slices.Contains(kw.Types, sectionType) {
-			continue
+	}
+	return nil
+}
+
+// lookupKey returns the group of the section of the key, the section name
+// before its #, and the option of the key without its @scope.
+func lookupKey(k key.T) (sectionGroup, baseOption string) {
+	sectionGroup, _, _ = strings.Cut(k.Section, "#")
+	baseOption, _, _ = strings.Cut(k.Option, "@")
+	return
+}
+
+// answers says whether the keyword, of the option of the key, is the one of
+// the key in a configuration of the kind, its section of the type.
+func (t *Keyword) answers(k key.T, sectionGroup string, kind naming.Kind, sectionType string) bool {
+	if !t.Kind.Has(kind) {
+		return false
+	}
+	if t.Section == "" {
+		return true
+	}
+	if sectionType != "" && len(t.Types) > 0 && !slices.Contains(t.Types, sectionType) {
+		return false
+	}
+	return k.Section == "*" || k.Section == t.Section || sectionGroup == t.Section
+}
+
+// StoreIndex is the keywords of a store by option and alias, for the lookups
+// that would otherwise scan the store: the keywords of a name keep the order
+// of the store, so a lookup answers the keyword Store.Lookup answers. It is
+// built of a store that no longer changes, and read only.
+type StoreIndex struct {
+	byName map[string][]*Keyword
+}
+
+// NewStoreIndex returns the index of the keywords of the store.
+func NewStoreIndex(t Store) *StoreIndex {
+	idx := &StoreIndex{byName: make(map[string][]*Keyword, len(t))}
+	for _, kw := range t {
+		idx.byName[kw.Option] = append(idx.byName[kw.Option], kw)
+		for i, alias := range kw.Aliases {
+			if alias == kw.Option || slices.Contains(kw.Aliases[:i], alias) {
+				continue
+			}
+			idx.byName[alias] = append(idx.byName[alias], kw)
 		}
-		if k.Section == "*" || k.Section == kw.Section || driverGroup == kw.Section {
+	}
+	return idx
+}
+
+// Lookup returns the keyword of the key, as Store.Lookup does of the store
+// indexed.
+func (t *StoreIndex) Lookup(k key.T, kind naming.Kind, sectionType string) *Keyword {
+	sectionGroup, baseOption := lookupKey(k)
+	for _, kw := range t.byName[baseOption] {
+		if kw.answers(k, sectionGroup, kind, sectionType) {
 			return kw
 		}
 	}

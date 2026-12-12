@@ -98,14 +98,52 @@ type (
 		// example: with name = "daemon.imon foo@nodex" family is "daemon.imon"
 		family string
 
-		// q is a private channel pushing to C with timeout
-		q chan any
-
-		// C is the channel exposed to the subscriber for polling
+		// C is the channel exposed to the subscriber for polling. It is
+		// closed when the bus stops the subscription, its subscriber not
+		// taking its messages within its timeout.
 		C chan any
 
 		// when non 0, the subscription is stopped if the push timeout exceeds timeout
 		timeout time.Duration
+
+		// mu guards pending and head.
+		mu sync.Mutex
+
+		// pending are the messages published to the subscription and not
+		// yet handed over to C, in their order, from head. The bus appends
+		// to it and never waits: a subscriber slower than its messages, or
+		// stuck, holds neither the bus nor the other subscribers.
+		pending []any
+		head    int
+
+		// pendingCount is the number of messages in pending, and the one
+		// the forwarder holds until it is in C.
+		pendingCount atomic.Uint64
+
+		// closed tells C is closed, the subscription stopped by the bus:
+		// the bus sends no more to C. Guarded by mu, as the close.
+		closed bool
+
+		// wake tells the forwarder messages were appended to pending.
+		wake chan struct{}
+
+		// blockedSince is when the forwarder started to wait for room in
+		// C, in unix nanoseconds, zero when it does not wait: the
+		// subscriber has made no progress since.
+		blockedSince atomic.Int64
+
+		// queueSize is the capacity of C, and the number of messages
+		// waiting from which the subscription is said to lag: a warning
+		// threshold, not a limit.
+		queueSize uint64
+
+		// lagThreshold is the lag threshold last crossed, zero when the
+		// subscription does not lag. The bus goroutine alone uses it.
+		lagThreshold uint64
+
+		// stallWarned is the stall duration last warned of. The bus
+		// goroutine alone uses it.
+		stallWarned time.Duration
 
 		// block is 'yes' when subscription timeout is 0 (the subscription is not
 		// stopped when blocked on full internal queue).
@@ -116,11 +154,6 @@ type (
 
 		// drainChanDuration is the max duration during draining channels
 		drainChanDuration time.Duration
-
-		queuedMin  uint64
-		queuedMax  uint64
-		queuedSize uint64
-		queued     atomic.Uint64
 	}
 
 	cmdPub struct {
@@ -179,16 +212,14 @@ type (
 
 	Bus struct {
 		sync.WaitGroup
-		name        string
-		cmdC        chan any
-		cancel      func()
-		log         *plog.Logger
-		ctx         context.Context
-		subs        map[uuid.UUID]*Subscription
-		subMap      subscriptionMap
-		beginNotify chan uuid.UUID
-		endNotify   chan uuid.UUID
-		started     bool
+		name    string
+		cmdC    chan any
+		cancel  func()
+		log     *plog.Logger
+		ctx     context.Context
+		subs    map[uuid.UUID]*Subscription
+		subMap  subscriptionMap
+		started bool
 
 		// drainChanDuration is the max duration during draining private and exposed
 		// channel
@@ -197,11 +228,23 @@ type (
 		// default queue size for subscriptions
 		subQueueSize uint64
 
-		// panicOnFullQueueGraceTime is the grace time duration we have to wait
-		// before panic when a subscription with no timeout has reached its
-		// maximum queue size.
-		// Default value (zero) disables panic on the full queue feature.
-		panicOnFullQueueGraceTime time.Duration
+		// stallTimeout is how long a subscription with no timeout may make
+		// no progress, messages waiting, before the bus panics. Zero, the
+		// default, never panics.
+		stallTimeout time.Duration
+
+		// maxPending is the number of messages waiting in all the
+		// subscriptions from which the bus panics, a bound of the memory
+		// they hold. Zero, the default, is no bound.
+		maxPending uint64
+
+		// watchInterval is the interval of the watch of the subscriptions:
+		// their lag, their progress, and the messages waiting in all.
+		watchInterval time.Duration
+
+		// fatal ends the daemon on a stuck subscriber, or too many
+		// messages waiting: it panics, and is replaced by the tests.
+		fatal func(error)
 
 		// onPubCmd is the function called when a publication is received
 		onPubCmd func(cmdPub)
@@ -293,13 +336,18 @@ var (
 	// defaultSubscriptionQueueSize is default size of internal subscription queue
 	defaultSubscriptionQueueSize uint64 = 4000
 
-	cmdDurationWarn    = time.Second
-	notifyDurationWarn = 5 * time.Second
+	cmdDurationWarn = time.Second
+
+	// stallWarn is the first stall of a subscription warned of, then
+	// each time it doubles.
+	stallWarn = 5 * time.Second
+
+	// defaultWatchInterval is the default interval of the watch of the
+	// subscriptions.
+	defaultWatchInterval = time.Second
 
 	// defaultDrainChanDuration is the default duration to wait while draining channel
 	defaultDrainChanDuration = 10 * time.Millisecond
-
-	uint64Incr = uint64(1)
 
 	// The counters below are split between the default registry, which is
 	// scraped at the cluster's normal interval, and the pubsub registry
@@ -349,22 +397,33 @@ var (
 	subscriptionQueueThresholdTotal = promauto.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "opensvc_pubsub_subscription_queue_threshold_total",
-			Help: "The total number of pubsub subscription queue threshold operations" +
+			Help: "The total number of pubsub subscription lag threshold crossings" +
 				" (family: the subscription family," +
 				" change: increase or decrease," +
-				" block: the blocking subscription id," +
-				" level: the threshold level)",
+				" block: yes for a subscription with no timeout," +
+				" level: the level of the log line)",
 		},
 		[]string{"family", "change", "block", "level"})
 
-	subscriptionQueueFullTotal = promauto.NewCounterVec(
-		prometheus.CounterOpts{
-			Name: "opensvc_pubsub_subscription_queue_full_total",
-			Help: "The total number of pubsub subscription queue full operations" +
-				" (family: the subscription family," +
-				" block: the blocking subscription id)",
+	pendingTotal = promauto.NewGauge(
+		prometheus.GaugeOpts{
+			Name: "opensvc_pubsub_pending",
+			Help: "The number of pubsub messages published and not yet taken by their subscribers, in all the subscriptions",
+		})
+
+	pendingByFamily = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "opensvc_pubsub_subscription_pending",
+			Help: "The number of pubsub messages published and not yet taken by their subscribers (family: the subscription family)",
 		},
-		[]string{"family", "block"})
+		[]string{"family"})
+
+	stalledSecondsByFamily = promauto.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Name: "opensvc_pubsub_subscription_stalled_seconds",
+			Help: "The longest time a subscriber of the family has taken no message, messages waiting (family: the subscription family)",
+		},
+		[]string{"family"})
 
 	// Detail, served at /metrics/pubsub.
 
@@ -495,8 +554,8 @@ func NewBus(name string) *Bus {
 	b := &Bus{}
 	b.name = name
 	b.cmdC = make(chan any)
-	b.beginNotify = make(chan uuid.UUID)
-	b.endNotify = make(chan uuid.UUID)
+	b.watchInterval = defaultWatchInterval
+	b.fatal = func(err error) { panic(err) }
 	b.log = plog.NewDefaultLogger().WithPrefix(fmt.Sprintf("%s: pubsub: ", name)).Attr("pkg", "util/pubsub").Attr("bus_name", name)
 	b.drainChanDuration = defaultDrainChanDuration
 	b.subQueueSize = defaultSubscriptionQueueSize
@@ -529,17 +588,18 @@ func (b *Bus) Start(ctx context.Context) {
 			watchDuration.WarnExceeded(watchDurationCtx, beginCmd, endCmd, cmdDurationWarn, "msg")
 		}()
 
-		b.Add(1)
-		go func() {
-			defer b.Done()
-			b.warnExceededNotification(watchDurationCtx, notifyDurationWarn)
-		}()
+		// The subscriptions are watched on the bus goroutine, which
+		// alone reads and writes them.
+		watchTicker := time.NewTicker(b.watchInterval)
+		defer watchTicker.Stop()
 
 		started <- true
 		for {
 			select {
 			case <-b.ctx.Done():
 				return
+			case now := <-watchTicker.C:
+				b.watch(now)
 			case cmd := <-b.cmdC:
 				beginCmd <- cmd
 				switch c := cmd.(type) {
@@ -632,16 +692,41 @@ func (b *Bus) SetDefaultSubscriptionQueueSize(i uint64) {
 	b.subQueueSize = i
 }
 
-// SetPanicOnFullQueue enable panic after grace time on subscriptions with
-// no timeout has reached subscription maximum queue size.
-// Zero graceTime disable panic on full queue feature.
+// SetStallTimeout sets how long a subscription with no timeout may take no
+// message, messages waiting, before the bus panics: its subscriber is
+// stuck, and a daemon going on without it is worse off than one restarted.
+// A slow subscriber still taking messages is not stuck. Zero, the default,
+// never panics.
 //
 // It panics if called on started bus.
-func (b *Bus) SetPanicOnFullQueue(graceTime time.Duration) {
+func (b *Bus) SetStallTimeout(timeout time.Duration) {
 	if b.started {
-		panic("can't set panic on full queue on started bus")
+		panic("can't set the stall timeout of a started bus")
 	}
-	b.panicOnFullQueueGraceTime = graceTime
+	b.stallTimeout = timeout
+}
+
+// SetMaxPending sets the number of messages waiting in all the
+// subscriptions from which the bus panics, a bound of the memory a lagging
+// subscriber holds. Zero, the default, is no bound.
+//
+// It panics if called on started bus.
+func (b *Bus) SetMaxPending(n uint64) {
+	if b.started {
+		panic("can't set the maximum of pending messages of a started bus")
+	}
+	b.maxPending = n
+}
+
+// SetWatchInterval overrides the interval of the watch of the subscriptions,
+// for the tests.
+//
+// It panics if called on started bus.
+func (b *Bus) SetWatchInterval(interval time.Duration) {
+	if b.started {
+		panic("can't set the watch interval of a started bus")
+	}
+	b.watchInterval = interval
 }
 
 func (b *Bus) onSubCmd(c cmdSub) {
@@ -650,16 +735,14 @@ func (b *Bus) onSubCmd(c cmdSub) {
 		name:      c.name,
 		family:    c.family,
 		C:         make(chan any, c.queueSize),
-		q:         make(chan any, c.queueSize),
+		wake:      make(chan struct{}, 1),
 		id:        id,
 		timeout:   c.timeout,
 		bus:       b,
 		publisher: b,
+		queueSize: c.queueSize,
 
 		drainChanDuration: b.drainChanDuration,
-		queuedMax:         c.queueSize / 32,
-		queuedMin:         c.queueSize / 32,
-		queuedSize:        c.queueSize,
 	}
 	if c.timeout > 0 {
 		sub.block = "no"
@@ -714,69 +797,12 @@ func (b *Bus) doPublication(c cmdPub) {
 					continue
 				}
 				b.log.Tracef("route %s to %s", c, sub)
-				queueLen := sub.queued.Add(1)
-				sub.q <- c.data
+				sub.enqueue(c.data)
 				publicationPushedTotal.Inc()
 				publicationPushedByFilterTotal.With(prometheus.Labels{"filterkey": toFilterKey}).Inc()
 				if _, ok := pushedFilterKeys[toFilterKey]; !ok {
 					pushedFilterKeys[toFilterKey] = struct{}{}
 					filterKeys.Set(float64(len(pushedFilterKeys)))
-				}
-				if queueLen >= sub.queuedSize {
-					subscriptionQueueFullTotal.With(prometheus.Labels{"family": sub.family, "block": sub.block}).Inc()
-				}
-				if queueLen >= sub.queuedSize && sub.timeout == 0 && b.panicOnFullQueueGraceTime > 0 {
-					// TODO: increase queue size instead of panic ?
-					err := fmt.Errorf("subscription %s has reached maximum %d of %d queued pending message, "+
-						"allow %s for decrease before panic", sub.name, queueLen, sub.queuedSize, b.panicOnFullQueueGraceTime)
-					b.log.Warnf("%s", err)
-					go func() {
-						<-time.After(b.panicOnFullQueueGraceTime)
-						if sub.queued.Load() >= sub.queuedSize {
-							err := fmt.Errorf("maximum queued pending message for subscription %s %d of %d", sub.name, queueLen, sub.queuedSize)
-							b.log.Errorf("panic: %s", err)
-							panic(err)
-						} else {
-							b.log.Infof("abort panic: subscription %s has leave maximum %d of %d queued pending message", sub.name, sub.queued.Load(), sub.queuedSize)
-						}
-					}()
-				}
-				if queueLen > sub.queuedMax {
-					inc := sub.queuedSize / 4
-					previous := sub.queuedMax
-					sub.queuedMax += inc
-					left := sub.queuedSize - sub.queuedMax
-					level := "debug"
-					if left < inc {
-						// 3/4 full
-						level = "warn"
-						b.log.Errorf("subscription %s has reached high %d queued pending message, increase threshold %d -> %d of limit %d", sub.name, queueLen, previous, sub.queuedMax, sub.queuedSize)
-						subscriptionQueueThresholdTotal.With(prometheus.Labels{"family": sub.family, "change": "increase", "block": sub.block, "level": "warn"}).Inc()
-					} else if left < sub.queuedSize/2 {
-						// 1/2 full
-						level = "info"
-						b.log.Warnf("subscription %s has reached high %d queued pending message, increase threshold %d -> %d of limit %d", sub.name, queueLen, previous, sub.queuedMax, sub.queuedSize)
-						subscriptionQueueThresholdTotal.With(prometheus.Labels{"family": sub.family, "change": "increase", "block": sub.block, "level": "info"}).Inc()
-					} else {
-						b.log.Tracef("subscription %s has reached high %d queued pending message, increase threshold %d -> %d of limit %d", sub.name, queueLen, previous, sub.queuedMax, sub.queuedSize)
-						subscriptionQueueThresholdTotal.With(prometheus.Labels{"family": sub.family, "change": "increase", "block": sub.block, "level": "debug"}).Inc()
-					}
-					go sub.publisher.Pub(&SubscriptionQueueThreshold{Name: sub.name, ID: sub.id, Count: queueLen, From: previous, To: sub.queuedMax, Limit: sub.queuedSize}, Label{"counter", ""}, Label{"level", level})
-				} else if queueLen > sub.queuedMin && queueLen < sub.queuedMax/4 {
-					previous := sub.queuedMax
-					sub.queuedMax /= 8
-					left := sub.queuedSize - sub.queuedMax
-					level := "debug"
-					if left < sub.queuedSize/2 {
-						// 1/2 full
-						level = "info"
-						b.log.Infof("subscription %s has reached low %d queued pending message, decrease threshold %d -> %d of limit %d", sub.name, queueLen, previous, sub.queuedMax, sub.queuedSize)
-						subscriptionQueueThresholdTotal.With(prometheus.Labels{"family": sub.family, "change": "decrease", "block": sub.block, "level": "info"}).Inc()
-					} else {
-						b.log.Tracef("subscription %s has reached low %d queued pending message, decrease threshold %d -> %d of limit %d", sub.name, queueLen, previous, sub.queuedMax, sub.queuedSize)
-						subscriptionQueueThresholdTotal.With(prometheus.Labels{"family": sub.family, "change": "decrease", "block": sub.block, "level": "debug"}).Inc()
-					}
-					go sub.publisher.Pub(&SubscriptionQueueThreshold{Name: sub.name, ID: sub.id, Count: queueLen, From: previous, To: sub.queuedMax, Limit: sub.queuedSize}, Label{"counter", ""}, Label{"level", level})
 				}
 			}
 		}
@@ -1033,31 +1059,6 @@ func (b *Bus) unsub(sub *Subscription) error {
 }
 
 // warnExceededNotification log when notify duration between <-begin and <-end exceeds maxDuration.
-func (b *Bus) warnExceededNotification(ctx context.Context, maxDuration time.Duration) {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	pending := make(map[uuid.UUID]time.Time)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case id := <-b.beginNotify:
-			pending[id] = time.Now()
-		case id := <-b.endNotify:
-			delete(pending, id)
-		case <-ticker.C:
-			now := time.Now()
-			for id, begin := range pending {
-				if now.Sub(begin) > maxDuration {
-					duration := time.Now().Sub(begin).Seconds()
-					sub := b.subs[id]
-					b.log.Warnf("waited %.02fs over %s for %s", duration, maxDuration, sub.name)
-				}
-			}
-		}
-	}
-}
-
 // ContextWithBus stores the bus in the context and returns the new context.
 func ContextWithBus(ctx context.Context, bus *Bus) context.Context {
 	return context.WithValue(ctx, busContextKey, bus)
@@ -1120,25 +1121,22 @@ func (sub *Subscription) Drain() {
 	defer tC.Stop()
 	for {
 		select {
-		case <-sub.C:
+		case _, ok := <-sub.C:
+			if !ok {
+				return
+			}
 		case <-tC.C:
 			return
 		}
 	}
 }
 
-// drain dequeues any pending message from private channel
+// drain forgets the messages waiting for the subscriber, which stopped.
 func (sub *Subscription) drain() {
-	ticker := time.NewTicker(sub.drainChanDuration)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-sub.q:
-			sub.queued.Add(-uint64Incr)
-		case <-ticker.C:
-			return
-		}
-	}
+	sub.mu.Lock()
+	sub.pending, sub.head = nil, 0
+	sub.mu.Unlock()
+	sub.pendingCount.Store(0)
 }
 
 // keys return [] of sub filterkeys where labels are sorted to match publication
@@ -1312,38 +1310,39 @@ func (sub *Subscription) Start() {
 		defer sub.drain()
 		started <- true
 		for {
-			select {
-			case <-ctx.Done():
-				return
-			case i := <-sub.q:
-				sub.queued.Add(-uint64Incr)
+			i, ok := sub.dequeue()
+			if !ok {
 				select {
 				case <-ctx.Done():
+					return
+				case <-sub.wake:
+				}
+				continue
+			}
+			err := sub.push(ctx, i)
+			sub.pendingCount.Add(^uint64(0))
+			if err != nil {
+				if ctx.Err() != nil {
 					// sub, or bus is done
 					return
-				case sub.bus.beginNotify <- sub.id:
 				}
-				if err := sub.push(i); err != nil {
-					// the subscription got push error, cancel it and ask for unsubscribe
-					sub.bus.log.Warnf("%s error: %s. stop subscription", sub, err)
-					go sub.publisher.Pub(&SubscriptionError{Name: sub.name, ID: sub.id, ErrS: err.Error()})
-					sub.cancel()
-					go func() {
-						if err := sub.Stop(); err != nil {
-							sub.bus.log.Warnf("stop %s: %s", sub, err)
-						}
-					}()
-					select {
-					case <-sub.bus.ctx.Done():
-						return
-					case sub.bus.endNotify <- sub.id:
+				// The subscriber did not take the message within the
+				// timeout of the subscription: the bus stops it, and
+				// closes C, which tells the subscriber, rather than
+				// leaving it waiting for messages that no longer come.
+				sub.bus.log.Warnf("%s error: %s. stop subscription", sub, err)
+				go sub.publisher.Pub(&SubscriptionError{Name: sub.name, ID: sub.id, ErrS: err.Error()})
+				sub.cancel()
+				go func() {
+					if err := sub.Stop(); err != nil {
+						sub.bus.log.Warnf("stop %s: %s", sub, err)
 					}
-				}
-				select {
-				case <-sub.bus.ctx.Done():
-					return
-				case sub.bus.endNotify <- sub.id:
-				}
+				}()
+				sub.mu.Lock()
+				sub.closed = true
+				close(sub.C)
+				sub.mu.Unlock()
+				return
 			}
 		}
 	}()
@@ -1371,21 +1370,95 @@ func (sub *Subscription) Stop() error {
 	return sub.bus.unsub(sub)
 }
 
-func (sub *Subscription) push(i any) error {
+// push hands a message over to the subscriber through C. When C is full,
+// the time the forwarder starts to wait is kept in blockedSince, which the
+// watch of the bus reads as the time since the subscriber last progressed.
+func (sub *Subscription) push(ctx context.Context, i any) error {
+	select {
+	case sub.C <- i:
+		return nil
+	default:
+	}
+	sub.blockedSince.Store(time.Now().UnixNano())
+	defer sub.blockedSince.Store(0)
 	if sub.timeout == 0 {
-		sub.C <- i
-	} else {
-		timer := time.NewTimer(sub.timeout)
 		select {
 		case sub.C <- i:
-			if !timer.Stop() {
-				<-timer.C
-			}
-		case <-timer.C:
-			return fmt.Errorf("push exceed timeout %s", sub.timeout)
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
 		}
 	}
-	return nil
+	timer := time.NewTimer(sub.timeout)
+	defer timer.Stop()
+	select {
+	case sub.C <- i:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return fmt.Errorf("push exceed timeout %s", sub.timeout)
+	}
+}
+
+// enqueue sends a message to C when none waits and C has room, or appends
+// it to the ones waiting for the subscriber and wakes the forwarder up. The
+// bus calls it, and it never waits.
+func (sub *Subscription) enqueue(i any) {
+	sub.mu.Lock()
+	if sub.pendingCount.Load() == 0 && !sub.closed {
+		// Nothing waits, nor is in the hands of the forwarder: a
+		// message sent to C now keeps its order, as the bus is the only
+		// one to enqueue. It saves the wake of the forwarder, most of
+		// the cost of a message to a subscriber keeping up.
+		select {
+		case sub.C <- i:
+			sub.mu.Unlock()
+			return
+		default:
+		}
+	}
+	// counted before the forwarder can take it, which decrements
+	sub.pendingCount.Add(1)
+	sub.pending = append(sub.pending, i)
+	sub.mu.Unlock()
+	select {
+	case sub.wake <- struct{}{}:
+	default:
+	}
+}
+
+// dequeue takes the first message waiting for the subscriber, false when
+// none waits. It is still counted pending until push is done with it. The
+// memory of the messages taken is given back as the queue empties, or when
+// they are most of it.
+func (sub *Subscription) dequeue() (any, bool) {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	if sub.head >= len(sub.pending) {
+		return nil, false
+	}
+	i := sub.pending[sub.head]
+	sub.pending[sub.head] = nil
+	sub.head++
+	switch {
+	case sub.head == len(sub.pending):
+		sub.pending, sub.head = sub.pending[:0], 0
+		if cap(sub.pending) > int(sub.queueSize) {
+			// the burst is over: its memory goes
+			sub.pending = nil
+		}
+	case sub.head > 1024 && sub.head > len(sub.pending)/2:
+		sub.pending = append(sub.pending[:0:0], sub.pending[sub.head:]...)
+		sub.head = 0
+	}
+	return i, true
+}
+
+// lag returns the number of messages published to the subscription and not
+// yet taken by its subscriber: the ones waiting, and the ones in C.
+func (sub *Subscription) lag() uint64 {
+	return sub.pendingCount.Load() + uint64(len(sub.C))
 }
 
 func (subM subscriptionMap) Del(id uuid.UUID, keys ...string) {

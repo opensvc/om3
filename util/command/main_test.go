@@ -218,3 +218,28 @@ func TestWait(t *testing.T) {
 		assert.Equal(t, 0, cmd.ExitCode())
 	})
 }
+
+// The reason an om command failed is the last "Error: " line of its stderr,
+// kept with WithErrorReason, a stderr line handler of the caller still
+// called, and none kept without the option.
+func TestTheErrorReasonIsTheLastErrorLineOfStderr(t *testing.T) {
+	script := `echo "out: not a reason"; echo "Error: first" >&2; echo "a warning" >&2; echo "Error: collector refused the node" >&2; exit 1`
+	var lines []string
+	cmd := New(
+		WithName("/bin/sh"),
+		WithArgs([]string{"-c", script}),
+		WithErrorReason(),
+		WithOnStderrLine(func(s string) { lines = append(lines, s) }),
+	)
+	require.Error(t, cmd.Run())
+	assert.Equal(t, "collector refused the node", cmd.ErrorReason())
+	assert.Len(t, lines, 3, "the handler of the caller sees every stderr line")
+
+	cmd = New(WithName("/bin/sh"), WithArgs([]string{"-c", script}))
+	require.Error(t, cmd.Run())
+	assert.Empty(t, cmd.ErrorReason(), "not kept without the option")
+
+	cmd = New(WithName("/bin/sh"), WithArgs([]string{"-c", `echo "no reason" >&2; exit 1`}), WithErrorReason())
+	require.Error(t, cmd.Run())
+	assert.Empty(t, cmd.ErrorReason(), "none said")
+}

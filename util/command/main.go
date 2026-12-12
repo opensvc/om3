@@ -45,7 +45,12 @@ type (
 		relayDone    chan struct{}
 		onStdoutLine func(string)
 		onStderrLine func(string)
-		okExitCodes  []int
+
+		// keepErrorReason asks the reason the command says it failed
+		// kept, in errorReason, see WithErrorReason.
+		keepErrorReason bool
+		errorReason     string
+		okExitCodes     []int
 
 		log                   *plog.Logger
 		logLevel              zerolog.Level
@@ -142,6 +147,18 @@ func (t *T) Stdout() []byte {
 	return t.stdout
 }
 
+// errorReasonPrefix starts the line an om command says why it failed on, its
+// last one on stderr.
+const errorReasonPrefix = "Error: "
+
+// ErrorReason returns what the command said on the last "Error: " line of
+// its stderr, the reason an om command failed, and the empty string when it
+// said none or the command was created without WithErrorReason. Meaningful
+// after Wait() or Run().
+func (t *T) ErrorReason() string {
+	return t.errorReason
+}
+
 // Stderr returns stderr results of command (meaningful after Wait() or Run())
 // command created without funcopt WithBufferedStderr() return nil
 func (t *T) Stderr() []byte {
@@ -175,12 +192,18 @@ func (t *T) Start() (err error) {
 		w := &lineWriter{
 			onLine: func(s string) {
 				if t.log != nil && t.stdoutLogLevel != zerolog.Disabled {
-					t.log.Attr("out", s).Attr("pid", t.startedPID()).Levelf(t.stdoutLogLevel, "stdout: %s", s)
+					cut := cutLine(s)
+					t.log.Attr("out", cut).Attr("pid", t.startedPID()).Levelf(t.stdoutLogLevel, "stdout: %s", cut)
 				}
 				if t.onStdoutLine != nil {
 					t.onStdoutLine(s)
 				}
 			},
+		}
+		// The lines a handler of the caller reads are its to parse, and
+		// are handed over whole. The ones only logged are cut.
+		if t.onStdoutLine == nil {
+			w.max = maxLineSize
 		}
 		if t.bufferStdout {
 			w.collect = &t.stdout
@@ -189,16 +212,25 @@ func (t *T) Start() (err error) {
 		t.cmd.Stdout = w
 	}
 
-	if t.stderrLogLevel != zerolog.Disabled || t.bufferStderr || t.onStderrLine != nil {
+	if t.stderrLogLevel != zerolog.Disabled || t.bufferStderr || t.onStderrLine != nil || t.keepErrorReason {
 		w := &lineWriter{
 			onLine: func(s string) {
 				if t.log != nil && t.stderrLogLevel != zerolog.Disabled {
-					t.log.Attr("err", s).Attr("pid", t.startedPID()).Levelf(t.stderrLogLevel, "stderr: %s", s)
+					cut := cutLine(s)
+					t.log.Attr("err", cut).Attr("pid", t.startedPID()).Levelf(t.stderrLogLevel, "stderr: %s", cut)
+				}
+				if t.keepErrorReason {
+					if after, ok := strings.CutPrefix(strings.TrimSpace(cutLine(s)), errorReasonPrefix); ok {
+						t.errorReason = after
+					}
 				}
 				if t.onStderrLine != nil {
 					t.onStderrLine(s)
 				}
 			},
+		}
+		if t.onStderrLine == nil {
+			w.max = maxLineSize
 		}
 		if t.bufferStderr {
 			w.collect = &t.stderr

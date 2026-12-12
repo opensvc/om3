@@ -1,6 +1,7 @@
 package netwarden
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,7 +23,7 @@ type fakeNetdev struct {
 	plugged bool
 }
 
-func (t *fakeNetdev) Set(filter netrule.Filter) error {
+func (t *fakeNetdev) Set(_ context.Context, filter netrule.Filter) error {
 	t.sets++
 	t.filter = filter
 	return nil

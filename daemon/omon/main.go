@@ -535,9 +535,12 @@ func (t *Manager) update() {
 	t.publisher.Pub(&msgbus.ObjectStatusUpdated{Path: t.path, Node: t.localhost, Value: *value, SrcEv: t.srcEvent}, t.pubLabel...)
 }
 
+// startInstanceMonitor starts the monitor of the local instance, and returns
+// what stops it. The cancel function is never nil, an error included: the
+// callers call it on an error.
 func (t *Manager) startInstanceMonitor(scopes []string) (context.CancelFunc, error) {
 	if len(t.status.Scope) == 0 {
-		return nil, errors.New("can't call startInstanceMonitor with empty scope")
+		return func() {}, errors.New("can't call startInstanceMonitor with empty scope")
 	}
 	t.log.Infof("starting imon worker...")
 	ctx, cancel := context.WithCancel(t.ctx)

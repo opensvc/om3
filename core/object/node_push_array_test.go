@@ -165,8 +165,8 @@ func TestANamespacedArrayIsPushedByItsPath(t *testing.T) {
 	driver.Register(quiet, func() array.Driver { return &silentArray{} })
 	driver.SetNamespaced(quiet)
 	t.Cleanup(func() {
-		delete(driver.All, loud)
-		delete(driver.All, quiet)
+		driver.Unregister(loud)
+		driver.Unregister(quiet)
 	})
 	for p, typ := range map[naming.Path]string{
 		{Namespace: naming.NsSys, Kind: naming.KindArray, Name: "a1"}: "testloud",

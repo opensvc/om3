@@ -130,10 +130,13 @@ func (a *DaemonAPI) getPeerDaemonEvents(ctx echo.Context, nodename string, param
 
 	w.WriteHeader(http.StatusOK)
 
+	evWriter := newEventsWriter(w)
 	// don't wait first event to flush response
-	w.Flush()
+	if err := evWriter.Flush(); err != nil {
+		logEventWrite(log, err)
+		return nil
+	}
 
-	sseWriter := sseevent.NewWriter(w)
 	evReader := sseevent.NewReadCloser(resp.Body)
 	defer func() {
 		if err := evReader.Close(); err != nil {
@@ -149,11 +152,10 @@ func (a *DaemonAPI) getPeerDaemonEvents(ctx echo.Context, nodename string, param
 			return nil
 		}
 		eventCount++
-		if _, err := sseWriter.Write(ev); err != nil {
-			log.Tracef("event write: %s", err)
+		if err := evWriter.Write(ev); err != nil {
+			logEventWrite(log, err)
 			return nil
 		}
-		w.Flush()
 		if limit > 0 && eventCount >= limit {
 			log.Tracef("reach event count limit")
 			return nil
@@ -442,10 +444,12 @@ func (a *DaemonAPI) getLocalDaemonEvents(ctx echo.Context, params api.GetDaemonE
 	}
 	w.WriteHeader(http.StatusOK)
 
+	evWriter := newEventsWriter(w)
 	// don't wait first event to flush response
-	w.Flush()
-
-	sseWriter := sseevent.NewWriter(w)
+	if err := evWriter.Flush(); err != nil {
+		logEventWrite(log, err)
+		return nil
+	}
 
 	doEvent := func(i any) error {
 		ev := event.ToEvent(i, eventCount)
@@ -461,11 +465,10 @@ func (a *DaemonAPI) getLocalDaemonEvents(ctx echo.Context, params api.GetDaemonE
 			}
 		}
 		eventCount++
-		if _, err := sseWriter.Write(ev); err != nil {
-			log.Tracef("write event %s: %s", ev.Kind, err)
+		if err := evWriter.Write(ev); err != nil {
+			logEventWrite(log, err)
 			return err
 		}
-		w.Flush()
 		return nil
 	}
 
@@ -515,7 +518,6 @@ func (a *DaemonAPI) getLocalDaemonEvents(ctx echo.Context, params api.GetDaemonE
 					log.Tracef("do event failed on %v: %s", anyE, err)
 					return nil
 				}
-				w.Flush()
 				if limit > 0 && eventCount >= limit {
 					log.Tracef("reach event count limit")
 					return nil
@@ -530,11 +532,10 @@ func (a *DaemonAPI) getLocalDaemonEvents(ctx echo.Context, params api.GetDaemonE
 			b, _ := json.Marshal(event.ReplayDone{Count: eventCount - replayStart})
 			ev := &event.Event{Kind: event.KindReplayDone, ID: eventCount, At: time.Now(), Data: b}
 			eventCount++
-			if _, err := sseWriter.Write(ev); err != nil {
-				log.Tracef("write event %s: %s", ev.Kind, err)
+			if err := evWriter.Write(ev); err != nil {
+				logEventWrite(log, err)
 				return nil
 			}
-			w.Flush()
 			if limit > 0 && eventCount >= limit {
 				log.Tracef("reach event count limit")
 				return nil
@@ -546,7 +547,15 @@ func (a *DaemonAPI) getLocalDaemonEvents(ctx echo.Context, params api.GetDaemonE
 		select {
 		case <-evCtx.Done():
 			return nil
-		case i := <-sub.C:
+		case i, ok := <-sub.C:
+			if !ok {
+				// The bus stopped the subscription, its events not
+				// read within its timeout: the stream ends, for the
+				// client to reconnect and read the dataset again,
+				// rather than going on without the events lost.
+				log.Infof("end the stream: its client did not read the events in time")
+				return nil
+			}
 			if _, ok := i.(*msgbus.ClusterDataSnapshotRequest); ok {
 				// a request of an events stream to the daemondata manager,
 				// not an event

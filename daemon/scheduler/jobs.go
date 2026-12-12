@@ -167,9 +167,12 @@ func expectedExitCodes(action string) []int {
 }
 
 func (o *T) action(e schedule.Entry, rids []string) error {
-	logger := o.jobLogger(e)
 	execID := xsession.NewExecID()
 	sessionID := xsession.NewSessionID()
+	// The lines of the exec carry its exec and session ids, not the ones of
+	// the daemon: they are the ones "om daemon exec logs" shows of it, as
+	// why a job failed when its run was not logged.
+	logger := o.jobLogger(e).Attr("session_id", sessionID.String()).Attr("exec_id", execID.String())
 	labels := []pubsub.Label{{"node", o.localhost}, {"origin", "scheduler"}}
 	if !e.Path.IsZero() {
 		labels = append(labels, pubsub.Label{"namespace", e.Path.Namespace}, pubsub.Label{"path", e.Path.String()})
@@ -206,17 +209,12 @@ func (o *T) action(e schedule.Entry, rids []string) error {
 	// no terminal shows here: it is logged with the failure, as its
 	// reason, an early failure, as a compliance run with no collector,
 	// logging nothing else.
-	var reason string
 	cmd := command.New(
 		command.WithName(os.Args[0]),
 		command.WithArgs(cmdArgs),
 		command.WithLogger(logger),
 		command.WithEnv(cmdEnv),
-		command.WithOnStderrLine(func(s string) {
-			if after, ok := strings.CutPrefix(s, "Error: "); ok {
-				reason = after
-			}
-		}),
+		command.WithErrorReason(),
 		command.WithIgnoredExitCodes(append([]int{0}, expectedExitCodes(e.Action)...)...),
 	)
 	logger.Debugf("-> exec %s", cmd)
@@ -250,6 +248,7 @@ func (o *T) action(e schedule.Entry, rids []string) error {
 	pid := cmd.Cmd().Process.Pid
 	proc.Register(proc.T{Pid: pid, ExecID: execID.String()})
 	err = cmd.Wait()
+	reason := cmd.ErrorReason()
 	proc.Unregister(pid)
 	if err != nil {
 		duration := time.Now().Sub(startTime)

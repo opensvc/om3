@@ -8,6 +8,7 @@ import (
 
 	"github.com/opensvc/om3/v3/core/clusterip"
 	"github.com/opensvc/om3/v3/core/instance"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/network"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/daemon/api"
@@ -15,19 +16,24 @@ import (
 
 func GetClusterIPs() clusterip.L {
 	clusterIPs := make(clusterip.L, 0)
-	for _, instStatusData := range instance.StatusData.GetAll() {
-		for rid, resStatus := range instStatusData.Value.Resources {
+	// The addresses are read from the statuses held, rather than from a
+	// copy of every status of the cluster.
+	instance.StatusData.Range(func(p naming.Path, nodename string, st *instance.Status) bool {
+		if st == nil {
+			return true
+		}
+		for rid, resStatus := range st.Resources {
 			for _, ipaddr := range resStatus.IPAddrs() {
-				clusterIP := clusterip.T{
-					Path: instStatusData.Path,
-					Node: instStatusData.Node,
+				clusterIPs = append(clusterIPs, clusterip.T{
+					Path: p,
+					Node: nodename,
 					RID:  rid,
 					IP:   net.ParseIP(ipaddr),
-				}
-				clusterIPs = append(clusterIPs, clusterIP)
+				})
 			}
 		}
-	}
+		return true
+	})
 	return clusterIPs
 }
 
