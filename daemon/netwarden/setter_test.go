@@ -298,3 +298,33 @@ func TestAnAdoptedResourceStoppedWhileBeingSetIsNotRecorded(t *testing.T) {
 	assert.False(t, w.m.entries[file].unrecorded)
 	assert.Zero(t, started.sets, "the start set its filter")
 }
+
+// The rules changed are kept while their filter is being set, whatever the
+// instance says meanwhile: the record is the one of the former rules until
+// it is set, and no start wrote it.
+func TestRulesChangedBeingSetAreNotTakenForAStart(t *testing.T) {
+	w := newWorld(t)
+	web := w.start("test/svc/web", "node n2", "")
+	file := w.files[path(t, "test/svc/web")][0]
+	w.startSetter()
+	web.block = make(chan struct{})
+
+	w.within(func() { w.configure("test/svc/web", "node n1", "") })
+	require.True(t, w.m.isSetting(file), "being set")
+	changed := w.m.entries[file]
+
+	w.within(func() { w.m.onEvent(&msgbus.InstanceStatusUpdated{Path: path(t, "test/svc/web"), Node: "n1"}) })
+	require.Same(t, changed, w.m.entries[file], "the rules changed are kept")
+
+	close(web.block)
+	w.setDone()
+	if w.m.isSetting(file) {
+		w.setDone()
+	}
+	assert.Contains(t, web.allowed(), "10.29.0.11")
+	assert.NotContains(t, web.allowed(), "10.29.0.12")
+	assert.Equal(t, 1, web.sets, "set once")
+	assert.True(t, w.loaded("test/svc/web").HasRules(listOf("node n1", "")), "the rules changed are recorded")
+	assert.Empty(t, w.m.again)
+	assert.Empty(t, w.m.reread)
+}

@@ -240,6 +240,12 @@ func (t *Manager) scan(p naming.Path) bool {
 		if ok && sameStart(e.rec, rec) {
 			continue
 		}
+		if ok && e.rules && e.prev != nil && sameStart(e.prev.rec, rec) {
+			// The rules changed, their filter being set: the record
+			// is the one of the former rules until it is, written
+			// by no start since, see replace.
+			continue
+		}
 		next := t.index(file, p, rec)
 		t.entries[file] = next
 		changed = true
