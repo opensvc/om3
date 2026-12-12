@@ -120,6 +120,10 @@ type (
 		// the forwarder holds until it is in C.
 		pendingCount atomic.Uint64
 
+		// closed tells C is closed, the subscription stopped by the bus:
+		// the bus sends no more to C. Guarded by mu, as the close.
+		closed bool
+
 		// wake tells the forwarder messages were appended to pending.
 		wake chan struct{}
 
@@ -1334,7 +1338,10 @@ func (sub *Subscription) Start() {
 						sub.bus.log.Warnf("stop %s: %s", sub, err)
 					}
 				}()
+				sub.mu.Lock()
+				sub.closed = true
 				close(sub.C)
+				sub.mu.Unlock()
 				return
 			}
 		}
@@ -1394,10 +1401,23 @@ func (sub *Subscription) push(ctx context.Context, i any) error {
 	}
 }
 
-// enqueue appends a message to the ones waiting for the subscriber, and
-// wakes the forwarder up. The bus calls it, and it never waits.
+// enqueue sends a message to C when none waits and C has room, or appends
+// it to the ones waiting for the subscriber and wakes the forwarder up. The
+// bus calls it, and it never waits.
 func (sub *Subscription) enqueue(i any) {
 	sub.mu.Lock()
+	if sub.pendingCount.Load() == 0 && !sub.closed {
+		// Nothing waits, nor is in the hands of the forwarder: a
+		// message sent to C now keeps its order, as the bus is the only
+		// one to enqueue. It saves the wake of the forwarder, most of
+		// the cost of a message to a subscriber keeping up.
+		select {
+		case sub.C <- i:
+			sub.mu.Unlock()
+			return
+		default:
+		}
+	}
 	// counted before the forwarder can take it, which decrements
 	sub.pendingCount.Add(1)
 	sub.pending = append(sub.pending, i)

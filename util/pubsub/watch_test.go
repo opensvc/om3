@@ -213,3 +213,64 @@ func TestASubscriptionStoppedByTheBusClosesItsChannel(t *testing.T) {
 		}
 	}
 }
+
+// The messages keep their order when a subscriber goes from keeping up, the
+// bus sending to C, to lagging, the forwarder sending what waits, and back.
+func TestTheOrderIsKeptAcrossDirectAndQueuedDeliveries(t *testing.T) {
+	bus, _ := newWatchedBus(t, 0, 0)
+	sub := subscribe(t, bus, "client", WithQueueSize(4))
+	const n = 2000
+	got := make(chan []int, 1)
+	go func() {
+		l := make([]int, 0, n)
+		for len(l) < n {
+			i := <-sub.C
+			l = append(l, i.(*msgT).v.(int))
+			if len(l)%100 == 0 {
+				// lags behind a burst
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
+		got <- l
+	}()
+	for i := 0; i < n; i++ {
+		bus.Pub(&msgT{v: i})
+		if i%250 == 0 {
+			// lets it catch up, C empty again
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	select {
+	case l := <-got:
+		require.Equal(t, sequence(n), l)
+	case <-time.After(10 * time.Second):
+		require.FailNow(t, "the messages were not all received")
+	}
+}
+
+// Publishing on while the bus stops a subscription, and closes its channel,
+// does not send to the closed channel.
+func TestPublishingWhileTheBusStopsASubscriptionIsSafe(t *testing.T) {
+	bus, _ := newWatchedBus(t, 0, 0)
+	for k := 0; k < 20; k++ {
+		sub := subscribe(t, bus, "client", Timeout(time.Millisecond), WithQueueSize(1))
+		// Nothing is read while publishing: C full, the bus stops the
+		// subscription 1ms after, as the publications go on.
+		for i := 0; i < 200; i++ {
+			bus.Pub(&msgT{v: i})
+		}
+		time.Sleep(20 * time.Millisecond)
+		deadline := time.After(5 * time.Second)
+	drain:
+		for {
+			select {
+			case _, ok := <-sub.C:
+				if !ok {
+					break drain
+				}
+			case <-deadline:
+				require.FailNow(t, "the channel of the subscription is not closed")
+			}
+		}
+	}
+}
