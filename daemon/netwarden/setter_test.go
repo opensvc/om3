@@ -266,3 +266,35 @@ func TestAnAdoptedResourceBeingSetIsNotDroppedByAStatus(t *testing.T) {
 	assert.FileExists(t, file)
 	assert.Contains(t, w.m.entries, file)
 }
+
+// A resource adopted and stopped while its filter was being set is not
+// recorded once it is: its stop had no record to remove, and its next start
+// writes its own.
+func TestAnAdoptedResourceStoppedWhileBeingSetIsNotRecorded(t *testing.T) {
+	w := newWorld(t)
+	w.startSetter()
+	web := w.slice(sliceID("test/svc/web"))
+	web.members = true
+	web.block = make(chan struct{})
+	w.within(func() { w.configure("test/svc/web", "node n2", "") })
+	file := w.files[path(t, "test/svc/web")][0]
+	require.True(t, w.m.isSetting(file), "being set")
+
+	// The stop ends the unit, and finds no record to remove.
+	web.members = false
+	w.within(func() { w.m.onEvent(&msgbus.InstanceStatusUpdated{Path: path(t, "test/svc/web"), Node: "n1"}) })
+	require.Contains(t, w.m.entries, file, "kept while being set")
+
+	close(web.block)
+	w.setDone()
+	assert.NoFileExists(t, file)
+	assert.NotContains(t, w.m.entries, file)
+	assert.False(t, w.m.isSetting(file))
+
+	// Its next start is followed as any other.
+	started := w.start("test/svc/web", "node n2", "")
+	assert.FileExists(t, file)
+	require.Contains(t, w.m.entries, file)
+	assert.False(t, w.m.entries[file].unrecorded)
+	assert.Zero(t, started.sets, "the start set its filter")
+}

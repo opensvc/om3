@@ -190,6 +190,16 @@ func (t *Manager) refreshed(job *setJob) bool {
 		}
 		return false
 	}
+	if e.unrecorded && !job.backend.HasMembers() {
+		// Adopted, and stopped while its filter was being set: its
+		// stop had no record to remove, and none is written for what
+		// no longer runs. The filter the slice may hold is the
+		// business of its next start, as the one of a resource with
+		// a record stopped while its filter was being set.
+		t.log.Debugf("%s %s: stopped while its filter was being set, nothing runs in %s: %s is not recorded", e.path, e.rid, where(next), next.Filter.Describe())
+		delete(t.entries, job.file)
+		return false
+	}
 	e.prev = nil
 	if !next.Held.Equal(e.rec.Held) || !next.Kept.Equal(e.rec.Kept) {
 		t.log.Debugf("%s %s: %s, was %s", e.path, e.rid, memory(next), memory(e.rec))
