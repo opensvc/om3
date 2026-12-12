@@ -5,10 +5,20 @@ import (
 	"sync"
 )
 
-// maxLineSize is the longest line a lineWriter hands over. What a command
-// writes past it before a newline is dropped from the line, so that a command
-// writing no newline is not a command whose output is all kept in memory.
+// maxLineSize is the longest line this package logs or reads the reason of a
+// failure from, and the longest a lineWriter with no handler of the caller
+// keeps. What a command writes past it before a newline is dropped from the
+// line, so that a command writing no newline is not a command whose output is
+// all kept in memory.
 const maxLineSize = 64 * 1024
+
+// cutLine returns the line cut at maxLineSize.
+func cutLine(s string) string {
+	if len(s) > maxLineSize {
+		return s[:maxLineSize]
+	}
+	return s
+}
 
 // lineWriter turns the bytes a command writes into the lines its reader was
 // promised, and keeps them if asked to.
@@ -19,11 +29,16 @@ const maxLineSize = 64 * 1024
 // WaitDelay. A pipe this package reads itself is a pipe nothing bounds, and a
 // command leaving an orphan holding the write end is then waited for for ever.
 //
-// A line is handed over cut at maxLineSize, as soon as it is that long. What
-// is kept in collect is never cut: it is the output the caller asked for.
+// With a max, a line is handed over cut at max, as soon as it is that long.
+// With none the lines are handed over whole, whatever their length: the
+// writer of a caller reading the lines itself, a journal entry in json as any
+// other, which a cut would make unreadable. What is kept in collect is never
+// cut either: it is the output the caller asked for.
 type lineWriter struct {
 	mu      sync.Mutex
 	partial []byte
+	// max is the longest line handed over, 0 for no limit.
+	max int
 	// skip is set once the line being written was handed over cut, until
 	// its newline: the bytes in between are not kept.
 	skip    bool
@@ -45,7 +60,7 @@ func (t *lineWriter) Write(p []byte) (int, error) {
 			b = p[:i]
 		}
 		if !t.skip {
-			if room := maxLineSize - len(t.partial); len(b) > room {
+			if room := t.max - len(t.partial); t.max > 0 && len(b) > room {
 				t.partial = append(t.partial, b[:room]...)
 				t.line(t.partial)
 				t.partial = t.partial[:0]

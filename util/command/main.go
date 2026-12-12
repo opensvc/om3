@@ -192,12 +192,18 @@ func (t *T) Start() (err error) {
 		w := &lineWriter{
 			onLine: func(s string) {
 				if t.log != nil && t.stdoutLogLevel != zerolog.Disabled {
-					t.log.Attr("out", s).Attr("pid", t.startedPID()).Levelf(t.stdoutLogLevel, "stdout: %s", s)
+					cut := cutLine(s)
+					t.log.Attr("out", cut).Attr("pid", t.startedPID()).Levelf(t.stdoutLogLevel, "stdout: %s", cut)
 				}
 				if t.onStdoutLine != nil {
 					t.onStdoutLine(s)
 				}
 			},
+		}
+		// The lines a handler of the caller reads are its to parse, and
+		// are handed over whole. The ones only logged are cut.
+		if t.onStdoutLine == nil {
+			w.max = maxLineSize
 		}
 		if t.bufferStdout {
 			w.collect = &t.stdout
@@ -210,10 +216,11 @@ func (t *T) Start() (err error) {
 		w := &lineWriter{
 			onLine: func(s string) {
 				if t.log != nil && t.stderrLogLevel != zerolog.Disabled {
-					t.log.Attr("err", s).Attr("pid", t.startedPID()).Levelf(t.stderrLogLevel, "stderr: %s", s)
+					cut := cutLine(s)
+					t.log.Attr("err", cut).Attr("pid", t.startedPID()).Levelf(t.stderrLogLevel, "stderr: %s", cut)
 				}
 				if t.keepErrorReason {
-					if after, ok := strings.CutPrefix(strings.TrimSpace(s), errorReasonPrefix); ok {
+					if after, ok := strings.CutPrefix(strings.TrimSpace(cutLine(s)), errorReasonPrefix); ok {
 						t.errorReason = after
 					}
 				}
@@ -221,6 +228,9 @@ func (t *T) Start() (err error) {
 					t.onStderrLine(s)
 				}
 			},
+		}
+		if t.onStderrLine == nil {
+			w.max = maxLineSize
 		}
 		if t.bufferStderr {
 			w.collect = &t.stderr
