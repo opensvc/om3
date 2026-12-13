@@ -49,6 +49,9 @@ func (a *DaemonAPI) postLocalInstanceActionStop(ctx echo.Context, namespace stri
 	if v, err := assertConfigUpdatedAt(ctx, p, params.ConfigUpdatedAt); !v {
 		return err
 	}
+	if v, err := a.assertInstanceConfig(ctx, p); !v {
+		return err
+	}
 	args := []string{p.String(), "instance", "stop"}
 	if params.InterruptSyncs != nil && *params.InterruptSyncs {
 		args = append(args, "--interrupt-syncs")

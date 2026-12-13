@@ -48,6 +48,9 @@ func (a *DaemonAPI) postLocalInstanceActionIngest(ctx echo.Context, namespace st
 	if v, err := assertConfigUpdatedAt(ctx, p, params.ConfigUpdatedAt); !v {
 		return err
 	}
+	if v, err := a.assertInstanceConfig(ctx, p); !v {
+		return err
+	}
 	// "instance ingest", not "sync ingest": the ingest action is not the sole
 	// business of the sync resources, and no rid means every rid.
 	args := []string{p.String(), "instance", "ingest"}

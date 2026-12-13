@@ -42,6 +42,17 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **An instance action on a node without the configuration of the object
+  is refused, not accepted and failed in silence.** An action asked of
+  every node of an object right after its creation, as
+  `om <path> instance provision --node '*'`, reached the peers before they
+  fetched the configuration: the action was answered accepted, then the
+  command it ran found no object, and the caller was told nothing. A node
+  now holds the action, 10 seconds at most, when a peer's configuration of
+  the object names it, the configuration being on its way, and refuses it
+  with a 404 when none does, as v2 answered "not found". `om` and `ox`
+  show the reason.
+
 * **A command on a vol or a sec a provision made no longer says "object
   not found".** The provision of a volume resource making its vol, and of
   a disk.crypt resource making the sec of its passphrase, write the

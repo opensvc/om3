@@ -36,6 +36,9 @@ func (a *DaemonAPI) postLocalInstanceActionUpdate(ctx echo.Context, namespace st
 	if v, err := assertConfigUpdatedAt(ctx, p, params.ConfigUpdatedAt); !v {
 		return err
 	}
+	if v, err := a.assertInstanceConfig(ctx, p); !v {
+		return err
+	}
 	args := []string{p.String(), "instance", "update"}
 	if params.Rid != nil && *params.Rid != "" {
 		args = append(args, "--rid", *params.Rid)

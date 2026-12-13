@@ -56,6 +56,9 @@ func (a *DaemonAPI) postLocalInstanceActionRestore(ctx echo.Context, namespace s
 	if v, err := assertConfigUpdatedAt(ctx, p, params.ConfigUpdatedAt); !v {
 		return err
 	}
+	if v, err := a.assertInstanceConfig(ctx, p); !v {
+		return err
+	}
 	if params.Config != nil && *params.Config && (params.Into == nil || *params.Into == "") {
 		// The daemon restores the configuration itself, out of the
 		// action, which refuses the options it does not apply: told

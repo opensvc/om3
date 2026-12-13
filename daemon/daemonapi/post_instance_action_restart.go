@@ -36,6 +36,9 @@ func (a *DaemonAPI) postLocalInstanceActionRestart(ctx echo.Context, namespace s
 	if v, err := assertConfigUpdatedAt(ctx, p, params.ConfigUpdatedAt); !v {
 		return err
 	}
+	if v, err := a.assertInstanceConfig(ctx, p); !v {
+		return err
+	}
 	args := []string{p.String(), "instance", "restart"}
 	if params.DisableRollback != nil && *params.DisableRollback {
 		args = append(args, "--disable-rollback")

@@ -36,6 +36,9 @@ func (a *DaemonAPI) postLocalInstanceActionBoot(ctx echo.Context, namespace stri
 	if v, err := assertConfigUpdatedAt(ctx, p, params.ConfigUpdatedAt); !v {
 		return err
 	}
+	if v, err := a.assertInstanceConfig(ctx, p); !v {
+		return err
+	}
 	args := []string{p.String(), "instance", "boot"}
 	if params.To != nil && *params.To != "" {
 		args = append(args, "--to", *params.To)

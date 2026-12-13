@@ -4114,10 +4114,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4149,10 +4153,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4191,10 +4199,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4229,10 +4241,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4277,10 +4293,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       tags:
         - node / instance / svc
         - node / instance / vol
@@ -4319,10 +4339,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4364,10 +4388,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4409,10 +4437,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4453,10 +4485,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4499,10 +4535,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4542,10 +4582,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4587,10 +4631,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4631,10 +4679,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4666,10 +4718,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4712,10 +4768,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4753,10 +4813,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4795,10 +4859,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4834,10 +4902,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4874,10 +4946,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4927,10 +5003,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -4966,10 +5046,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -5005,10 +5089,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -5047,10 +5135,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -5085,10 +5177,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -5130,10 +5226,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -5172,10 +5272,14 @@ paths:
           $ref: '#/components/responses/401'
         403:
           $ref: '#/components/responses/403'
+        404:
+          $ref: '#/components/responses/404'
         409:
           $ref: '#/components/responses/409'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []
@@ -5861,6 +5965,8 @@ paths:
           $ref: '#/components/responses/404'
         500:
           $ref: '#/components/responses/500'
+        503:
+          $ref: '#/components/responses/503'
       security:
         - basicAuth: []
         - bearerAuth: []

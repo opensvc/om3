@@ -36,6 +36,9 @@ func (a *DaemonAPI) postLocalInstanceActionPGReset(ctx echo.Context, namespace s
 	if v, err := assertConfigUpdatedAt(ctx, p, params.ConfigUpdatedAt); !v {
 		return err
 	}
+	if v, err := a.assertInstanceConfig(ctx, p); !v {
+		return err
+	}
 	args := []string{p.String(), "instance", "pg", "reset"}
 	if params.Slaves != nil && *params.Slaves {
 		args = append(args, "--slaves")

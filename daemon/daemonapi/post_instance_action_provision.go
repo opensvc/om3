@@ -36,6 +36,9 @@ func (a *DaemonAPI) postLocalInstanceActionProvision(ctx echo.Context, namespace
 	if v, err := assertConfigUpdatedAt(ctx, p, params.ConfigUpdatedAt); !v {
 		return err
 	}
+	if v, err := a.assertInstanceConfig(ctx, p); !v {
+		return err
+	}
 	args := []string{p.String(), "instance", "provision"}
 	if params.Leader != nil && *params.Leader {
 		args = append(args, "--leader")
