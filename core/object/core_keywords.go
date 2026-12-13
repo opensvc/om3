@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/instance"
@@ -1291,14 +1292,27 @@ func driverIDFromRID(t Configurer, section string) (driver.ID, error) {
 	return did, nil
 }
 
+// freeKeyword and freeScopableKeyword are the keywords of the options of the
+// data, env and labels sections, which take any name, read only.
+var (
+	freeKeyword = &keywords.Keyword{
+		Option:  "*", // trick IsZero()
+		Inherit: keywords.InheritLeaf,
+	}
+	freeScopableKeyword = &keywords.Keyword{
+		Option:   "*", // trick IsZero()
+		Scopable: true,
+		Inherit:  keywords.InheritLeaf,
+	}
+)
+
 func keywordLookup(store keywords.Store, k key.T, kind naming.Kind, sectionType string) *keywords.Keyword {
 	switch k.Section {
 	case "data", "env", "labels":
-		return &keywords.Keyword{
-			Option:   "*", // trick IsZero()
-			Scopable: kind != naming.KindInvalid,
-			Inherit:  keywords.InheritLeaf,
+		if kind != naming.KindInvalid {
+			return freeScopableKeyword
 		}
+		return freeKeyword
 	}
 	driverGroup := driver.GroupUnknown
 	rid, err := resourceid.Parse(k.Section)
@@ -1311,49 +1325,154 @@ func keywordLookup(store keywords.Store, k key.T, kind naming.Kind, sectionType 
 	}
 
 	// driver keyword
-	var drivers driver.Registry
+	var drivers []keywordDriver
 	if k.Section == "*" && driverGroup == driver.GroupUnknown {
-		drivers = driver.All
+		drivers = keywordDriversOf(keywordDriversKey{all: true})
 	} else if sectionType != "" || driver.DefaultDriver[driverGroup] != "" {
 		// A section naming no type is a resource of the default driver
 		// of its group, so its keywords are the ones of that driver:
 		// the drivers of a group do not all give a keyword the same
 		// default, and do not all have it.
-		drivers = driver.All.WithID(driverGroup, sectionType)
+		if d, ok := keywordDriverOf(driver.NewID(driverGroup, sectionType)); ok {
+			drivers = []keywordDriver{d}
+		}
 	} else {
-		drivers = driver.All.WithGroup(driverGroup)
+		drivers = keywordDriversOf(keywordDriversKey{group: driverGroup})
 	}
 
 	// The drivers are asked in a fixed order: a registry is a map, and the
 	// first driver found to have the keyword would otherwise change from
 	// one call to the next, and the keyword with it.
-	ids := make(driver.IDs, 0, len(drivers))
-	for id := range drivers {
-		ids = append(ids, id)
-	}
-	sort.Sort(ids)
-
-	for _, id := range ids {
-		i := drivers[id]
-		allocator, ok := i.Allocator.(func() resource.Driver)
-		if !ok {
-			continue
-		}
-		kws := manifest.Get(allocator()).Keywords()
-		if kws == nil {
-			continue
-		}
-		if kw := keywords.Store(kws).Lookup(k, kind, sectionType); kw != nil {
+	for _, d := range drivers {
+		if kw := d.keywordIndex().Lookup(k, kind, sectionType); kw != nil {
 			return kw
 		}
 	}
 
 	// base keyword
-	if kw := store.Lookup(k, kind, sectionType); kw != nil {
+	if kw := storeIndexOf(store).Lookup(k, kind, sectionType); kw != nil {
 		return kw
 	}
 
 	return nil
+}
+
+// keywordDriver is a driver whose keywords a lookup asks.
+type keywordDriver struct {
+	allocator func() resource.Driver
+
+	// index is the keywords of the driver, nil for a virtual driver,
+	// which picks among others on a node at each allocation, see
+	// driver.Driver.Selects: its manifest is asked at each lookup.
+	index *keywords.StoreIndex
+}
+
+func (t keywordDriver) keywordIndex() *keywords.StoreIndex {
+	if t.index != nil {
+		return t.index
+	}
+	return manifest.Get(t.allocator()).KeywordIndex()
+}
+
+// keywordDriversKey names the drivers of a group, or all of them, at a
+// generation of the registry.
+type keywordDriversKey struct {
+	group      driver.Group
+	all        bool
+	generation uint64
+}
+
+// keywordDriverKey names a driver at a generation of the registry.
+type keywordDriverKey struct {
+	id         driver.ID
+	generation uint64
+}
+
+// keywordStoreKey names a store of keywords by its first keyword and its
+// length, a store growing at init.
+type keywordStoreKey struct {
+	first *keywords.Keyword
+	n     int
+}
+
+var (
+	// keywordDriverLists, keywordDriverIDs and keywordStores keep what the
+	// lookups of the keywords derive of the drivers and of the stores of
+	// keywords, which change only as drivers register: a lookup is made
+	// of every key of every configuration read.
+	keywordDriverLists sync.Map // keywordDriversKey -> []keywordDriver
+	keywordDriverIDs   sync.Map // keywordDriverKey -> keywordDriver
+	keywordStores      sync.Map // keywordStoreKey -> *keywords.StoreIndex
+)
+
+func newKeywordDriver(drv driver.Driver) (keywordDriver, bool) {
+	allocator, ok := drv.Allocator.(func() resource.Driver)
+	if !ok {
+		return keywordDriver{}, false
+	}
+	d := keywordDriver{allocator: allocator}
+	if len(drv.Selects) == 0 {
+		d.index = manifest.Get(allocator()).KeywordIndex()
+	}
+	return d, true
+}
+
+// keywordDriversOf returns the drivers of the group of the key, or all of
+// them, sorted by id.
+func keywordDriversOf(key keywordDriversKey) []keywordDriver {
+	key.generation = driver.Generation()
+	if l, ok := keywordDriverLists.Load(key); ok {
+		return l.([]keywordDriver)
+	}
+	ids := make(driver.IDs, 0)
+	for id := range driver.All {
+		if key.all || id.Group == key.group {
+			ids = append(ids, id)
+		}
+	}
+	sort.Sort(ids)
+	l := make([]keywordDriver, 0, len(ids))
+	for _, id := range ids {
+		if d, ok := newKeywordDriver(driver.All[id]); ok {
+			l = append(l, d)
+		}
+	}
+	keywordDriverLists.Store(key, l)
+	return l
+}
+
+// keywordDriverOf returns the driver of the id, and false when none is
+// registered with it: the type of a section is what the configuration says,
+// so the ids not registered are not kept.
+func keywordDriverOf(id driver.ID) (keywordDriver, bool) {
+	key := keywordDriverKey{id: id, generation: driver.Generation()}
+	if d, ok := keywordDriverIDs.Load(key); ok {
+		return d.(keywordDriver), true
+	}
+	drv, ok := driver.All[id]
+	if !ok {
+		return keywordDriver{}, false
+	}
+	d, ok := newKeywordDriver(drv)
+	if !ok {
+		return keywordDriver{}, false
+	}
+	keywordDriverIDs.Store(key, d)
+	return d, true
+}
+
+// storeIndexOf returns the index of a store of keywords of the package.
+func storeIndexOf(store keywords.Store) *keywords.StoreIndex {
+	if len(store) == 0 {
+		return keywords.NewStoreIndex(store)
+	}
+	key := keywordStoreKey{first: store[0], n: len(store)}
+	if idx, ok := keywordStores.Load(key); ok {
+		return idx.(*keywords.StoreIndex)
+	}
+	idx := keywords.NewStoreIndex(store)
+	keywordStores.Store(key, idx)
+	return idx
 }
 
 // KeywordOptions returns the options of the keywords a section of a

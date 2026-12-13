@@ -36,6 +36,9 @@ func (a *DaemonAPI) postLocalInstanceActionUnfreeze(ctx echo.Context, namespace 
 	if v, err := assertConfigUpdatedAt(ctx, p, params.ConfigUpdatedAt); !v {
 		return err
 	}
+	if v, err := a.assertInstanceConfig(ctx, p); !v {
+		return err
+	}
 	args := []string{p.String(), "instance", "unfreeze"}
 	if params.Slave != nil && len(*params.Slave) > 0 {
 		args = append(args, "--slave", strings.Join(*params.Slave, ","))

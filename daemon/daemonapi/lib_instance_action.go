@@ -39,11 +39,20 @@ func (a *DaemonAPI) apiExec(ctx echo.Context, p naming.Path, requesterSessionID 
 	// The exec is part of the session of its requester, which follows its
 	// logs by that id: a command logging nothing, as a node push, shows
 	// at least its start and its end.
-	log = log.Attr("session_id", sessionID.String())
+	//
+	// The lines of the exec carry its exec id, not the one of the daemon:
+	// they are the ones "om daemon exec logs" shows of it, its end and why
+	// it failed, when the command itself logged nothing.
+	log = log.Attr("session_id", sessionID.String()).Attr("exec_id", execID.String())
+	// A failed om says why on its stderr, which no terminal shows here: it
+	// is logged with the failure, and said by the end of the exec, as a
+	// command failing before it logs anything, as a node register the
+	// collector refuses.
 	cmd := command.New(
 		command.WithName(execname),
 		command.WithArgs(args),
 		command.WithLogger(log),
+		command.WithErrorReason(),
 		command.WithVarEnv(append(
 			[]string{
 				env.ActionOriginDaemonAPI.Var(),
@@ -112,6 +121,9 @@ func (a *DaemonAPI) apiExec(ctx echo.Context, p naming.Path, requesterSessionID 
 		proc.Unregister(pid)
 		duration := time.Now().Sub(startTime)
 		if err != nil {
+			if reason := cmd.ErrorReason(); reason != "" {
+				err = fmt.Errorf("%w: %s", err, reason)
+			}
 			log.Errorf("<- exec %s: %s", cmd, err)
 			msg := msgbus.ExecFailed{
 				Command:   cmd.String(),

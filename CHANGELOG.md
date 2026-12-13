@@ -42,6 +42,85 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **An instance action on a node without the configuration of the object
+  is refused, not accepted and failed in silence.** An action asked of
+  every node of an object right after its creation, as
+  `om <path> instance provision --node '*'`, reached the peers before they
+  fetched the configuration: the action was answered accepted, then the
+  command it ran found no object, and the caller was told nothing. A node
+  now holds the action, 10 seconds at most, when a peer's configuration of
+  the object names it, the configuration being on its way, and refuses it
+  with a 404 when none does, as v2 answered "not found". `om` and `ox`
+  show the reason.
+
+* **A command on a vol or a sec a provision made no longer says "object
+  not found".** The provision of a volume resource making its vol, and of
+  a disk.crypt resource making the sec of its passphrase, write the
+  configuration file in the action process, and the daemon learns of it
+  from its file watcher, a moment after the provision is done. A command
+  on the new object run meanwhile, as `om <vol> config eval` right after
+  `om <svc> provision --wait`, selects it through the daemon and was told
+  it does not exist. The provision now ends once the daemon lists the
+  object, 10 seconds at most after the write, and goes on without waiting
+  when the daemon does not run.
+
+* **A provision no longer fails on a node for the volume the leader just
+  made.** The leader of a provision makes the vol of a volume resource, and
+  its daemon publishes the vol configuration once the provision is done.
+  The other nodes provisioned as soon as the leader was, and one the
+  configuration had not reached yet failed with "volume ... has no
+  configuration on node". They now wait for it, a minute at most, before
+  provisioning.
+
+* **`om daemon exec logs` shows the start and the end of an exec, and why it
+  failed.** The lines the daemon logs of a command it runs, for an api
+  request, a monitor, the scheduler or a node action, carried the exec id of
+  the daemon, not the one of the command: the logs of an exec showed only
+  what the command logged itself, nothing for a command failing before it
+  logs, as a node register the collector refuses. They now carry the exec
+  id of the command. The reason a command run for an api request or a node
+  action says it failed, on its stderr, which nothing kept, is said with its
+  end, in the logs and in the `ExecFailed` event, as the monitors and the
+  scheduler already did.
+
+* **A hook no longer runs its command when an audit starts or stops**
+  (`om daemon audit`), with an `EVENT` of a kind it did not ask for: the
+  audit events it listens to for its own log are not events of the hook.
+
+* **A slow or stuck subscriber of the daemon bus no longer stalls the
+  daemon.** The bus handed each message over to its subscribers in turn, and
+  waited for room in the queue of one that fell behind: every component of
+  the daemon then waited, and the daemon panicked when a queue looked full
+  twice, 10 seconds apart, a slow subscriber killed as a stuck one. The
+  messages a subscriber has not taken now wait in its subscription, in their
+  order, and the bus goes on. A subscriber taking no message for 5 minutes,
+  or 500000 messages waiting in all, still restart the daemon. The lag of a
+  subscription is warned of from its queue size, now a warning threshold,
+  then at each doubling, and its end too, with `SubscriptionQueueThreshold`;
+  metrics `opensvc_pubsub_pending`, `opensvc_pubsub_subscription_pending` and
+  `opensvc_pubsub_subscription_stalled_seconds` replace
+  `opensvc_pubsub_subscription_queue_full_total`. An events stream whose
+  client does not read its events in time is ended, for the client to
+  reconnect, where it went on silently without them, and a hook listens
+  again.
+
+* **A systemd slow to take a network filter no longer holds the daemon.**
+  The daemon set the `net_rules` filters of the running resources in the
+  loop that follows the cluster events, and systemd is given up to 2
+  minutes per filter: a few slow sets in a row left the events unread for
+  minutes, which the bus now takes as a stuck subscriber, ending the daemon
+  past 5 minutes. The filters are set apart, one at a time and in order,
+  and a resource resolved again meanwhile is set again once its filter is.
+  A stopping daemon no longer waits for systemd to answer. A filter of
+  changed rules that could not be set now has the former one set again by
+  the next resolution, as the slice may hold the one asked.
+
+* **An events stream whose client stops reading ends within 10 seconds.**
+  Each write of the stream must be taken by the client within 10 seconds,
+  or the stream ends: its handler waited for the TCP timeout of the
+  connection, minutes, holding the stream after the bus had stopped its
+  subscription.
+
 * **md resync:** each configured leg is resolved on its own, one leg not
   resolved no longer leaving the others out; the array uuid of a 0.90
   superblock, as of an imported array, is read, such a leg having been taken

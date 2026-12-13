@@ -198,6 +198,15 @@ type (
 		waitFilesTimer *time.Timer
 		waitFilesSince time.Time
 
+		// waitVolumesTimer fires when a follower has waited long enough
+		// for the configuration of the vol objects the leader made, as
+		// waitVolumes says since when, for which orchestration.
+		waitVolumesTimer *time.Timer
+		waitVolumes      struct {
+			since           time.Time
+			orchestrationID uuid.UUID
+		}
+
 		// waitAffinityTimer fires when an orchestration starting the
 		// object has waited waitAffinityGrace, since waitAffinitySince,
 		// for an object the hard affinities name to show it comes up.
@@ -690,6 +699,8 @@ func (t *Manager) worker(initialNodes []string) {
 	t.waitDestinationTimer.Stop()
 	t.waitFilesTimer = time.NewTimer(time.Hour)
 	t.waitFilesTimer.Stop()
+	t.waitVolumesTimer = time.NewTimer(time.Hour)
+	t.waitVolumesTimer.Stop()
 	t.waitAffinityTimer = time.NewTimer(time.Hour)
 	t.waitAffinityTimer.Stop()
 	t.orchestrationClearTimer = time.NewTimer(time.Hour)
@@ -854,6 +865,8 @@ func (t *Manager) worker(initialNodes []string) {
 			t.onWaitDestinationTimer()
 		case <-t.waitFilesTimer.C:
 			t.onWaitFilesTimer()
+		case <-t.waitVolumesTimer.C:
+			t.onChange()
 		case <-t.waitAffinityTimer.C:
 			t.onChange()
 		case <-t.orchestrationClearTimer.C:

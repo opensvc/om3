@@ -46,6 +46,10 @@ func PostInstanceActionUnstop(ctx context.Context, c *client.T, p naming.Path, n
 		return nil, fmt.Errorf("%s: node %s: %s", p, nodename, *response.JSON409)
 	case response.JSON500 != nil:
 		return nil, fmt.Errorf("%s: node %s: %s", p, nodename, *response.JSON500)
+	case response.JSON404 != nil:
+		return nil, fmt.Errorf("%s: node %s: %s", p, nodename, *response.JSON404)
+	case response.JSON503 != nil:
+		return nil, fmt.Errorf("%s: node %s: %s", p, nodename, *response.JSON503)
 	default:
 		return nil, fmt.Errorf("%s: node %s: unexpected response: %s", p, nodename, response.Status())
 	}

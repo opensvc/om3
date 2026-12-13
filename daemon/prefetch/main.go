@@ -770,7 +770,6 @@ func (t *Manager) execCommand(ctx context.Context, p naming.Path, rid string) er
 	}
 	// A failed om says why on the last "Error: " line of its stderr,
 	// which no terminal shows here.
-	var reason string
 	cmd := command.New(
 		command.WithName(t.om),
 		command.WithArgs(CmdArgs(p, rid)),
@@ -782,11 +781,7 @@ func (t *Manager) execCommand(ctx context.Context, p naming.Path, rid string) er
 			execID.Var(),
 			sessionID.Var(),
 		}),
-		command.WithOnStderrLine(func(s string) {
-			if after, ok := strings.CutPrefix(s, "Error: "); ok {
-				reason = after
-			}
-		}),
+		command.WithErrorReason(),
 	)
 	startTime := t.now()
 	t.publisher.Pub(&msgbus.Exec{
@@ -809,7 +804,7 @@ func (t *Manager) execCommand(ctx context.Context, p naming.Path, rid string) er
 			ExecID:    execID,
 			SessionID: sessionID,
 		}, labels...)
-		if reason != "" {
+		if reason := cmd.ErrorReason(); reason != "" {
 			return fmt.Errorf("%s: %w: %s", cmd, err, reason)
 		}
 		return fmt.Errorf("%s: %w", cmd, err)

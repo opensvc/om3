@@ -229,6 +229,12 @@ func systemdConn(ctx context.Context) (*sddbus.Conn, error) {
 // same as what just failed, and move the units already on the new filter
 // back to the former one.
 func (c Config) SetIPFilter(allow, deny []string) error {
+	return c.SetIPFilterContext(context.Background(), allow, deny)
+}
+
+// SetIPFilterContext is SetIPFilter, ending with ctx: a caller stopping
+// does not wait for a systemd that does not answer.
+func (c Config) SetIPFilterContext(ctx context.Context, allow, deny []string) error {
 	if err := c.CheckIPFilter(); err != nil {
 		return err
 	}
@@ -236,7 +242,7 @@ func (c Config) SetIPFilter(allow, deny []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), ipFilterTimeout)
+	ctx, cancel := context.WithTimeout(ctx, ipFilterTimeout)
 	defer cancel()
 	if err := setUnitProperties(ctx, c.unit(), props...); err != nil {
 		return fmt.Errorf("set the IPAddressAllow and IPAddressDeny of %s: %w", c.unit(), err)

@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -196,12 +197,27 @@ func (t *Manager) nextSerial() uint32 {
 	return s
 }
 
-// servedZones returns the zones the primary serves, as absolute names.
+// servedZonesCache is the zones served, and the zone of the cluster and the
+// reverse zones they were built of.
+type servedZonesCache struct {
+	zone    string
+	reverse []string
+	zones   []string
+}
+
+// servedZones returns the zones the primary serves, as absolute names, read
+// only: the list is shared by the calls until the zone of the cluster or the
+// reverse zones change, as every record indexed asks the zone of its name.
 func (t *Manager) servedZones() []string {
-	l := []string{t.dnsZone() + "."}
-	for _, zone := range t.zones() {
-		l = append(l, strings.TrimSuffix(zone, ".")+".")
+	zone, reverse := t.dnsZone(), t.zones()
+	if c := t.served; c.zones != nil && c.zone == zone && slices.Equal(c.reverse, reverse) {
+		return c.zones
 	}
+	l := []string{zone + "."}
+	for _, z := range reverse {
+		l = append(l, strings.TrimSuffix(z, ".")+".")
+	}
+	t.served = servedZonesCache{zone: zone, reverse: slices.Clone(reverse), zones: l}
 	return l
 }
 

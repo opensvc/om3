@@ -1,3 +1,3 @@
-The queue of a subscription of the bus crossed a threshold.
+The lag of a subscription of the bus crossed a threshold.
 
-Published by the bus when the messages waiting for a subscriber grow past a threshold, or shrink back below it: a subscriber slower than the messages it receives.
+Published by the bus when the messages waiting for a subscriber grow past its queue size, or a doubling of it, and when they shrink back below half its queue size: a subscriber slower than the messages it receives. The bus never waits for a subscriber; one that takes no message for 5 minutes, or messages waiting in all the subscriptions past 500000, restart the daemon.

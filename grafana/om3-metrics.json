@@ -1496,10 +1496,21 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum by (instance, family) (increase(opensvc_pubsub_subscription_queue_full_total{job=\"om3\", instance=~\"$instance\"}[$__rate_interval]))",
-          "legendFormat": "{{instance}} {{family}} full",
+          "expr": "max by (instance, family) (opensvc_pubsub_subscription_pending{job=\"om3\", instance=~\"$instance\"})",
+          "legendFormat": "{{instance}} {{family}} pending",
           "range": true,
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "editorMode": "code",
+          "expr": "max by (instance, family) (opensvc_pubsub_subscription_stalled_seconds{job=\"om3\", instance=~\"$instance\"})",
+          "legendFormat": "{{instance}} {{family}} stalled seconds",
+          "range": true,
+          "refId": "C"
         }
       ],
       "title": "slow subscribers",

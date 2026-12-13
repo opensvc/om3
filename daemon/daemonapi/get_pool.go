@@ -53,6 +53,7 @@ func (a *DaemonAPI) GetPools(ctx echo.Context, params api.GetPoolsParams) error 
 
 func (a *DaemonAPI) getNodePools(ctx echo.Context, name *string, nodeMap nodeselector.ResultMap) api.PoolItems {
 	items := make(api.PoolItems, 0)
+	volumeCounts := poolVolumeCounts()
 	for _, e := range pool.StatusData.GetAll() {
 		if name != nil && *name != e.Name {
 			continue
@@ -80,7 +81,7 @@ func (a *DaemonAPI) getNodePools(ctx echo.Context, name *string, nodeMap nodesel
 			Type:         stat.Type,
 			Used:         stat.Used,
 			UpdatedAt:    stat.UpdatedAt,
-			VolumeCount:  len(getPoolVolumes(&e.Name)),
+			VolumeCount:  volumeCounts[e.Name],
 		}
 		if len(stat.Errors) > 0 {
 			l := append([]string{}, stat.Errors...)
@@ -93,6 +94,7 @@ func (a *DaemonAPI) getNodePools(ctx echo.Context, name *string, nodeMap nodesel
 
 func (a *DaemonAPI) getClusterPools(ctx echo.Context, name *string) api.PoolItems {
 	items := make(api.PoolItems, 0)
+	volumeCounts := poolVolumeCounts()
 	m := make(map[string]api.Pool)
 	for _, e := range pool.StatusData.GetAll() {
 		if name != nil && *name != e.Name {
@@ -119,7 +121,7 @@ func (a *DaemonAPI) getClusterPools(ctx echo.Context, name *string) api.PoolItem
 				Type:         stat.Type,
 				Used:         stat.Used,
 				UpdatedAt:    stat.UpdatedAt,
-				VolumeCount:  len(getPoolVolumes(&e.Name)),
+				VolumeCount:  volumeCounts[e.Name],
 			}
 		} else if !stat.Shared {
 			item.Free += stat.Free
@@ -166,4 +168,15 @@ func leastRoom(item *api.Pool, stat pool.Status) {
 	item.LogicalFree = stat.LogicalFree
 	item.LogicalSize = stat.LogicalSize
 	item.LogicalUsed = stat.LogicalUsed
+}
+
+// poolVolumeCounts returns the number of volumes of each pool, read in one
+// pass over the instance configurations for a listing, rather than one pass
+// per pool and node listed.
+func poolVolumeCounts() map[string]int {
+	counts := make(map[string]int)
+	for _, item := range getPoolVolumes(nil) {
+		counts[item.Pool]++
+	}
+	return counts
 }

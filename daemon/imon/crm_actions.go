@@ -393,20 +393,20 @@ func (t *Manager) crmActionWithEnv(orchestration uuid.UUID, title string, expect
 		cmdEnv = append(cmdEnv, v)
 	}
 
+	// The lines of the exec carry its exec and session ids, not the ones
+	// of the daemon: they are the ones "om daemon exec logs" shows of it.
+	execLog := t.log.Attr("session_id", sessionID.String()).Attr("exec_id", execID.String())
+	stateLog := t.loggerWithState().Attr("session_id", sessionID.String()).Attr("exec_id", execID.String())
+
 	// The error the command ends on is the last line it writes as one: an
 	// exit code alone says it failed, not why, which an orchestration
 	// failing on every node has to say where it is followed.
-	var lastError string
 	cmdOptions := []funcopt.O{
 		command.WithName(cmdPath),
 		command.WithArgs(cmdArgs),
-		command.WithLogger(t.log),
+		command.WithLogger(execLog),
 		command.WithVarEnv(cmdEnv...),
-		command.WithOnStderrLine(func(s string) {
-			if after, ok := strings.CutPrefix(strings.TrimSpace(s), "Error: "); ok {
-				lastError = after
-			}
-		}),
+		command.WithErrorReason(),
 	}
 	if len(expectExitCodes) > 0 {
 		cmdOptions = append(cmdOptions, command.WithIgnoredExitCodes(append([]int{0}, expectExitCodes...)...))
@@ -414,9 +414,9 @@ func (t *Manager) crmActionWithEnv(orchestration uuid.UUID, title string, expect
 	cmd := command.New(cmdOptions...)
 	labels := append(t.pubLabels, pubsub.Label{"origin", "imon"})
 	if title != "" {
-		t.loggerWithState().Infof("-> exec %s", append([]string{cmdPath}, cmdArgs...))
+		stateLog.Infof("-> exec %s", append([]string{cmdPath}, cmdArgs...))
 	} else {
-		t.loggerWithState().Tracef("-> exec %s", append([]string{cmdPath}, cmdArgs...))
+		stateLog.Tracef("-> exec %s", append([]string{cmdPath}, cmdArgs...))
 	}
 	startTime := time.Now()
 	t.publisher.Pub(&msgbus.Exec{
@@ -445,15 +445,15 @@ func (t *Manager) crmActionWithEnv(orchestration uuid.UUID, title string, expect
 			OrchestrationID: orchestrationID,
 			Title:           title,
 		}, labels...)
-		t.loggerWithState().Errorf("exec StartProcess: %s", err)
+		stateLog.Errorf("exec StartProcess: %s", err)
 		return -1, err
 	}
 	pid := cmd.Cmd().Process.Pid
 	proc.Register(proc.T{Pid: pid, ExecID: execID.String()})
 	err := cmd.Wait()
 	proc.Unregister(pid)
-	if err != nil && lastError != "" {
-		err = fmt.Errorf("%w: %s", err, lastError)
+	if reason := cmd.ErrorReason(); err != nil && reason != "" {
+		err = fmt.Errorf("%w: %s", err, reason)
 	}
 	if err != nil {
 		duration := time.Now().Sub(startTime)
@@ -469,7 +469,7 @@ func (t *Manager) crmActionWithEnv(orchestration uuid.UUID, title string, expect
 			OrchestrationID: orchestrationID,
 			Title:           title,
 		}, labels...)
-		t.loggerWithState().Errorf("<- exec %s: %s", append([]string{cmdPath}, cmdArgs...), err)
+		stateLog.Errorf("<- exec %s: %s", append([]string{cmdPath}, cmdArgs...), err)
 		return cmd.NormalizedExitCode(), err
 	}
 	duration := time.Now().Sub(startTime)
@@ -485,9 +485,9 @@ func (t *Manager) crmActionWithEnv(orchestration uuid.UUID, title string, expect
 		Title:           title,
 	}, labels...)
 	if title != "" {
-		t.loggerWithState().Infof("<- exec %s", append([]string{cmdPath}, cmdArgs...))
+		stateLog.Infof("<- exec %s", append([]string{cmdPath}, cmdArgs...))
 	} else {
-		t.loggerWithState().Tracef("<- exec %s", append([]string{cmdPath}, cmdArgs...))
+		stateLog.Tracef("<- exec %s", append([]string{cmdPath}, cmdArgs...))
 	}
 	return cmd.NormalizedExitCode(), nil
 }

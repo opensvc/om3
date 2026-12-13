@@ -95,6 +95,44 @@ func TestARecordChangeGivesItsZoneANewSerial(t *testing.T) {
 	assert.Equal(t, beforeReverse, m.zoneSerial(reverseZone))
 }
 
+// The records of an instance staged again the same, as at each update of
+// its status, keep the serial of their zone: the nameservers have nothing to
+// transfer.
+func TestRecordsStagedAgainTheSameKeepTheSerial(t *testing.T) {
+	m := primaryManager(t)
+	zone := "cluster1."
+	key := stateKey{path: "ns1/svc/web", node: "node1"}
+	records := func() map[recordKey]Record {
+		r := Record{Name: "web.ns1.svc.cluster1.", Type: "A", TTL: 60, Content: "10.100.0.7"}
+		return map[recordKey]Record{r.Key(): r}
+	}
+	m.setStateRecords(key, records())
+	m.flushDirtyZones()
+	serial := m.zoneSerial(zone)
+
+	m.setStateRecords(key, records())
+	m.flushDirtyZones()
+	assert.Equal(t, serial, m.zoneSerial(zone), "the same records")
+
+	r := Record{Name: "web.ns1.svc.cluster1.", Type: "A", TTL: 60, Content: "10.100.0.8"}
+	m.setStateRecords(key, map[recordKey]Record{r.Key(): r})
+	m.flushDirtyZones()
+	assert.Greater(t, m.zoneSerial(zone), serial, "a record changed")
+	assert.Equal(t, []Record{r}, m.nameIndex["web.ns1.svc.cluster1."])
+}
+
+// The zone of a name is found without building the list of the zones served
+// again, asked as it is for every record indexed, and the list follows a
+// change of the zone of the cluster.
+func TestTheZoneOfANameIsFoundWithoutAllocating(t *testing.T) {
+	m := primaryManager(t)
+	allocs := testing.AllocsPerRun(100, func() { m.zoneOfName("web.ns1.svc.cluster1.") })
+	assert.Zero(t, allocs)
+	m.clusterConfig.DNSZone = "cluster2"
+	assert.Equal(t, "cluster2.", m.zoneOfName("web.ns1.svc.cluster2."))
+	assert.Empty(t, m.zoneOfName("web.ns1.svc.cluster1."))
+}
+
 // A cluster.dns_zone written with capitals is served, its names in lower
 // case, as the names asked are compared.
 func TestAZoneWithCapitalsIsServed(t *testing.T) {

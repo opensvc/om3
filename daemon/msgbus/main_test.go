@@ -13,7 +13,7 @@ import (
 
 func TestSubscriptionFilter(t *testing.T) {
 	bus := pubsub.NewBus(t.Name())
-	bus.SetPanicOnFullQueue(time.Second)
+	bus.SetStallTimeout(time.Second)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	ctx = pubsub.ContextWithBus(ctx, bus)

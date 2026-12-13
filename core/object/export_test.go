@@ -3,9 +3,11 @@ package object
 import (
 	"context"
 
+	"github.com/opensvc/om3/v3/core/keywords"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/netrule"
 	"github.com/opensvc/om3/v3/core/resource"
+	"github.com/opensvc/om3/v3/util/key"
 )
 
 // ResolveProvisionKeywords exposes to the tests the resolution a provision
@@ -67,4 +69,18 @@ func SetImageSourceClient(c ImageSourceClient) func() {
 // for an image in.
 func OrderImageSourceNodes(nodes []string, up map[string]bool) []string {
 	return orderImageSourceNodes(nodes, up)
+}
+
+// KeywordLookupPair returns the keyword of k in a configuration of the
+// kind, its section of the type, as the lookup of the configurations finds
+// it, and as the scan of the keywords the lookup replaced found it.
+func KeywordLookupPair(k key.T, kind naming.Kind, sectionType string) (indexed, scanned *keywords.Keyword) {
+	store := keywordStore
+	switch kind {
+	case naming.KindInvalid:
+		store = NodeKeywordStore
+	case naming.KindCcfg:
+		store = ccfgKeywordStore
+	}
+	return keywordLookup(store, k, kind, sectionType), keywordLookupScan(store, k, kind, sectionType)
 }

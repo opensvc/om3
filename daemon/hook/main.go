@@ -185,24 +185,33 @@ func (t *Manager) hookExec(ctx context.Context, ev *event.Event, args []string) 
 	return cmd.Wait()
 }
 
-func (t *Manager) hookLoop(ctx context.Context, sub *pubsub.Subscription, name string, kinds, args []string) {
+// hookLoop runs the hook on the events of the subscription until the
+// context is done, or the bus closes the subscription, its events not taken
+// in time, which it returns true for. running tells a command of the hook
+// runs: it outlives the subscription, so a command still running when the
+// hook listens again is not doubled.
+func (t *Manager) hookLoop(ctx context.Context, sub *pubsub.Subscription, running *atomic.Bool, name string, kinds, args []string) bool {
 	t.log.Infof("%s: listening for events %s", name, kinds)
 	defer t.log.Infof("%s: stop listening for events %s", name, kinds)
-	var (
-		running atomic.Bool
-		j       uint64
-	)
+	var j uint64
 
 	for {
 		select {
 		case <-ctx.Done():
-			return
-		case i := <-sub.C:
+			return false
+		case i, ok := <-sub.C:
+			if !ok {
+				return true
+			}
+			// The audit events are the daemon's own, not events of
+			// the hook: no command runs on them.
 			switch c := i.(type) {
 			case *msgbus.AuditStart:
 				t.log.HandleAuditStart(c.Q, c.Subsystems, "hook")
+				continue
 			case *msgbus.AuditStop:
 				t.log.HandleAuditStop(c.Q, c.Subsystems, "hook")
+				continue
 			}
 			j += 1
 			ev := event.ToEvent(i, j)
@@ -226,11 +235,7 @@ func (t *Manager) hookLoop(ctx context.Context, sub *pubsub.Subscription, name s
 }
 
 func (t *Manager) startHook(name string, kinds []string, args []string) func() {
-	ctx, cancel := context.WithCancel(t.ctx)
-	sub := pubsub.SubFromContext(ctx, "daemon.hook", t.subQS, pubsub.Timeout(time.Second))
-	sub.AddFilter(&msgbus.AuditStart{})
-	sub.AddFilter(&msgbus.AuditStop{})
-	added := 0
+	events := make([]any, 0, len(kinds))
 	for _, kind := range kinds {
 		if !slices.Contains(AllowedEvents, kind) {
 			t.log.Warnf("%s: event %s is not allowed in hooks", name, kind)
@@ -241,18 +246,39 @@ func (t *Manager) startHook(name string, kinds []string, args []string) func() {
 			t.log.Warnf("%s: invalid event %s: %s", name, kind, err)
 			continue
 		}
-		sub.AddFilter(event)
-		added += 1
+		events = append(events, event)
 	}
-	if added == 0 {
-		cancel()
+	if len(events) == 0 {
 		return nil
 	}
-	sub.Start()
+	ctx, cancel := context.WithCancel(t.ctx)
+	subscribe := func() *pubsub.Subscription {
+		sub := pubsub.SubFromContext(ctx, "daemon.hook", t.subQS, pubsub.Timeout(time.Second))
+		sub.AddFilter(&msgbus.AuditStart{})
+		sub.AddFilter(&msgbus.AuditStop{})
+		for _, event := range events {
+			sub.AddFilter(event)
+		}
+		sub.Start()
+		return sub
+	}
+	sub := subscribe()
 
 	go func() {
-		t.hookLoop(ctx, sub, name, kinds, args)
-		sub.Stop()
+		var running atomic.Bool
+		for {
+			closed := t.hookLoop(ctx, sub, &running, name, kinds, args)
+			_ = sub.Stop()
+			if !closed || ctx.Err() != nil {
+				return
+			}
+			// The bus stopped the subscription, its events not
+			// taken in time: the hook listens again, rather than
+			// waiting for events that no longer come until its
+			// configuration changes.
+			t.log.Warnf("%s: events not taken in time were lost, listening again", name)
+			sub = subscribe()
+		}
 	}()
 	return cancel
 }

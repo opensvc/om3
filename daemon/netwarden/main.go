@@ -113,6 +113,26 @@ type (
 		// nodes or the networks of the cluster may have changed,
 		// whose filters are not resolved again yet, see handle.
 		clusterChanged string
+
+		// jobs is the filters to set, off the loop, see set. Nil
+		// when the component is not started, as in the tests: they
+		// are set by the loop then.
+		jobs *setQueue
+
+		// done is the filters set by the setter, back to the loop.
+		done chan *setJob
+
+		// setting is the filter being set of each resource, by the
+		// file of its record: one at a time, in the order asked.
+		setting map[string]*setJob
+
+		// again is the resources resolved while their filter was being
+		// set, by the file of their record: resolved again once it is.
+		again map[string]bool
+
+		// reread is the objects whose configuration changed while a
+		// filter of theirs was being set: read again once it is.
+		reread map[naming.Path]bool
 	}
 
 	// entry is a resource of the node with a filter recorded.
@@ -157,14 +177,19 @@ type (
 		// unrecorded says the resource has no record yet, having
 		// started with no rule: no stop removed the file.
 		unrecorded bool
+
+		// prev is the entry replace put this one in place of, put
+		// back if the filter of the rules changed could not be set.
+		prev *entry
 	}
 
 	// backend is what the daemon asks of what applies a filter under a
 	// running resource: the slice of a process group, or the network
 	// interfaces of a guest.
 	backend interface {
-		// Set replaces the filter in force, an empty one lifting it.
-		Set(filter netrule.Filter) error
+		// Set replaces the filter in force, an empty one lifting it,
+		// ending with ctx.
+		Set(ctx context.Context, filter netrule.Filter) error
 
 		// HasFilter says a filter is in force.
 		HasFilter() bool
@@ -189,7 +214,7 @@ type (
 
 	// slice is what the daemon asks of the slice of a process group.
 	slice interface {
-		SetIPFilter(allow, deny []string) error
+		SetIPFilterContext(ctx context.Context, allow, deny []string) error
 		HasIPFilter() bool
 		HasMembers() bool
 		HasProcs() bool
@@ -236,6 +261,9 @@ func NewManager(subQS pubsub.QueueSizer) *Manager {
 		heard:      make(heard),
 		ghosts:     make(ghosts),
 		tombstones: make(tombstones),
+		setting:    make(map[string]*setJob),
+		again:      make(map[string]bool),
+		reread:     make(map[naming.Path]bool),
 	}
 }
 
@@ -256,6 +284,14 @@ func (t *Manager) Start(parent context.Context) error {
 
 	t.publisher = pubsub.PubFromContext(t.ctx)
 	t.startSubscriptions()
+
+	t.jobs = newSetQueue()
+	t.done = make(chan *setJob)
+	t.wg.Add(1)
+	go func() {
+		defer t.wg.Done()
+		t.setter()
+	}()
 
 	t.wg.Add(1)
 	go func() {
@@ -317,6 +353,8 @@ func (t *Manager) worker() {
 				return
 			case i := <-t.sub.C:
 				t.handle(i)
+			case job := <-t.done:
+				t.setDone(job)
 			default:
 				t.idle()
 			}
@@ -327,6 +365,8 @@ func (t *Manager) worker() {
 			return
 		case i := <-t.sub.C:
 			t.handle(i)
+		case job := <-t.done:
+			t.setDone(job)
 		}
 	}
 }
@@ -590,20 +630,24 @@ func (t *Manager) awayNodes() []string {
 	return l
 }
 
-func (t sliceBackend) Set(filter netrule.Filter) error {
+func (t sliceBackend) Set(ctx context.Context, filter netrule.Filter) error {
 	if filter.HasPorts() {
 		return errors.New("the filter of a slice knows no port")
 	}
 	// systemd knows no order: it is given the two lists letting
 	// through what the steps do.
 	allow, deny := filter.Flat()
-	return t.SetIPFilter(netrule.Strings(allow), netrule.Strings(deny))
+	return t.SetIPFilterContext(ctx, netrule.Strings(allow), netrule.Strings(deny))
 }
 
 func (t sliceBackend) HasFilter() bool { return t.HasIPFilter() }
 
-func (t netdevBackend) Set(filter netrule.Filter) error { return t.Update(filter) }
-func (t netdevBackend) HasProcs() bool                  { return false }
+// Set loads the filter in the nftables of the host, which answer at once.
+func (t netdevBackend) Set(_ context.Context, filter netrule.Filter) error {
+	return t.Update(filter)
+}
+
+func (t netdevBackend) HasProcs() bool { return false }
 
 // backendOf returns what applies the filter of a record.
 func backendOf(rec netrule.Record) backend {

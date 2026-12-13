@@ -2,7 +2,10 @@
 
 package pg
 
-import "errors"
+import (
+	"context"
+	"errors"
+)
 
 // ApplyProc creates the cgroup, set caps, and add the specified process
 func (c Config) ApplyProc(pid int) (bool, error) {
@@ -38,6 +41,11 @@ func (c Config) CheckIPFilter() error {
 
 // SetIPFilter sets the network filter of the group.
 func (c Config) SetIPFilter(allow, deny []string) error {
+	return ErrNoSystemd
+}
+
+// SetIPFilterContext sets the network filter of the group.
+func (c Config) SetIPFilterContext(ctx context.Context, allow, deny []string) error {
 	return ErrNoSystemd
 }
 

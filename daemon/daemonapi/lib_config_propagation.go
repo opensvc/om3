@@ -19,11 +19,21 @@ import (
 // as a node dropping out of the cluster while it is waited for.
 var configPropagationSafetyTick = time.Second
 
+// wakeSubscriptionTimeout is the time the bus gives a handler to take an
+// event that only wakes its wait up, past which it stops the subscription,
+// the wait paced by configPropagationSafetyTick then.
+const wakeSubscriptionTimeout = time.Second
+
 // subscribeConfigPropagation subscribes to what changes where the
 // configuration of p has landed. It is subscribed before the configuration is
 // written, so that no landing happens between the write and the wait.
+//
+// Its events only wake the wait up, which reads the data of the daemon: the
+// subscription has a timeout, an object busy while the configuration is
+// written not leaving them to wait for a handler that reads none yet, see
+// waitConfigPropagatedTo.
 func (a *DaemonAPI) subscribeConfigPropagation(name string, p naming.Path) *pubsub.Subscription {
-	sub := a.Bus.Sub(name)
+	sub := a.Bus.Sub(name, pubsub.Timeout(wakeSubscriptionTimeout))
 	label := pubsub.Label{"path", p.String()}
 	var filters pubsub.Filters
 	filters.Add(&msgbus.InstanceConfigUpdated{}, label)
@@ -50,6 +60,7 @@ func (a *DaemonAPI) waitConfigPropagated(ctx context.Context, sub *pubsub.Subscr
 func (a *DaemonAPI) waitConfigPropagatedTo(ctx context.Context, sub *pubsub.Subscription, laggards func() []string) []string {
 	ticker := time.NewTicker(configPropagationSafetyTick)
 	defer ticker.Stop()
+	wake := sub.C
 	for {
 		lagging := laggards()
 		if len(lagging) == 0 {
@@ -58,7 +69,12 @@ func (a *DaemonAPI) waitConfigPropagatedTo(ctx context.Context, sub *pubsub.Subs
 		select {
 		case <-ctx.Done():
 			return lagging
-		case <-sub.C:
+		case _, ok := <-wake:
+			if !ok {
+				// The bus stopped the subscription, its events
+				// not taken in time: the ticker paces the wait.
+				wake = nil
+			}
 		case <-ticker.C:
 		}
 	}

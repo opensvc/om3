@@ -41,3 +41,30 @@ func Test_Mapper(t *testing.T) {
 	require.Len(t, mapper.GetByNode("node1"), 1)
 	require.Len(t, mapper.GetByNode("node2"), 1)
 }
+
+// Range hands every instance its value as held, and stops when asked.
+func TestRangeHandsEveryInstanceItsValueAndStopsWhenAsked(t *testing.T) {
+	mapper := NewData[Status]()
+	p, _ := naming.ParsePath("foo")
+	p2, _ := naming.ParsePath("bar")
+	up := &Status{Avail: status.Up}
+	mapper.Set(p, "node1", up)
+	mapper.Set(p, "node2", &Status{Avail: status.Warn})
+	mapper.Set(p2, "node2", &Status{Avail: status.Down})
+
+	seen := make(map[string]*Status)
+	mapper.Range(func(p naming.Path, nodename string, v *Status) bool {
+		seen[InstanceString(p, nodename)] = v
+		return true
+	})
+	require.Len(t, seen, 3)
+	require.Same(t, up, seen[InstanceString(p, "node1")], "the value held, not a copy")
+	require.Equal(t, status.Down, seen[InstanceString(p2, "node2")].Avail)
+
+	n := 0
+	mapper.Range(func(naming.Path, string, *Status) bool {
+		n++
+		return false
+	})
+	require.Equal(t, 1, n)
+}

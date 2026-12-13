@@ -45,6 +45,7 @@ func newTestManager(pub pubsub.Publisher) *Manager {
 		waitSyncsTimer:       stoppedTimer(),
 		waitDestinationTimer: stoppedTimer(),
 		waitFilesTimer:       stoppedTimer(),
+		waitVolumesTimer:     stoppedTimer(),
 		eventRefreshTimer:    stoppedTimer(),
 		files:                newFilesManager(),
 		instMonitor:          make(map[string]instance.Monitor),

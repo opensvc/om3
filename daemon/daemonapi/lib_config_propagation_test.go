@@ -116,3 +116,23 @@ func TestWaitConfigPropagatedAnswersWhoLags(t *testing.T) {
 	lagging := a.waitConfigPropagated(ctx, &pubsub.Subscription{}, p, written)
 	require.Equal(t, []string{"n2"}, lagging)
 }
+
+// A subscription the bus stopped, its channel closed, leaves the wait paced
+// by the safety tick: it does not spin on the closed channel.
+func TestWaitConfigPropagatedOnAStoppedSubscriptionIsPacedByTheTick(t *testing.T) {
+	saved := configPropagationSafetyTick
+	configPropagationSafetyTick = 10 * time.Millisecond
+	t.Cleanup(func() { configPropagationSafetyTick = saved })
+
+	c := make(chan any)
+	close(c)
+	looks := 0
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	lagging := (&DaemonAPI{}).waitConfigPropagatedTo(ctx, &pubsub.Subscription{C: c}, func() []string {
+		looks++
+		return []string{"n2"}
+	})
+	require.Equal(t, []string{"n2"}, lagging)
+	assert.Less(t, looks, 30, "looked again at each tick, not at each read of the closed channel")
+}

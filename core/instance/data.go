@@ -156,6 +156,23 @@ func (c *Data[T]) GetAll() []DataElement[T] {
 	return result
 }
 
+// Range calls fn with the data of each instance, under the read lock of the
+// holder, until fn returns false: the values are the ones held, not copies,
+// for a reader taking a few fields of every instance without copying them
+// all, as GetAll does. fn must not keep a value, change it, or call the
+// holder.
+func (c *Data[T]) Range(fn func(p naming.Path, nodename string, v *T) bool) {
+	c.RLock()
+	defer c.RUnlock()
+	for nodename, v := range c.nodeToPath {
+		for p := range v {
+			if !fn(p, nodename, c.data[InstanceString(p, nodename)]) {
+				return
+			}
+		}
+	}
+}
+
 func NewData[T Dataer]() *Data[T] {
 	return &Data[T]{
 		nodeToPath: make(map[string]map[naming.Path]struct{}),

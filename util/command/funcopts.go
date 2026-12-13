@@ -238,6 +238,10 @@ func WithEnv(env []string) funcopt.O {
 	})
 }
 
+// WithOnStdoutLine has f called with each line the command writes on its
+// stdout, whole whatever its length: the lines are the caller's to parse,
+// and a command writing no newline has its output kept until it ends. The
+// lines only logged, WithStdoutLogLevel with no handler, are cut at 64 KiB.
 func WithOnStdoutLine(f func(string)) funcopt.O {
 	return funcopt.F(func(i interface{}) error {
 		t := i.(*T)
@@ -246,10 +250,25 @@ func WithOnStdoutLine(f func(string)) funcopt.O {
 	})
 }
 
+// WithOnStderrLine is WithOnStdoutLine for the stderr of the command. A
+// caller after the reason an om command failed only uses WithErrorReason,
+// which keeps no more than 64 KiB of a line.
 func WithOnStderrLine(f func(string)) funcopt.O {
 	return funcopt.F(func(i interface{}) error {
 		t := i.(*T)
 		t.onStderrLine = f
+		return nil
+	})
+}
+
+// WithErrorReason has the command keep what it says on the last "Error: "
+// line of its stderr, ErrorReason: the reason an om command failed, which a
+// daemon running it, with no terminal to show its stderr, says with the
+// failure.
+func WithErrorReason() funcopt.O {
+	return funcopt.F(func(i interface{}) error {
+		t := i.(*T)
+		t.keepErrorReason = true
 		return nil
 	})
 }

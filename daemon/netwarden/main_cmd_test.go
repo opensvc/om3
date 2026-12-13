@@ -1,6 +1,7 @@
 package netwarden
 
 import (
+	"context"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -32,13 +33,24 @@ type fakeSlice struct {
 	members     bool
 	procs       bool
 	setErr      error
+
+	// block, when not nil, holds a set until it is closed or the
+	// context ends, as a systemd slow to answer.
+	block chan struct{}
 }
 
 func (t *fakeSlice) HasIPFilter() bool { return t.hasFilter }
 func (t *fakeSlice) HasMembers() bool  { return t.members }
 func (t *fakeSlice) HasProcs() bool    { return t.procs }
 
-func (t *fakeSlice) SetIPFilter(allow, deny []string) error {
+func (t *fakeSlice) SetIPFilterContext(ctx context.Context, allow, deny []string) error {
+	if t.block != nil {
+		select {
+		case <-t.block:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	if t.setErr != nil {
 		return t.setErr
 	}

@@ -34,6 +34,9 @@ func (a *DaemonAPI) PostInstanceActionKeyInstall(ctx echo.Context, nodename api.
 		})
 	}
 	log := naming.LogWithPath(LogHandler(ctx, "PostInstanceActionKeyInstall"), p)
+	if v, err := a.assertInstanceConfig(ctx, p); !v {
+		return err
+	}
 	args := []string{p.String(), "key", "install"}
 	if params.Name != nil && *params.Name != "" {
 		args = append(args, *params.Name)

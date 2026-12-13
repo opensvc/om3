@@ -2,6 +2,7 @@ package driver
 
 import (
 	"sort"
+	"sync/atomic"
 )
 
 type (
@@ -33,7 +34,17 @@ type (
 
 var (
 	All = NewRegistry()
+
+	// generation counts the changes of All through the functions of this
+	// package, for the caches of what is derived of the registry.
+	generation atomic.Uint64
 )
+
+// Generation returns the count of the changes of the registry: what is
+// derived of it is derived again when it moved.
+func Generation() uint64 {
+	return generation.Load()
+}
 
 func NewRegistry() Registry {
 	m := make(map[ID]Driver)
@@ -93,6 +104,14 @@ func Register(id ID, allocator any) {
 	All[id] = Driver{
 		Allocator: allocator,
 	}
+	generation.Add(1)
+}
+
+// Unregister removes the driver id from the registry, as a test registering
+// a driver of its own does when it ends.
+func Unregister(id ID) {
+	delete(All, id)
+	generation.Add(1)
 }
 
 // SetDoc sets the line saying what the registered driver id does.
@@ -100,6 +119,7 @@ func SetDoc(id ID, doc string) {
 	if drv, ok := All[id]; ok {
 		drv.Doc = doc
 		All[id] = drv
+		generation.Add(1)
 	}
 }
 
@@ -109,6 +129,7 @@ func SetNamespaced(id ID) {
 	if drv, ok := All[id]; ok {
 		drv.Namespaced = true
 		All[id] = drv
+		generation.Add(1)
 	}
 }
 
@@ -130,6 +151,7 @@ func RegisterAlias(id, of ID) {
 		Doc:       drv.Doc,
 		AliasOf:   of,
 	}
+	generation.Add(1)
 }
 
 // SetSelects says the registered virtual driver id picks among the drivers
@@ -138,6 +160,7 @@ func SetSelects(id ID, ids ...ID) {
 	if drv, ok := All[id]; ok {
 		drv.Selects = append(IDs{}, ids...)
 		All[id] = drv
+		generation.Add(1)
 	}
 }
 

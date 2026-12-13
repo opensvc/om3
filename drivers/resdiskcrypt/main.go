@@ -112,7 +112,7 @@ func (t *T) forgetPassphrase() error {
 	return sec.RemoveKey(keyname)
 }
 
-func (t *T) passphraseNew() ([]byte, error) {
+func (t *T) passphraseNew(ctx context.Context) ([]byte, error) {
 	sec, err := t.sec()
 	if err != nil {
 		return nil, err
@@ -120,11 +120,31 @@ func (t *T) passphraseNew() ([]byte, error) {
 	keyname := t.passphraseKeyname()
 	if !sec.HasKey(keyname) {
 		b := genPassphrase()
-		if err := sec.AddKey(keyname, b); err != nil {
+		if err := t.addPassphrase(ctx, sec, keyname, b); err != nil {
 			return nil, err
 		}
 	}
 	return sec.DecodeKey(keyname)
+}
+
+// addPassphrase adds the passphrase key to the sec, which the add makes when
+// it does not exist. The daemon learns of a sec made so from its filesystem
+// watcher, a moment after: a command on the sec run meanwhile, which selects
+// it through the daemon, was told the sec does not exist. The add of a key
+// making the sec ends once the daemon lists it.
+func (t *T) addPassphrase(ctx context.Context, sec object.Sec, keyname string, b []byte) error {
+	if sec.Path().Exists() {
+		return sec.AddKey(keyname, b)
+	}
+	listing := object.WatchDaemonListing(ctx, sec.Path(), object.DaemonListingTimeout)
+	if err := sec.AddKey(keyname, b); err != nil {
+		listing.Close()
+		return err
+	}
+	if err := listing.Wait(); err != nil {
+		t.Log().Warnf("%s is made: %s", sec.Path(), err)
+	}
+	return nil
 }
 
 func (t *T) passphraseStrict() ([]byte, error) {
@@ -379,7 +399,7 @@ func (t *T) ProvisionAsLeader(ctx context.Context) error {
 		return err
 	}
 	if t.ManagePassphrase {
-		b, err = t.passphraseNew()
+		b, err = t.passphraseNew(ctx)
 	} else {
 		b, err = t.passphraseStrict()
 	}
