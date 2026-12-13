@@ -50,8 +50,8 @@ says the actions an upgrade needs under **Upgrade**.
   on the new object run meanwhile, as `om <vol> config eval` right after
   `om <svc> provision --wait`, selects it through the daemon and was told
   it does not exist. The provision now ends once the daemon lists the
-  object, 10 seconds at most, and goes on without waiting when the daemon
-  does not run.
+  object, 10 seconds at most after the write, and goes on without waiting
+  when the daemon does not run.
 
 * **A provision no longer fails on a node for the volume the leader just
   made.** The leader of a provision makes the vol of a volume resource, and

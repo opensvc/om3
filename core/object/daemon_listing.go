@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -14,8 +15,9 @@ import (
 )
 
 // DaemonListingTimeout bounds how long an action waits for the daemon of the
-// node to list an object the action made. The daemon lists it once it has
-// discovered the configuration file, a watcher event away: a wait longer
+// node to list an object the action made, counted from the wait, which
+// follows the write of the configuration file. The daemon lists it once it
+// has discovered the configuration file, a watcher event away: a wait longer
 // than that is a daemon that has more urgent things to do, and the action
 // does not fail for it.
 const DaemonListingTimeout = 10 * time.Second
@@ -36,16 +38,19 @@ const DaemonListingTimeout = 10 * time.Second
 // action waiting here may hold, and the daemon holds a request for an
 // orchestration of an object it knows the configuration of until it is.
 type DaemonListing struct {
-	path   naming.Path
-	reader event.ReadCloser
-	cancel context.CancelFunc
-	err    error
+	path    naming.Path
+	timeout time.Duration
+	reader  event.ReadCloser
+	cancel  context.CancelFunc
+	err     error
 }
 
 // daemonListingEvents opens the stream of the events saying the daemon of
-// the node lists p, ended by the daemon after timeout. It is replaced by the
-// tests.
-var daemonListingEvents = func(ctx context.Context, p naming.Path, timeout time.Duration) (event.ReadCloser, error) {
+// the node lists p. The daemon is asked for no duration: the stream is ended
+// by the cancel of ctx, as the time the action takes to write the
+// configuration file is not known when the stream is opened. It is replaced
+// by the tests.
+var daemonListingEvents = func(ctx context.Context, p naming.Path) (event.ReadCloser, error) {
 	c, err := client.New(client.WithTimeout(0))
 	if err != nil {
 		return nil, err
@@ -53,7 +58,6 @@ var daemonListingEvents = func(ctx context.Context, p naming.Path, timeout time.
 	return c.NewGetEvents().
 		SetFilters([]string{"ObjectStatusUpdated,path=" + p.String()}).
 		SetLimit(1).
-		SetDuration(timeout).
 		GetReader(ctx)
 }
 
@@ -62,14 +66,16 @@ var daemonListingEvents = func(ctx context.Context, p naming.Path, timeout time.
 // nothing happens between the write and the wait. The caller ends it with
 // Wait, or with Close when it made nothing.
 //
+// The watch lasts as long as the action takes to write the configuration
+// file: a lock to wait for, a pool to pick. The timeout is the one of Wait,
+// and starts there.
+//
 // With no daemon running, there is nothing to wait for: the commands select
 // their objects from the configuration files then.
 func WatchDaemonListing(ctx context.Context, p naming.Path, timeout time.Duration) *DaemonListing {
-	t := &DaemonListing{path: p}
-	// The daemon ends the stream after timeout. The context ends a stream
-	// the daemon does not end, a little later.
-	ctx, t.cancel = context.WithTimeout(ctx, timeout+time.Second)
-	reader, err := daemonListingEvents(ctx, p, timeout)
+	t := &DaemonListing{path: p, timeout: timeout}
+	ctx, t.cancel = context.WithCancel(ctx)
+	reader, err := daemonListingEvents(ctx, p)
 	switch {
 	case errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ECONNREFUSED):
 		// The daemon is not running.
@@ -81,9 +87,10 @@ func WatchDaemonListing(ctx context.Context, p naming.Path, timeout time.Duratio
 	return t
 }
 
-// Wait holds until the daemon lists the object, and ends the watch. The
-// error says the daemon does not list the object yet: the object is made
-// all the same.
+// Wait holds until the daemon lists the object, for the timeout of the watch
+// at most, and ends the watch. It is called once the configuration file is
+// written. The error says the daemon does not list the object yet: the
+// object is made all the same.
 func (t *DaemonListing) Wait() error {
 	defer t.Close()
 	if t.err != nil {
@@ -92,10 +99,21 @@ func (t *DaemonListing) Wait() error {
 	if t.reader == nil {
 		return nil
 	}
-	if _, err := t.reader.Read(); err != nil {
+	var timedOut atomic.Bool
+	timer := time.AfterFunc(t.timeout, func() {
+		timedOut.Store(true)
+		t.cancel()
+	})
+	defer timer.Stop()
+	_, err := t.reader.Read()
+	switch {
+	case err == nil:
+		return nil
+	case timedOut.Load():
+		return fmt.Errorf("wait for the daemon to list %s: not listed after %s", t.path, t.timeout)
+	default:
 		return fmt.Errorf("wait for the daemon to list %s: %w", t.path, err)
 	}
-	return nil
 }
 
 // Close ends the watch, with no wait.
