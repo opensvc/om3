@@ -42,6 +42,17 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **A command on a vol or a sec a provision made no longer says "object
+  not found".** The provision of a volume resource making its vol, and of
+  a disk.crypt resource making the sec of its passphrase, write the
+  configuration file in the action process, and the daemon learns of it
+  from its file watcher, a moment after the provision is done. A command
+  on the new object run meanwhile, as `om <vol> config eval` right after
+  `om <svc> provision --wait`, selects it through the daemon and was told
+  it does not exist. The provision now ends once the daemon lists the
+  object, 10 seconds at most, and goes on without waiting when the daemon
+  does not run.
+
 * **A provision no longer fails on a node for the volume the leader just
   made.** The leader of a provision makes the vol of a volume resource, and
   its daemon publishes the vol configuration once the provision is done.

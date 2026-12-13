@@ -651,12 +651,25 @@ func (t *T) ProvisionAsFollower(ctx context.Context) error {
 	return volume.Provision(actioncontext.WithoutResourceSelector(ctx))
 }
 
-func (t *T) ProvisionAsLeader(ctx context.Context) error {
+func (t *T) ProvisionAsLeader(ctx context.Context) (err error) {
 	volume, err := t.Volume()
 	if err != nil {
 		return err
 	}
 	if !volume.Path().Exists() {
+		// The daemon learns of the vol from its filesystem watcher, a
+		// moment after this provision is done: a command on the vol run
+		// meanwhile, which selects it through the daemon, was told the
+		// vol does not exist. The provision ends once the daemon lists
+		// the vol, watched from before its configuration is written.
+		listing := object.WatchDaemonListing(ctx, volume.Path(), object.DaemonListingTimeout)
+		defer func() {
+			if err != nil {
+				listing.Close()
+			} else if err := listing.Wait(); err != nil {
+				t.Log().Warnf("volume %s is made: %s", volume.Path(), err)
+			}
+		}()
 		if volume, err = t.createVolume(ctx, volume); err != nil {
 			return err
 		}
