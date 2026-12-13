@@ -42,6 +42,14 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **A provision no longer fails on a node for the volume the leader just
+  made.** The leader of a provision makes the vol of a volume resource, and
+  its daemon publishes the vol configuration once the provision is done.
+  The other nodes provisioned as soon as the leader was, and one the
+  configuration had not reached yet failed with "volume ... has no
+  configuration on node". They now wait for it, a minute at most, before
+  provisioning.
+
 * **`om daemon exec logs` shows the start and the end of an exec, and why it
   failed.** The lines the daemon logs of a command it runs, for an api
   request, a monitor, the scheduler or a node action, carried the exec id of
