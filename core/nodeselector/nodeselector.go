@@ -224,22 +224,26 @@ func (t *T) fnmatchExpand(s string) (*orderedset.OrderedSet, error) {
 	return matching, nil
 }
 
+// labelExpand returns the nodes whose label s names has the value s gives,
+// sorted: the nodes info is a map, and two evaluations of the same selector
+// would otherwise differ by their order alone, as the first of the drpnodes,
+// posted to the collector as the drpnode, would.
 func (t *T) labelExpand(s string) (*orderedset.OrderedSet, error) {
-	matching := orderedset.NewOrderedSet()
 	l := strings.SplitN(s, "=", 2)
 	nodesInfo, err := t.getNodesInfo()
 	if err != nil {
 		return nil, err
 	}
+	var nodes []string
 	for node, info := range nodesInfo {
-		v, ok := info.Labels[l[0]]
-		if !ok {
-			continue
+		if v, ok := info.Labels[l[0]]; ok && v == l[1] {
+			nodes = append(nodes, node)
 		}
-		if v == l[1] {
-			matching.Add(node)
-			continue
-		}
+	}
+	sort.Strings(nodes)
+	matching := orderedset.NewOrderedSet()
+	for _, node := range nodes {
+		matching.Add(node)
 	}
 	return matching, nil
 }

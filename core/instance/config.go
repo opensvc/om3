@@ -320,7 +320,8 @@ func (cfg *ActorConfig) UsesObject(p naming.Path) bool {
 // The objects the instance and its resources use are compared: they are
 // evaluated for the node, and change with what a reference names, as a
 // node label, while the file does not. So are the images its resources
-// pull, which change with the engine and the prefetch default of the node.
+// pull, which change with the engine and the prefetch default of the node,
+// and the drp nodes, which a label or the nodes of the cluster select.
 func ConfigEqual(a, b *Config) bool {
 	if a.UpdatedAt != b.UpdatedAt {
 		return false
@@ -340,7 +341,18 @@ func ConfigEqual(a, b *Config) bool {
 	if !pullsEqual(a.ActorConfig, b.ActorConfig) {
 		return false
 	}
+	if !slices.Equal(a.drpNodes(), b.drpNodes()) {
+		return false
+	}
 	return true
+}
+
+// drpNodes returns the drp nodes of an actor, nil for the other kinds.
+func (cfg *Config) drpNodes() []string {
+	if cfg.ActorConfig == nil {
+		return nil
+	}
+	return cfg.DRPNodes
 }
 
 // pullsEqual says whether the resources of two actor configurations pull
