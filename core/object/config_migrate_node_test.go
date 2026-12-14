@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/core/xconfig"
 )
 
 func clusterMigrationOf(t *testing.T, config string) Migration {
@@ -543,4 +544,65 @@ func TestNodeMigrationCollectorKeywordsBesideTheCluster(t *testing.T) {
 	assert.True(t, unset(m, "node.db_min_ping_interval"))
 	_, ok = setOf(m, "collector.ping_interval")
 	assert.False(t, ok, "om reads the deprecated name of the cluster configuration before the v2 one")
+}
+
+// A node configuration is reported with the cluster one, as om merges them:
+// either may name the collector, and either set collector.actions.
+func TestNodeMigrationReportsTheCollectorActionsBesideTheCluster(t *testing.T) {
+	migrate := func(node, cluster string) Migration {
+		t.Helper()
+		n, err := NewNode(WithConfigData([]byte(node)), WithVolatile(true))
+		require.NoError(t, err)
+		c, err := newCcfg(naming.Cluster, WithConfigData([]byte(cluster)), WithVolatile(true))
+		require.NoError(t, err)
+		return MigrateNodeConfigBeside(n.Config(), c.Config())
+	}
+	for _, c := range []struct {
+		name, node, cluster string
+		reported            string
+	}{
+		{
+			name:     "the cluster names the collector",
+			node:     "[node]\nenv = PRD\n",
+			cluster:  "[collector]\nurl = https://c.example.com\n",
+			reported: "collector.url of the cluster configuration names a collector",
+		},
+		{
+			name:     "the node names the collector",
+			node:     "[node]\ncollector = https://c.example.com\n",
+			cluster:  "[cluster]\nname = c1\n",
+			reported: "node.collector names a collector",
+		},
+		{
+			name:    "the cluster sets actions",
+			node:    "[node]\ncollector = https://c.example.com\n",
+			cluster: "[collector]\nactions = true\n",
+		},
+		{
+			name:    "the node sets actions",
+			node:    "[collector]\nactions = false\n",
+			cluster: "[collector]\nurl = https://c.example.com\n",
+		},
+		{
+			name:    "no collector",
+			node:    "[node]\nenv = PRD\n",
+			cluster: "[cluster]\nname = c1\n",
+		},
+	} {
+		m := migrate(c.node, c.cluster)
+		if c.reported == "" {
+			assert.False(t, refusedAbout(m, "collector.actions"), "%s: %v", c.name, m.Refusals)
+		} else {
+			assert.True(t, refusedAbout(m, c.reported), "%s: %v", c.name, m.Refusals)
+		}
+	}
+	m := MigrateNodeConfigBeside(mustNodeConfig(t, "[node]\nenv = PRD\n"), nil)
+	assert.False(t, refusedAbout(m, "collector.actions"), "no cluster configuration: %v", m.Refusals)
+}
+
+func mustNodeConfig(t *testing.T, s string) *xconfig.T {
+	t.Helper()
+	n, err := NewNode(WithConfigData([]byte(s)), WithVolatile(true))
+	require.NoError(t, err)
+	return n.Config()
 }

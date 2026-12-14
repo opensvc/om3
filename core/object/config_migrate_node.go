@@ -81,7 +81,8 @@ var NodeMigrationRules = MigrationRules{
 			"An arbitrator written with name, reached by a tcp connect without a port, is reported: om reaches it on listener.port, " +
 			"1215 by default, where a v2 agent was reached on 1214, and only its admin knows whether it still runs one. " +
 			"A configuration naming a collector and not setting collector.actions is reported: " +
-			"the node ran the actions the collector queued for it, as root, and om runs them only when collector.actions = true.",
+			"the node ran the actions the collector queued for it, as root, and om runs them only when collector.actions = true. " +
+			"A node configuration is read with the cluster one there too: either may name the collector, and either set collector.actions.",
 		apply: reportNodeDecisions,
 	},
 }
@@ -498,9 +499,20 @@ func reportNodeDecisions(cfg *xconfig.T, m *Migration) {
 	}
 	// Granting the collector the root actions it queues is a decision,
 	// which the default refuses.
+	// A node configuration is read with the cluster one, as om merges
+	// them: either may name the collector, and either set the keyword.
 	actionsKey := key.New(kwCollectorActions.Section, kwCollectorActions.Option)
-	if k, ok := collectorNamedBy(cfg); ok && !cfg.HasKey(actionsKey) {
-		m.Refusals = append(m.Refusals, fmt.Sprintf("%s names a collector, and %s is not set: the node ran the actions the collector queued for it, as root, and om refuses them, saying it to the collector: set %s = true to run them", k, actionsKey, actionsKey))
+	if cfg.HasKey(actionsKey) || (m.cluster != nil && m.cluster.HasKey(actionsKey)) {
+		return
+	}
+	named, ok := collectorNamedBy(cfg)
+	where := named.String()
+	if !ok && m.cluster != nil {
+		named, ok = collectorNamedBy(m.cluster)
+		where = named.String() + " of the cluster configuration"
+	}
+	if ok {
+		m.Refusals = append(m.Refusals, fmt.Sprintf("%s names a collector, and %s is not set: the node ran the actions the collector queued for it, as root, and om refuses them, saying it to the collector: set %s = true to run them", where, actionsKey, actionsKey))
 	}
 }
 

@@ -66,8 +66,10 @@ func TestSendSysreport(t *testing.T) {
 // secrets hidden, as config show --redact-secrets hides them: the node and
 // cluster keywords declared secret, the keys of the data section of a sec,
 // and nothing of a service, whose keywords name the secs holding its
-// secrets. The other files are sent as they are, as the .conf files of
-// sysreport.conf.d or of another directory of etc.
+// secrets, wherever the agent keeps them: in the namespaces directory, and,
+// for the root namespace, in a directory of etc named after a kind. The
+// other files are sent as they are, as the .conf files of sysreport.conf.d
+// or of another directory of etc.
 func TestRedactSysreportFile(t *testing.T) {
 	testhelper.Setup(t)
 	etc := rawconfig.Paths.Etc
@@ -113,6 +115,26 @@ func TestRedactSysreportFile(t *testing.T) {
 			path: filepath.Join(etc, "sysreport.conf.d", "custom.conf"),
 			conf: "FILE /etc/hosts\nsecret = abc\n",
 			kept: []string{"FILE /etc/hosts\nsecret = abc\n"},
+		},
+		{
+			name:   "a sec of the root namespace",
+			path:   filepath.Join(etc, "sec", "s1.conf"),
+			conf:   "[DEFAULT]\nid = 00000000-0000-0000-0000-000000000003\n\n[data]\npassword = crypt:QUJD\n",
+			hidden: []string{"crypt:QUJD"},
+			kept:   []string{"id = 00000000-0000-0000-0000-000000000003"},
+		},
+		{
+			name:   "a usr of the root namespace",
+			path:   filepath.Join(etc, "usr", "u1.conf"),
+			conf:   "[DEFAULT]\nid = 00000000-0000-0000-0000-000000000004\n\n[data]\npassword = crypt:QUJD\n",
+			hidden: []string{"crypt:QUJD"},
+			kept:   []string{"id = 00000000-0000-0000-0000-000000000004"},
+		},
+		{
+			name: "a .conf deeper in a kind directory",
+			path: filepath.Join(etc, "sec", "x", "y.conf"),
+			conf: "[data]\npassword = abc\n",
+			kept: []string{"[data]\npassword = abc\n"},
 		},
 		{
 			name: "a .conf of another directory",
