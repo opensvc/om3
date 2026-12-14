@@ -196,8 +196,12 @@ func decrypt(b []byte, key []byte, iv []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	//iv := b[:aes.BlockSize]
-	//b = b[aes.BlockSize:]
+	// The iv comes from the frame, which anyone able to send one to a
+	// receiver writes: cipher.NewCBCDecrypter panics on an iv of another
+	// length than the block size.
+	if len(iv) != aes.BlockSize {
+		return nil, fmt.Errorf("iv length %d is not the block size %d", len(iv), aes.BlockSize)
+	}
 	if len(b)%aes.BlockSize != 0 {
 		return nil, fmt.Errorf("cipherText is not a multiple of the block size")
 	}

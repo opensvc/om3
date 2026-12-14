@@ -112,6 +112,13 @@ says the actions an upgrade needs under **Upgrade**.
   keywords name the secs holding their secrets, so none is declared secret
   today, and the values of `[env]` and `environment` are sent as written.
 
+* **A heartbeat frame with a missing or short iv no longer stops the
+  daemon.** The iv of a frame was handed to the AES CBC decrypter with no
+  length check, which panics on another length than the block size, and
+  no receiver recovers: a frame as `{}`, which a multicast receiver
+  decrypts before it knows the sender, stopped the daemon. Such a frame is
+  now refused as any frame that does not decrypt.
+
 * **An instance action on a node without the configuration of the object
   is refused, not accepted and failed in silence.** An action asked of
   every node of an object right after its creation, as
