@@ -42,6 +42,7 @@ type (
 		configCsum string
 		config     *xconfig.T
 		node       *Node
+		nodeMu     sync.Mutex
 		cluster    *Ccfg
 		paths      struct {
 			varDir string
@@ -136,7 +137,14 @@ func (t *core) ConfigFile() string {
 
 // Node returns a cached Node struct pointer. If none is already cached,
 // allocate a new Node{} and cache it.
+//
+// The node configuration is loaded by the first caller, which the load of the
+// object configuration is not: most objects made never refer to the node.
+// The resources of an object run in parallel, so the first callers may be
+// many.
 func (t *core) Node() (*Node, error) {
+	t.nodeMu.Lock()
+	defer t.nodeMu.Unlock()
 	if t.node != nil {
 		return t.node, nil
 	}

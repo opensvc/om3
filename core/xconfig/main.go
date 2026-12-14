@@ -42,10 +42,15 @@ type (
 		ConfigFilePath string
 		Path           naming.Path
 		Referrer       Referrer
-		NodeReferrer   Referrer
-		file           *ini.File
-		postCommit     func() error
-		changed        bool
+
+		// nodeReferrer returns the referrer of the node configuration,
+		// for the {node.*} references. It is a function, so the node
+		// configuration is loaded by the first reference to it, not
+		// by every load of an object configuration.
+		nodeReferrer func() (Referrer, error)
+		file         *ini.File
+		postCommit   func() error
+		changed      bool
 
 		// base, when set, is the file the next write must land over.
 		base *Base
@@ -1651,6 +1656,20 @@ func (t T) dereference(ref string, section string, impersonate string, count boo
 	return modifier(val), nil
 }
 
+// SetNodeReferrer sets the function returning the referrer of the node
+// configuration, called by the first {node.*} reference evaluated.
+func (t *T) SetNodeReferrer(fn func() (Referrer, error)) {
+	t.nodeReferrer = fn
+}
+
+// NodeReferrer returns the referrer of the node configuration.
+func (t T) NodeReferrer() (Referrer, error) {
+	if t.nodeReferrer == nil {
+		return nil, fmt.Errorf("no node configuration to refer to")
+	}
+	return t.nodeReferrer()
+}
+
 func (t T) dereferenceNodeKey(ref string, impersonate string, count bool) (string, error) {
 	//
 	// Extract the key string relative to the node configuration
@@ -1671,11 +1690,12 @@ func (t T) dereferenceNodeKey(ref string, impersonate string, count bool) (strin
 	// The type of the section is read in the configuration of the node,
 	// where the key is: reading it in the configuration of the object
 	// answered the type of a section the object does not have.
-	var sectionType string
-	if t.NodeReferrer != nil {
-		sectionType = t.NodeReferrer.Config().SectionType(nodeKey)
+	nodeReferrer, err := t.NodeReferrer()
+	if err != nil {
+		return ref, err
 	}
-	kw, err := getKeyword(nodeKey, sectionType, t.NodeReferrer)
+	sectionType := nodeReferrer.Config().SectionType(nodeKey)
+	kw, err := getKeyword(nodeKey, sectionType, nodeReferrer)
 	if err != nil {
 		return ref, err
 	}
@@ -1697,7 +1717,7 @@ func (t T) dereferenceNodeKey(ref string, impersonate string, count bool) (strin
 		return ref, fmt.Errorf("denied reference to secret node key %s", ref)
 	}
 
-	val, err := t.NodeReferrer.Config().evalStringAs(nodeKey, kw, impersonate, count, newDereferenceTrace())
+	val, err := nodeReferrer.Config().evalStringAs(nodeKey, kw, impersonate, count, newDereferenceTrace())
 	if err != nil {
 		return ref, err
 	}

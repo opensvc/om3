@@ -64,7 +64,13 @@ func (t *core) loadConfig(referrer xconfig.Referrer) error {
 	}
 	t.config.Path = t.path
 	t.config.Referrer = referrer
-	t.config.NodeReferrer, err = t.Node()
+	t.config.SetNodeReferrer(func() (xconfig.Referrer, error) {
+		n, err := t.Node()
+		if err != nil {
+			return nil, err
+		}
+		return n, nil
+	})
 	return nil
 }
 
