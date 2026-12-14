@@ -95,6 +95,9 @@ func (t *Manager) onClusterConfigUpdated(c *msgbus.ClusterConfigUpdated) {
 	// Refresh the indexed SOA/NS records, they depend on clusterConfig.DNS
 	t.setClusterRecords()
 	t.markAllDirty()
+	// The records of the instances are made under the zone, by the nodes of
+	// the cluster: stage them again on their next status.
+	t.markAllStale()
 	if t.primaryAddrC != nil {
 		t.pushPrimaryAddr()
 	}
@@ -168,6 +171,10 @@ func (t *Manager) onInstanceStatusDeleted(c *msgbus.InstanceStatusDeleted) {
 		if len(t.state[key]) > 0 {
 			t.keepOrphan(key, reason)
 		}
+		// The instance no longer counts in what its peers answer with,
+		// which their next status decides again.
+		t.delInput(c.Path, c.Node)
+		t.markStale(c.Path)
 		return
 	}
 	if _, ok := t.orphans[key]; ok {
@@ -194,36 +201,147 @@ func (t *Manager) deleteInstanceRecords(p naming.Path, nodename string) {
 	// The instance that left may have been the one holding an address the
 	// others share, or the one making an address differ. Either way what the
 	// object answers is the peers' to decide again.
-	t.restageInstances(p, nodename, nil)
+	t.delInput(p, nodename)
+	t.stageObject(p)
 }
 
+// onInstanceStatusUpdated stages the records of the instances of the object
+// when the status changes what they are made from.
+//
+// Most statuses change nothing of it: every instance of every node posts one
+// a few times a minute in an idle cluster, to say it was looked at. The
+// records of the object are then the ones staged already, and are left
+// alone.
 func (t *Manager) onInstanceStatusUpdated(c *msgbus.InstanceStatusUpdated) {
 	key := t.stateKey(c.Path, c.Node)
-	if o, ok := t.orphans[key]; ok {
+	o, wasOrphan := t.orphans[key]
+	if wasOrphan {
 		delete(t.orphans, key)
 		t.log.Infof("%s@%s is reported again, its records kept for %s", c.Path, c.Node, time.Since(o.since).Round(time.Second))
 	}
-	t.stageInstance(c.Path, c.Node, c.Value, t.objectAddrs(c.Path, c.Node, &c.Value))
-	t.restageInstances(c.Path, c.Node, &c.Value)
+	input := stagingInput(c.Value)
+	prev, known := t.inputs[c.Path][c.Node]
+	_, stale := t.stale[c.Path]
+	if wasOrphan || stale || !known || !sameStagingInput(prev, input) {
+		t.setInput(c.Path, c.Node, input)
+		t.stageObject(c.Path)
+	}
 	t.endOrphansReplacedBy(c.Path, c.Node, c.Value)
 	if c.Node == t.localhost && t.status.RefreshedAt.IsZero() && !t.startedAt.IsZero() {
 		t.checkComplete(time.Now())
 	}
 }
 
-// restageInstances stages every instance of the object but the one named,
-// which the caller has staged already.
+// stagingInput returns the part of the status of an instance its records
+// are made from: its availability, and of the resources holding addresses,
+// their status, whether they are standby, their addresses, hostname and
+// exposes.
+//
+// It is a copy, kept after the status is replaced, and what tells a status
+// changing no record from one changing some.
+func stagingInput(value instance.Status) instance.Status {
+	input := instance.Status{Avail: value.Avail}
+	for rid, rstat := range value.Resources {
+		addrs := rstat.IPAddrs()
+		if len(addrs) == 0 {
+			continue
+		}
+		info := map[string]any{resource.IPAddrsInfoKey: slices.Clone(addrs)}
+		if hostname, ok := rstat.Info[hostnameInfoKey].(string); ok && hostname != "" {
+			info[hostnameInfoKey] = hostname
+		}
+		if exposes, ok := rstat.Info[exposeInfoKey].([]any); ok && len(exposes) > 0 {
+			l := make([]any, 0, len(exposes))
+			for _, expose := range exposes {
+				if s, ok := expose.(string); ok {
+					l = append(l, s)
+				}
+			}
+			info[exposeInfoKey] = l
+		}
+		if input.Resources == nil {
+			input.Resources = make(instance.ResourceStatuses)
+		}
+		input.Resources[rid] = resource.Status{
+			Status:    rstat.Status,
+			IsStandby: rstat.IsStandby,
+			Info:      info,
+		}
+	}
+	return input
+}
+
+// sameStagingInput says whether two values of stagingInput are the same.
+func sameStagingInput(a, b instance.Status) bool {
+	if a.Avail != b.Avail || len(a.Resources) != len(b.Resources) {
+		return false
+	}
+	for rid, ra := range a.Resources {
+		rb, ok := b.Resources[rid]
+		if !ok || ra.Status != rb.Status || ra.IsStandby != rb.IsStandby {
+			return false
+		}
+		if !slices.Equal(ra.IPAddrs(), rb.IPAddrs()) {
+			return false
+		}
+		if ra.Info[hostnameInfoKey] != rb.Info[hostnameInfoKey] {
+			return false
+		}
+		ea, _ := ra.Info[exposeInfoKey].([]any)
+		eb, _ := rb.Info[exposeInfoKey].([]any)
+		if !slices.Equal(ea, eb) {
+			return false
+		}
+	}
+	return true
+}
+
+func (t *Manager) setInput(p naming.Path, node string, input instance.Status) {
+	if t.inputs == nil {
+		t.inputs = make(map[naming.Path]map[string]instance.Status)
+	}
+	if t.inputs[p] == nil {
+		t.inputs[p] = make(map[string]instance.Status)
+	}
+	t.inputs[p][node] = input
+}
+
+func (t *Manager) delInput(p naming.Path, node string) {
+	delete(t.inputs[p], node)
+	if len(t.inputs[p]) == 0 {
+		delete(t.inputs, p)
+		delete(t.stale, p)
+	}
+}
+
+// markStale has the records of the instances of the object staged again on
+// the next status of one of them.
+func (t *Manager) markStale(p naming.Path) {
+	if _, ok := t.inputs[p]; !ok {
+		return
+	}
+	if t.stale == nil {
+		t.stale = make(map[naming.Path]struct{})
+	}
+	t.stale[p] = struct{}{}
+}
+
+func (t *Manager) markAllStale() {
+	for p := range t.inputs {
+		t.markStale(p)
+	}
+}
+
+// stageObject stages every instance of the object.
 //
 // Whether an address answers for the object is decided across the instances,
 // so an instance changing can change what another instance publishes: an
 // address is only the object's own while every instance reports the same one.
-func (t *Manager) restageInstances(p naming.Path, node string, value *instance.Status) {
-	addrs := t.objectAddrs(p, node, value)
-	for peer, st := range instance.StatusData.GetByPath(p) {
-		if peer == node || st == nil {
-			continue
-		}
-		t.stageInstance(p, peer, *st, addrs)
+func (t *Manager) stageObject(p naming.Path) {
+	delete(t.stale, p)
+	addrs := t.objectAddrs(p)
+	for node, input := range t.inputs[p] {
+		t.stageInstance(p, node, input, addrs)
 	}
 }
 
@@ -255,9 +373,9 @@ func addrKey(rid string, rank int) string {
 // whatever the instances are doing. A scoped address differs per instance and
 // only the instances serving the object may answer with theirs.
 //
-// The value of the node that is being handled is passed in rather than read
-// from the cache, which may not hold it yet.
-func (t *Manager) objectAddrs(p naming.Path, node string, value *instance.Status) map[string]objectAddr {
+// The instances are the ones a status was handled of, not the ones of the
+// cache of the statuses, which may be ahead of the events.
+func (t *Manager) objectAddrs(p naming.Path) map[string]objectAddr {
 	byRID := make(map[string]map[string]string)
 	note := func(nodename string, st instance.Status) {
 		for rid, rstat := range st.Resources {
@@ -270,14 +388,8 @@ func (t *Manager) objectAddrs(p naming.Path, node string, value *instance.Status
 			}
 		}
 	}
-	for peer, st := range instance.StatusData.GetByPath(p) {
-		if peer == node || st == nil {
-			continue
-		}
-		note(peer, *st)
-	}
-	if value != nil {
-		note(node, *value)
+	for node, input := range t.inputs[p] {
+		note(node, input)
 	}
 
 	addrs := make(map[string]objectAddr, len(byRID))

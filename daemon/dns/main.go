@@ -20,6 +20,7 @@ import (
 
 	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/instance"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
 	"github.com/opensvc/om3/v3/daemon/draincommand"
@@ -94,6 +95,16 @@ type (
 		status daemonsubsystem.Dns
 
 		localhost string
+
+		// inputs is, per object and node, what the records of the
+		// instance are made from: the part of its last status the
+		// staging reads, see stagingInput. An instance of an orphan
+		// has none.
+		inputs map[naming.Path]map[string]instance.Status
+
+		// stale are the objects to stage again on the next status of
+		// one of their instances, whatever it holds.
+		stale map[naming.Path]struct{}
 
 		// orphans are the instances whose records stay published while
 		// their node is away.
