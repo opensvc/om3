@@ -89,7 +89,7 @@ func (t *T) onInstanceConfigUpdated(c *msgbus.InstanceConfigUpdated) {
 			t.objectConfigSent[c.Path] = sent
 		}
 	}
-	if sent.Checksum == c.Value.Checksum {
+	if sent.Checksum == configSentChecksum(c.Value.Checksum, c.Value) {
 		// skip already sent config
 		t.log.Tracef("onInstanceConfigUpdated from %s@%s skipped on same checksum %s", c.Path, c.Node, sent.Checksum)
 		return
@@ -104,7 +104,7 @@ func (t *T) onInstanceConfigUpdated(c *msgbus.InstanceConfigUpdated) {
 	//                 event if its checksum value is same as event1 checksum.
 	if toSend, ok := t.objectConfigToSend[c.Path]; ok && toSend != nil {
 		// already have objectConfigToSend
-		if toSend.Value.Checksum == c.Value.Checksum {
+		if configSentChecksum(toSend.Value.Checksum, toSend.Value) == configSentChecksum(c.Value.Checksum, c.Value) {
 			if c.Node != t.localhost {
 				t.log.Tracef("onInstanceConfigUpdated from %s@%s skipped: found localhost InstanceConfigUpdated with same checksum %s", c.Path, c.Node, sent.Checksum)
 				return

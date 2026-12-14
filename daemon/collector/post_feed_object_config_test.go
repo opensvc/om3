@@ -16,6 +16,7 @@ import (
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/testhelper"
+	"github.com/opensvc/om3/v3/util/plog"
 )
 
 // The body of a local instance config is the configuration file passed
@@ -32,7 +33,7 @@ func TestObjectConfigBody(t *testing.T) {
 	v := &msgbus.InstanceConfigUpdated{Path: p, Node: "n1", Value: instance.Config{Path: p}}
 	checksum, b, err := objectConfigBody(context.Background(), "n1", p, v)
 	require.NoError(t, err)
-	assert.Equal(t, fmt.Sprintf("%x", md5.Sum(raw)), checksum)
+	assert.Equal(t, configSentChecksum(fmt.Sprintf("%x", md5.Sum(raw)), v.Value), checksum)
 	var pa objectConfigPost
 	require.NoError(t, json.Unmarshal(b, &pa))
 	assert.Contains(t, string(pa.RawConfig), "foo = bar")
@@ -81,4 +82,32 @@ func TestObjectConfigPostPropertyNames(t *testing.T) {
 		delete(m, name)
 	}
 	assert.Empty(t, m, "property names the schema does not declare")
+}
+
+// A config sent is sent again when its scope or its drp nodes change while
+// its file does not: a label or the nodes of the cluster select them, and the
+// collector is posted them. The same config is not.
+func TestInstanceConfigSentAgainOnNewDRPNodes(t *testing.T) {
+	testhelper.Setup(t)
+	p := naming.Path{Namespace: "test", Kind: naming.KindSvc, Name: "s1"}
+	tr := &T{
+		log:                plog.NewDefaultLogger(),
+		localhost:          "n1",
+		objectConfigSent:   make(map[naming.Path]objectConfigSent),
+		objectConfigToSend: make(map[naming.Path]*msgbus.InstanceConfigUpdated),
+	}
+	config := func(scope []string, drpnodes ...string) instance.Config {
+		return instance.Config{Path: p, Checksum: "c1", Scope: scope, ActorConfig: &instance.ActorConfig{DRPNodes: drpnodes}}
+	}
+	sent := config([]string{"n1"}, "n3")
+	tr.objectConfigSent[p] = objectConfigSent{path: p, Checksum: configSentChecksum("c1", sent)}
+
+	tr.onInstanceConfigUpdated(&msgbus.InstanceConfigUpdated{Path: p, Node: "n1", Value: sent})
+	assert.Empty(t, tr.objectConfigToSend, "the config sent already")
+
+	for _, cfg := range []instance.Config{config([]string{"n1"}, "n4", "n3"), config([]string{"n1", "n2"}, "n3")} {
+		clear(tr.objectConfigToSend)
+		tr.onInstanceConfigUpdated(&msgbus.InstanceConfigUpdated{Path: p, Node: "n1", Value: cfg})
+		assert.Contains(t, tr.objectConfigToSend, p, "%v %v", cfg.Scope, cfg.DRPNodes)
+	}
 }

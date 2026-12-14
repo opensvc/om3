@@ -84,7 +84,11 @@ says the actions an upgrade needs under **Upgrade**.
   did; om sent them empty. The instance configuration says `drpnodes` too, in
   the api 5.0.1, and the posted properties are named `drpnode` and `drpnodes`,
   no longer `drp_node` and `drp_nodes`, as the feeder api of the collector
-  declares them.
+  declares them. The drp nodes a label selects come sorted, the same at every
+  evaluation, as the scope of such a selector does. A configuration is posted
+  again when its scope or its drp nodes change, as a label or the nodes of the
+  cluster change them, not only when its file does: the first feed after the
+  upgrade posts every configuration again.
 
 * **The configuration migration writes the 2.1 `drpnode` in `drpnodes`.** om
   does not read `DEFAULT.drpnode`: its node was no longer a drp node. `om

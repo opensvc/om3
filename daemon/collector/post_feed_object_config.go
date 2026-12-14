@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/opensvc/om3/v3/core/client"
@@ -59,8 +60,11 @@ type (
 	// is dumped to the filesystem <var>/collector/config_sent/<fqdn>.json to
 	// populate sent cache after daemon restart.
 	objectConfigSent struct {
-		SentAt   time.Time `json:"sent_at"`
-		Checksum string    `json:"csum"`
+		SentAt time.Time `json:"sent_at"`
+
+		// Checksum is the configSentChecksum of the config sent: the
+		// file, and what the node evaluates of it.
+		Checksum string `json:"csum"`
 
 		path naming.Path
 
@@ -72,6 +76,19 @@ type (
 var (
 	ErrZeroPath = errors.New("zero path")
 )
+
+// configSentChecksum returns the checksum the cache of the configs sent
+// compares: the one of the file, fileChecksum, and the scope and the drp
+// nodes of cfg, which the collector is posted too, and which a label or the
+// nodes of the cluster change while the file stays the same.
+func configSentChecksum(fileChecksum string, cfg instance.Config) string {
+	var drpnodes []string
+	if cfg.ActorConfig != nil {
+		drpnodes = cfg.DRPNodes
+	}
+	s := fileChecksum + "\n" + strings.Join(cfg.Scope, " ") + "\n" + strings.Join(drpnodes, " ")
+	return fmt.Sprintf("%x", md5.Sum([]byte(s)))
+}
 
 // sendObjectConfigChange starts the send of a batch of the queued instance
 // configs, unless one is in flight. The result comes back to the loop
@@ -293,10 +310,11 @@ func objectConfigBody(ctx context.Context, localhost string, p naming.Path, v *m
 	} else {
 		return "", nil, fmt.Errorf("no node to fetch the config from")
 	}
-	// The checksum is the one of the configuration as written, which the
-	// cache of the configs sent compares with the checksum of the instance
-	// config, and the collector is sent it with its secrets hidden.
-	checksum = fmt.Sprintf("%x", md5.Sum(pa.RawConfig))
+	// The checksum is the one of the configuration as written, with what
+	// the node evaluates of it, which the cache of the configs sent
+	// compares with the one of the instance config, and the collector is
+	// sent it with its secrets hidden.
+	checksum = configSentChecksum(fmt.Sprintf("%x", md5.Sum(pa.RawConfig)), config)
 	if pa.RawConfig, err = object.RedactSecrets(pa.RawConfig, p.Kind.String()); err != nil {
 		return "", nil, err
 	}
