@@ -7,7 +7,9 @@
 package pgmetrics
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -24,6 +26,8 @@ import (
 	"github.com/opensvc/om3/v3/util/plog"
 	"github.com/opensvc/om3/v3/util/systemd"
 	"github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
+	"golang.org/x/sys/unix"
 )
 
 var (
@@ -252,17 +256,227 @@ type snapshot struct {
 // client computing rates divides by rather than by the time it scraped at.
 var minInterval = time.Second
 
-// emitter accumulates the const metrics of one walk.
+// emitter accumulates the metrics of one walk.
 type emitter struct {
 	out []prometheus.Metric
 
 	// stacked caches, for the walk, whether a block device has another
 	// stacked on it.
 	stacked map[string]bool
+
+	// buf holds the file read last: the walk reads about ten files a
+	// cgroup, each parsed before the next is read.
+	buf []byte
+
+	// set is the label pairs of the cgroup emitted last. The series of
+	// a cgroup, a hundred of them, share its label values, and so its
+	// pairs, where each series had its own copies.
+	set *labelSet
+
+	// gauges and statPairs are the chunks the series and the label
+	// lists of the stat series are cut from, an allocation a chunk
+	// instead of one a series.
+	gauges    []gauge
+	statPairs []*dto.LabelPair
 }
 
+// labelSet is the label pairs of a cgroup, sorted by label name as the
+// registry expects them, with and without a stat label.
+type labelSet struct {
+	values [5]string
+	pairs  []*dto.LabelPair
+}
+
+// The label names, and where the label pairs sorted by name are in
+// cgroupLabels: namespace, path, rid, scope, subset. The stat label of
+// cgroupStatLabels sorts before subset.
+var (
+	sortedLabelNames = [5]string{"namespace", "path", "rid", "scope", "subset"}
+	sortedLabelIndex = [5]int{1, 2, 4, 0, 3}
+	statLabelName    = "stat"
+	statLabelRank    = 4
+)
+
+// statLabelPairs holds the label pair of each stat name seen: the names
+// are the ones of the kernel, a hundred of them, the same in every cgroup.
+// A pair is never modified once stored.
+var statLabelPairs sync.Map
+
+func statLabelPair(name []byte) *dto.LabelPair {
+	// The lookup converts without allocating, the store clones.
+	if v, ok := statLabelPairs.Load(string(name)); ok {
+		return v.(*dto.LabelPair)
+	}
+	s := string(name)
+	v, _ := statLabelPairs.LoadOrStore(s, &dto.LabelPair{Name: &statLabelName, Value: &s})
+	return v.(*dto.LabelPair)
+}
+
+// labelSetOf returns the label pairs of the cgroup labels names, the one
+// made last when it is of the same cgroup.
+func (e *emitter) labelSetOf(labels []string) *labelSet {
+	if len(labels) != len(cgroupLabels) {
+		panic(fmt.Sprintf("pgmetrics: %d label values, want %d", len(labels), len(cgroupLabels)))
+	}
+	if set := e.set; set != nil && set.values == [5]string(labels) {
+		return set
+	}
+	set := &labelSet{values: [5]string(labels), pairs: make([]*dto.LabelPair, len(labels))}
+	for i, j := range sortedLabelIndex {
+		set.pairs[i] = &dto.LabelPair{Name: &sortedLabelNames[i], Value: &set.values[j]}
+	}
+	e.set = set
+	return set
+}
+
+// gauge is a series of the walk: a prometheus.Metric that shares its label
+// pairs with the other series of its cgroup. It is not modified once made,
+// as the const metrics it replaces, so two scrapes can share a snapshot.
+type gauge struct {
+	desc  *prometheus.Desc
+	pairs []*dto.LabelPair
+	value float64
+}
+
+func (g *gauge) Desc() *prometheus.Desc { return g.desc }
+
+func (g *gauge) Write(out *dto.Metric) error {
+	v := g.value
+	out.Label = g.pairs
+	out.Gauge = &dto.Gauge{Value: &v}
+	return nil
+}
+
+func (e *emitter) add(desc *prometheus.Desc, v float64, pairs []*dto.LabelPair) {
+	if len(e.gauges) == 0 {
+		e.gauges = make([]gauge, 512)
+	}
+	g := &e.gauges[0]
+	e.gauges = e.gauges[1:]
+	g.desc, g.pairs, g.value = desc, pairs, v
+	e.out = append(e.out, g)
+}
+
+// gauge emits a series of a desc with the cgroup labels, or with no label
+// that is not constant, as collectedAtDesc.
 func (e *emitter) gauge(desc *prometheus.Desc, v float64, labels ...string) {
-	e.out = append(e.out, prometheus.MustNewConstMetric(desc, prometheus.GaugeValue, v, labels...))
+	if len(labels) != len(cgroupLabels) {
+		e.out = append(e.out, prometheus.MustNewConstMetric(desc, prometheus.GaugeValue, v, labels...))
+		return
+	}
+	e.add(desc, v, e.labelSetOf(labels).pairs)
+}
+
+// statGauge emits a series of a desc with the cgroup labels and the stat
+// one.
+func (e *emitter) statGauge(desc *prometheus.Desc, v float64, stat []byte, labels ...string) {
+	set := e.labelSetOf(labels)
+	n := len(set.pairs) + 1
+	if len(e.statPairs) < n {
+		e.statPairs = make([]*dto.LabelPair, 512*n)
+	}
+	pairs := e.statPairs[:n:n]
+	e.statPairs = e.statPairs[n:]
+	copy(pairs, set.pairs[:statLabelRank])
+	pairs[statLabelRank] = statLabelPair(stat)
+	copy(pairs[statLabelRank+1:], set.pairs[statLabelRank:])
+	e.add(desc, v, pairs)
+}
+
+// read returns the content of the file name of the directory open as dirfd,
+// valid until the next read: nothing parsed from it is kept, but as a copy.
+//
+// The files of a cgroup are read with the file descriptor of its directory,
+// into the buffer of the walk: a path, a file and a buffer were allocated
+// for each of them.
+func (e *emitter) read(dirfd int, name string) ([]byte, error) {
+	fd, err := retryEINTR(func() (int, error) {
+		return unix.Openat(dirfd, name, unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = unix.Close(fd) }()
+	if e.buf == nil {
+		e.buf = make([]byte, 0, 8192)
+	}
+	b := e.buf[:0]
+	for {
+		if len(b) == cap(b) {
+			b = append(b, 0)[:len(b)]
+		}
+		n, err := retryEINTR(func() (int, error) {
+			return unix.Read(fd, b[len(b):cap(b)])
+		})
+		if err != nil {
+			e.buf = b[:0]
+			return nil, err
+		}
+		if n <= 0 {
+			break
+		}
+		b = b[:len(b)+n]
+	}
+	e.buf = b[:0]
+	return b, nil
+}
+
+func retryEINTR(fn func() (int, error)) (int, error) {
+	for {
+		n, err := fn()
+		if !errors.Is(err, unix.EINTR) {
+			return n, err
+		}
+	}
+}
+
+// openDir opens the directory of a cgroup, for read.
+func openDir(path string) (int, error) {
+	return retryEINTR(func() (int, error) {
+		return unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	})
+}
+
+// nextLine cuts the first line of b.
+func nextLine(b []byte) (line, rest []byte) {
+	if i := bytes.IndexByte(b, '\n'); i >= 0 {
+		return b[:i], b[i+1:]
+	}
+	return b, nil
+}
+
+// nextField cuts the first field of b, as strings.Fields does for the
+// spaces and the tabs.
+func nextField(b []byte) (field, rest []byte) {
+	i := 0
+	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\r') {
+		i++
+	}
+	j := i
+	for j < len(b) && b[j] != ' ' && b[j] != '\t' && b[j] != '\r' {
+		j++
+	}
+	return b[i:j], b[j:]
+}
+
+// parseUintBytes is strconv.ParseUint(s, 10, 64) of the digits of b, with no
+// string made of them.
+func parseUintBytes(b []byte) (uint64, bool) {
+	if len(b) == 0 || len(b) > 20 {
+		return 0, false
+	}
+	var n uint64
+	for _, c := range b {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		d := uint64(c - '0')
+		if n > (math.MaxUint64-d)/10 {
+			return 0, false
+		}
+		n = n*10 + d
+	}
+	return n, true
 }
 
 // detailCollector answers /metrics/pg, walking the cgroup tree when it is
@@ -415,7 +629,7 @@ func otherSlices() []string {
 func collectHost(e *emitter) {
 	labels := []string{scopeHost, "", "", "", ""}
 	if cpuStat, err := readFile(HostCgroupRoot, "cpu.stat"); err == nil {
-		parseCPUStat(e, cpuStat, labels...)
+		parseCPUStat(e, []byte(cpuStat), labels...)
 	} else if usec, err := procStatUsageUsec(); err == nil {
 		e.gauge(cpuUsageDesc, usec, labels...)
 	}
@@ -427,7 +641,7 @@ func collectHost(e *emitter) {
 		e.gauge(memoryMaxDesc, total, labels...)
 	}
 	if ioStat, err := readFile(HostCgroupRoot, "io.stat"); err == nil {
-		parseIOStat(e, ioStat, labels...)
+		parseIOStat(e, []byte(ioStat), labels...)
 	}
 	if loadavg, err := readFile(ProcRoot, "loadavg"); err == nil {
 		// "0.10 0.20 0.30 <running>/<total> <last pid>"
@@ -548,10 +762,15 @@ func (m *Manager) unregisterMetrics() {
 func collectCgroupMetrics(e *emitter, full bool, cgroupPath string, labels ...string) (memoryUtilization float64) {
 	// Read memory.current and memory.max first: they are the only files
 	// the hint walk opens, and the ratio is computed from them.
+	dirfd, err := openDir(cgroupPath)
+	if err != nil {
+		return 0
+	}
+	defer func() { _ = unix.Close(dirfd) }()
 	var memCurrentVal, memMaxVal float64
 	var haveCurrent, haveMax bool
-	if memCurrent, err := readFile(cgroupPath, "memory.current"); err == nil {
-		if val, err := parseUint(memCurrent); err == nil {
+	if memCurrent, err := e.read(dirfd, "memory.current"); err == nil {
+		if val, err := parseUint(string(memCurrent)); err == nil {
 			if full {
 				e.gauge(memoryCurrentDesc, float64(val), labels...)
 			}
@@ -560,8 +779,8 @@ func collectCgroupMetrics(e *emitter, full bool, cgroupPath string, labels ...st
 	}
 
 	// Read memory.max
-	if memMax, err := readFile(cgroupPath, "memory.max"); err == nil {
-		if val, err := parseLimit(memMax); err == nil {
+	if memMax, err := e.read(dirfd, "memory.max"); err == nil {
+		if val, err := parseLimit(string(memMax)); err == nil {
 			if full {
 				e.gauge(memoryMaxDesc, val, labels...)
 			}
@@ -576,27 +795,27 @@ func collectCgroupMetrics(e *emitter, full bool, cgroupPath string, labels ...st
 	}
 
 	// Read cpu.stat
-	if cpuStat, err := readFile(cgroupPath, "cpu.stat"); err == nil {
+	if cpuStat, err := e.read(dirfd, "cpu.stat"); err == nil {
 		parseCPUStat(e, cpuStat, labels...)
 	}
 
 	// Read memory.stat
-	if memStat, err := readFile(cgroupPath, "memory.stat"); err == nil {
+	if memStat, err := e.read(dirfd, "memory.stat"); err == nil {
 		parseMemoryStat(e, memStat, labels...)
 	}
 
 	// Read cpu.weight. The files read here are those of the unified
 	// hierarchy alone, the only one collected: see isUnified.
-	if cpuWeight, err := readFile(cgroupPath, "cpu.weight"); err == nil {
-		if val, err := parseUint(cpuWeight); err == nil {
+	if cpuWeight, err := e.read(dirfd, "cpu.weight"); err == nil {
+		if val, err := parseUint(string(cpuWeight)); err == nil {
 			e.gauge(cpuWeightDesc, float64(val), labels...)
 		}
 	}
 
 	// Read cpu.max, which carries the quota and the period in one file,
 	// both in microseconds.
-	if cpuMax, err := readFile(cgroupPath, "cpu.max"); err == nil {
-		if quota, period, err := parseCPUMax(cpuMax); err == nil {
+	if cpuMax, err := e.read(dirfd, "cpu.max"); err == nil {
+		if quota, period, err := parseCPUMax(string(cpuMax)); err == nil {
 			e.gauge(cpuQuotaDesc, quota, labels...)
 			e.gauge(cpuPeriodDesc, period, labels...)
 		}
@@ -606,11 +825,11 @@ func collectCgroupMetrics(e *emitter, full bool, cgroupPath string, labels ...st
 	// cpuset.cpus where there is no effective one. An empty cpuset.cpus
 	// is the cpus of the parent, not none: no series rather than a zero.
 	for _, name := range []string{"cpuset.cpus.effective", "cpuset.cpus"} {
-		cpusetCPUs, err := readFile(cgroupPath, name)
+		cpusetCPUs, err := e.read(dirfd, name)
 		if err != nil {
 			continue
 		}
-		if count := countCPUs(strings.TrimSpace(cpusetCPUs)); count > 0 {
+		if count := countCPUs(strings.TrimSpace(string(cpusetCPUs))); count > 0 {
 			e.gauge(cpuCpusDesc, float64(count), labels...)
 		}
 		break
@@ -619,18 +838,18 @@ func collectCgroupMetrics(e *emitter, full bool, cgroupPath string, labels ...st
 	// Read io.stat (cgroup v2), whose devices the io controller of the
 	// cgroup accounts, and pids.current. A cgroup whose controller is not
 	// enabled has neither file, and no series rather than a zero.
-	if ioStat, err := readFile(cgroupPath, "io.stat"); err == nil {
+	if ioStat, err := e.read(dirfd, "io.stat"); err == nil {
 		parseIOStat(e, ioStat, labels...)
 	}
-	if pids, err := readFile(cgroupPath, "pids.current"); err == nil {
-		if val, err := parseUint(pids); err == nil {
+	if pids, err := e.read(dirfd, "pids.current"); err == nil {
+		if val, err := parseUint(string(pids)); err == nil {
 			e.gauge(tasksDesc, float64(val), labels...)
 		}
 	}
 
 	// Read io.weight
-	if ioWeight, err := readFile(cgroupPath, "io.weight"); err == nil {
-		if val, err := parseIOWeight(ioWeight); err == nil {
+	if ioWeight, err := e.read(dirfd, "io.weight"); err == nil {
+		if val, err := parseIOWeight(string(ioWeight)); err == nil {
 			e.gauge(blkioWeightDesc, float64(val), labels...)
 		}
 	}
@@ -638,25 +857,19 @@ func collectCgroupMetrics(e *emitter, full bool, cgroupPath string, labels ...st
 	return memoryUtilization
 }
 
-func parseCPUStat(e *emitter, content string, labels ...string) {
-	lines := strings.Split(content, "\n")
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		parts := strings.Fields(line)
-		if len(parts) < 2 {
-			continue
-		}
-		statName := parts[0]
-		statValue, err := parseUint(parts[1])
-		if err != nil {
+func parseCPUStat(e *emitter, content []byte, labels ...string) {
+	for len(content) > 0 {
+		var line []byte
+		line, content = nextLine(content)
+		statName, rest := nextField(line)
+		value, _ := nextField(rest)
+		statValue, ok := parseUintBytes(value)
+		if !ok {
 			continue
 		}
 
 		// Set the specific metric based on stat name
-		switch statName {
+		switch string(statName) {
 		case "usage_usec":
 			e.gauge(cpuUsageDesc, float64(statValue), labels...)
 		case "user_usec":
@@ -665,7 +878,7 @@ func parseCPUStat(e *emitter, content string, labels ...string) {
 			e.gauge(cpuSystemUsageDesc, float64(statValue), labels...)
 		default:
 			// Other CPU stats
-			e.gauge(cpuStatDesc, float64(statValue), append(labels, statName)...)
+			e.statGauge(cpuStatDesc, float64(statValue), statName, labels...)
 		}
 	}
 }
@@ -679,23 +892,28 @@ func parseCPUStat(e *emitter, content string, labels ...string) {
 // the device, or of one of its partitions, names them. The stacks the kernel
 // does not record there, drbd over its backing device, a loop device over a
 // file, are counted at both levels.
-func parseIOStat(e *emitter, content string, labels ...string) {
+func parseIOStat(e *emitter, content []byte, labels ...string) {
 	var rbytes, wbytes, rios, wios uint64
-	for _, line := range strings.Split(content, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 2 || e.isStacked(fields[0]) {
+	for len(content) > 0 {
+		var line, dev, field []byte
+		line, content = nextLine(content)
+		dev, line = nextField(line)
+		if field, _ = nextField(line); len(field) == 0 || e.isStacked(dev) {
 			continue
 		}
-		for _, field := range fields[1:] {
-			k, v, ok := strings.Cut(field, "=")
+		for {
+			if field, line = nextField(line); len(field) == 0 {
+				break
+			}
+			k, v, ok := bytes.Cut(field, []byte{'='})
 			if !ok {
 				continue
 			}
-			n, err := parseUint(v)
-			if err != nil {
+			n, ok := parseUintBytes(v)
+			if !ok {
 				continue
 			}
-			switch k {
+			switch string(k) {
 			case "rbytes":
 				rbytes += n
 			case "wbytes":
@@ -716,10 +934,12 @@ func parseIOStat(e *emitter, content string, labels ...string) {
 // isStacked says another block device is stacked on the device dev, a
 // "<major>:<minor>": its holders directory, or the one of a partition of it,
 // is not empty.
-func (e *emitter) isStacked(dev string) bool {
-	if v, ok := e.stacked[dev]; ok {
+func (e *emitter) isStacked(devName []byte) bool {
+	if v, ok := e.stacked[string(devName)]; ok {
 		return v
 	}
+	// A copy: devName is of the read buffer.
+	dev := string(devName)
 	if e.stacked == nil {
 		e.stacked = make(map[string]bool)
 	}
@@ -746,62 +966,56 @@ func hasEntries(dir string) bool {
 	return err == nil && len(entries) > 0
 }
 
-func parseMemoryStat(e *emitter, content string, labels ...string) {
-	// Page-based memory statistics (in pages, not bytes)
-	// These are page counters that should have the _pages suffix
-	pageStats := map[string]bool{
-		"workingset_refault_anon":  true,
-		"workingset_refault_file":  true,
-		"workingset_activate_anon": true,
-		"workingset_activate_file": true,
-		"workingset_restore_anon":  true,
-		"workingset_restore_file":  true,
-		"workingset_nodereclaim":   true,
-		"pgscan":                   true,
-		"pgsteal":                  true,
-		"pgscan_kswapd":            true,
-		"pgscan_direct":            true,
-		"pgscan_khugepaged":        true,
-		"pgsteal_kswapd":           true,
-		"pgsteal_direct":           true,
-		"pgsteal_khugepaged":       true,
-		"pgfault":                  true,
-		"pgmajfault":               true,
-		"pgrefill":                 true,
-		"pgactivate":               true,
-		"pgdeactivate":             true,
-		"pglazyfree":               true,
-		"pglazyfreed":              true,
-		"zswpin":                   true,
-		"zswpout":                  true,
-		"zswpwb":                   true,
-		"thp_fault_alloc":          true,
-		"thp_collapse_alloc":       true,
-		"thp_swpout":               true,
-		"thp_swpout_fallback":      true,
-	}
+// pageStats is the page-based memory statistics (in pages, not bytes):
+// page counters that have the _pages suffix.
+var pageStats = map[string]bool{
+	"workingset_refault_anon":  true,
+	"workingset_refault_file":  true,
+	"workingset_activate_anon": true,
+	"workingset_activate_file": true,
+	"workingset_restore_anon":  true,
+	"workingset_restore_file":  true,
+	"workingset_nodereclaim":   true,
+	"pgscan":                   true,
+	"pgsteal":                  true,
+	"pgscan_kswapd":            true,
+	"pgscan_direct":            true,
+	"pgscan_khugepaged":        true,
+	"pgsteal_kswapd":           true,
+	"pgsteal_direct":           true,
+	"pgsteal_khugepaged":       true,
+	"pgfault":                  true,
+	"pgmajfault":               true,
+	"pgrefill":                 true,
+	"pgactivate":               true,
+	"pgdeactivate":             true,
+	"pglazyfree":               true,
+	"pglazyfreed":              true,
+	"zswpin":                   true,
+	"zswpout":                  true,
+	"zswpwb":                   true,
+	"thp_fault_alloc":          true,
+	"thp_collapse_alloc":       true,
+	"thp_swpout":               true,
+	"thp_swpout_fallback":      true,
+}
 
-	lines := strings.Split(content, "\n")
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		parts := strings.Fields(line)
-		if len(parts) < 2 {
-			continue
-		}
-		statName := parts[0]
-		statValue, err := parseUint(parts[1])
-		if err != nil {
+func parseMemoryStat(e *emitter, content []byte, labels ...string) {
+	for len(content) > 0 {
+		var line []byte
+		line, content = nextLine(content)
+		statName, rest := nextField(line)
+		value, _ := nextField(rest)
+		statValue, ok := parseUintBytes(value)
+		if !ok {
 			continue
 		}
 
 		// Route to appropriate metric based on whether it's page-based or byte-based
-		if pageStats[statName] {
-			e.gauge(memoryStatPagesDesc, float64(statValue), append(labels, statName)...)
+		if pageStats[string(statName)] {
+			e.statGauge(memoryStatPagesDesc, float64(statValue), statName, labels...)
 		} else {
-			e.gauge(memoryStatDesc, float64(statValue), append(labels, statName)...)
+			e.statGauge(memoryStatDesc, float64(statValue), statName, labels...)
 		}
 	}
 }
