@@ -28,3 +28,20 @@ func TestExpandIsStable(t *testing.T) {
 		assert.Equal(t, want, l)
 	}
 }
+
+// The nodes a label selects come sorted, the same at every evaluation, and an
+// explicit list keeps its order.
+func TestExpandOfALabelIsStable(t *testing.T) {
+	drp := nodesinfo.T{Labels: map[string]string{"site": "drp"}}
+	info := nodesinfo.M{
+		"n6": drp, "n3": drp, "n1": {}, "n5": drp, "n2": drp, "n4": drp,
+	}
+	for i := 0; i < 50; i++ {
+		l, err := New("site=drp", WithNodesInfo(info)).Expand()
+		require.NoError(t, err)
+		assert.Equal(t, []string{"n2", "n3", "n4", "n5", "n6"}, l)
+	}
+	l, err := New("n4 n2", WithNodesInfo(info)).Expand()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"n4", "n2"}, l)
+}

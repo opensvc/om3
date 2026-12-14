@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/core/xconfig"
 )
 
 func clusterMigrationOf(t *testing.T, config string) Migration {
@@ -42,7 +43,6 @@ func TestNodeMigrationRenamesAliases(t *testing.T) {
 [node]
 min_avail_mem_pct = 10
 min_avail_swap_pct@n2 = 5
-db_min_ping_interval = 30s
 
 [listener]
 tls_port = 1215
@@ -59,7 +59,6 @@ cmd = /bin/true
 	for from, to := range map[string]string{
 		"node.min_avail_mem_pct":         "node.min_avail_mem",
 		"node.min_avail_swap_pct@n2":     "node.min_avail_swap@n2",
-		"node.db_min_ping_interval":      "node.collector_ping_interval",
 		"listener.tls_port":              "listener.port",
 		"listener.rate_limiter_rate":     "listener.throttle_rate",
 		"listener.rate_limiter_burst@n2": "listener.throttle_burst@n2",
@@ -267,6 +266,8 @@ func TestNodeMigrationRemovedKeywords(t *testing.T) {
 default_mon_format = compact
 dbopensvc = https://collector.example.com
 dbcompliance = https://collector.example.com/init/compliance/call/xmlrpc
+dblogcron = false
+db_update_interval = 600
 
 [reboot]
 schedule = @1d
@@ -275,6 +276,9 @@ pre = yum upgrade -y
 
 [dequeue_actions]
 schedule = @1m
+
+[patches]
+schedule = ~00:00-06:00
 
 [arbitrator#1]
 uri = arb1.example.com
@@ -293,8 +297,9 @@ schedule = @10m
 `)
 	assert.False(t, deleted(m, "reboot"), "the reboot triggers are read")
 	assert.True(t, deleted(m, "dequeue_actions"))
+	assert.True(t, deleted(m, "patches"))
 	assert.False(t, deleted(m, "stats"), "the stats section is read")
-	for _, k := range []string{"node.default_mon_format", "node.dbopensvc", "node.dbcompliance", "reboot.schedule", "reboot.once", "arbitrator#1.timeout", "arbitrator#1.secret", "hb#1.secret"} {
+	for _, k := range []string{"node.default_mon_format", "node.dbopensvc", "node.dbcompliance", "node.dblogcron", "node.db_update_interval", "reboot.schedule", "reboot.once", "arbitrator#1.timeout", "arbitrator#1.secret", "hb#1.secret"} {
 		assert.True(t, unset(m, k), "%s is dropped", k)
 	}
 	assert.False(t, unset(m, "reboot.pre"), "the reboot pre trigger is read")
@@ -397,4 +402,207 @@ uri = arb4.example.com
 	assert.False(t, refusedAbout(m, "arbitrator#2"), "a port is named")
 	assert.False(t, refusedAbout(m, "arbitrator#3"), "an http check names its port in its url")
 	assert.False(t, refusedAbout(m, "arbitrator#4"), "an om uri")
+}
+
+// A configuration naming the collector om feeds ran the actions it queued:
+// om refuses them unless collector.actions says otherwise, which is
+// reported, not written. One setting collector.actions decided, and one
+// naming no collector, as the v2 node.dbopensvc om ignores, has nothing to
+// decide.
+func TestNodeMigrationReportsTheCollectorActions(t *testing.T) {
+	for _, config := range []string{
+		"[node]\ncollector = https://collector.example.com\n",
+		"[collector]\nurl = https://collector.example.com\n",
+		"[collector]\nfeeder = https://feeder.example.com\n",
+	} {
+		m := clusterMigrationOf(t, config)
+		assert.True(t, refusedAbout(m, "set collector.actions = true"), "%s: %v", config, m.Refusals)
+	}
+	for _, config := range []string{
+		"[collector]\nurl = https://collector.example.com\nactions = false\n",
+		"[collector]\nurl = https://collector.example.com\nactions = true\n",
+		"[node]\ndbopensvc = https://collector.example.com\n",
+		"[cluster]\nname = c1\n",
+	} {
+		m := clusterMigrationOf(t, config)
+		assert.False(t, refusedAbout(m, "collector.actions"), "%s: %v", config, m.Refusals)
+	}
+}
+
+// The collector keywords of the node section, and their v2 names, move to
+// the collector section. One set for a node is dropped: none of them is
+// scopable, so om does not read it, and the collector keyword it would
+// become would refuse the commit of the migration.
+func TestNodeMigrationMovesTheCollectorKeywords(t *testing.T) {
+	m := clusterMigrationOf(t, `
+[node]
+collector = https://collector.example.com
+collector_feeder = https://collector.example.com/feeder
+collector_server = https://collector.example.com/server
+collector_timeout = 8
+collector_timeout@n2 = 12
+db_min_ping_interval = 120
+db_min_update_interval = 30
+`)
+	for from, to := range map[string]string{
+		"node.collector":              "collector.url",
+		"node.collector_feeder":       "collector.feeder",
+		"node.collector_server":       "collector.server",
+		"node.collector_timeout":      "collector.timeout",
+		"node.db_min_ping_interval":   "collector.ping_interval",
+		"node.db_min_update_interval": "collector.status_delay",
+	} {
+		assert.True(t, unset(m, from), "%s is dropped", from)
+		_, ok := setOf(m, to)
+		assert.True(t, ok, "%s is set", to)
+	}
+	for k, v := range map[string]string{
+		"collector.url":           "https://collector.example.com",
+		"collector.timeout":       "8",
+		"collector.ping_interval": "120",
+	} {
+		got, _ := setOf(m, k)
+		assert.Equal(t, v, got, k)
+	}
+	_, ok := setOf(m, "node.collector_ping_interval")
+	assert.False(t, ok, "the alias is not written under the deprecated name")
+	assert.True(t, unset(m, "node.collector_timeout@n2"), "a scoped keyword is dropped")
+	for _, op := range m.Sets {
+		assert.NotContains(t, op.Key.Option, "@", "%s: a collector keyword is not scopable", op.Key)
+	}
+	assert.True(t, notedAbout(m, "the node configurations setting a node.collector* keyword"), "%v", m.Notes)
+}
+
+// What om does not read is dropped, not moved: a node keyword beside the
+// collector one it reads, a v2 name beside the deprecated name, and a
+// scoped node keyword. A scoped collector keyword is not this rule's.
+func TestNodeMigrationCollectorKeywordsOmDoesNotRead(t *testing.T) {
+	m := clusterMigrationOf(t, `
+[node]
+collector = https://old.example.com
+collector_ping_interval = 90
+db_min_ping_interval = 120
+collector_status_delay@n2 = 20
+collector_timeout = 8
+
+[collector]
+url = https://collector.example.com
+timeout@n2 = 3
+`)
+	for _, k := range []string{"node.collector", "node.db_min_ping_interval", "node.collector_status_delay@n2"} {
+		assert.True(t, unset(m, k), "%s is dropped", k)
+	}
+	assert.False(t, unset(m, "collector.timeout@n2"))
+	for _, k := range []string{"collector.url", "collector.status_delay@n2"} {
+		_, ok := setOf(m, k)
+		assert.False(t, ok, "%s is not written", k)
+	}
+	v, _ := setOf(m, "collector.ping_interval")
+	assert.Equal(t, "90", v, "the deprecated name is read before the v2 one")
+	v, _ = setOf(m, "collector.timeout")
+	assert.Equal(t, "8", v)
+}
+
+func notedAbout(m Migration, s string) bool {
+	for _, note := range m.Notes {
+		if strings.Contains(note, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// A node configuration is migrated beside the cluster one, which om merges
+// with it: a node keyword the collector section of the cluster
+// configuration shadows is dropped, not written where it would override
+// it, and one the node configuration reads, over the cluster one, is moved
+// there, where it still overrides the cluster one.
+func TestNodeMigrationCollectorKeywordsBesideTheCluster(t *testing.T) {
+	migrate := func(node, cluster string) Migration {
+		t.Helper()
+		n, err := NewNode(WithConfigData([]byte(node)), WithVolatile(true))
+		require.NoError(t, err)
+		c, err := newCcfg(naming.Cluster, WithConfigData([]byte(cluster)), WithVolatile(true))
+		require.NoError(t, err)
+		return MigrateNodeConfigBeside(n.Config(), c.Config())
+	}
+
+	m := migrate("[node]\ncollector = https://stale.example.com\ncollector_timeout = 8\n", "[collector]\nurl = https://good.example.com\n")
+	assert.True(t, unset(m, "node.collector"))
+	_, ok := setOf(m, "collector.url")
+	assert.False(t, ok, "the url of the cluster configuration is read: %v", m.Sets)
+	assert.True(t, notedAbout(m, "om reads collector.url of the cluster configuration"), "%v", m.Notes)
+	v, _ := setOf(m, "collector.timeout")
+	assert.Equal(t, "8", v, "the cluster configuration sets no timeout")
+	assert.False(t, notedAbout(m, "migrate first"), "a node configuration is not the cluster one")
+
+	m = migrate("[node]\ncollector = https://node.example.com\n", "[node]\ncollector = https://cluster.example.com\n")
+	v, _ = setOf(m, "collector.url")
+	assert.Equal(t, "https://node.example.com", v, "the key of the node configuration wins over the cluster one")
+
+	m = migrate("[node]\ndb_min_ping_interval = 120\n", "[node]\ncollector_ping_interval = 90\n")
+	assert.True(t, unset(m, "node.db_min_ping_interval"))
+	_, ok = setOf(m, "collector.ping_interval")
+	assert.False(t, ok, "om reads the deprecated name of the cluster configuration before the v2 one")
+}
+
+// A node configuration is reported with the cluster one, as om merges them:
+// either may name the collector, and either set collector.actions.
+func TestNodeMigrationReportsTheCollectorActionsBesideTheCluster(t *testing.T) {
+	migrate := func(node, cluster string) Migration {
+		t.Helper()
+		n, err := NewNode(WithConfigData([]byte(node)), WithVolatile(true))
+		require.NoError(t, err)
+		c, err := newCcfg(naming.Cluster, WithConfigData([]byte(cluster)), WithVolatile(true))
+		require.NoError(t, err)
+		return MigrateNodeConfigBeside(n.Config(), c.Config())
+	}
+	for _, c := range []struct {
+		name, node, cluster string
+		reported            string
+	}{
+		{
+			name:     "the cluster names the collector",
+			node:     "[node]\nenv = PRD\n",
+			cluster:  "[collector]\nurl = https://c.example.com\n",
+			reported: "collector.url of the cluster configuration names a collector",
+		},
+		{
+			name:     "the node names the collector",
+			node:     "[node]\ncollector = https://c.example.com\n",
+			cluster:  "[cluster]\nname = c1\n",
+			reported: "node.collector names a collector",
+		},
+		{
+			name:    "the cluster sets actions",
+			node:    "[node]\ncollector = https://c.example.com\n",
+			cluster: "[collector]\nactions = true\n",
+		},
+		{
+			name:    "the node sets actions",
+			node:    "[collector]\nactions = false\n",
+			cluster: "[collector]\nurl = https://c.example.com\n",
+		},
+		{
+			name:    "no collector",
+			node:    "[node]\nenv = PRD\n",
+			cluster: "[cluster]\nname = c1\n",
+		},
+	} {
+		m := migrate(c.node, c.cluster)
+		if c.reported == "" {
+			assert.False(t, refusedAbout(m, "collector.actions"), "%s: %v", c.name, m.Refusals)
+		} else {
+			assert.True(t, refusedAbout(m, c.reported), "%s: %v", c.name, m.Refusals)
+		}
+	}
+	m := MigrateNodeConfigBeside(mustNodeConfig(t, "[node]\nenv = PRD\n"), nil)
+	assert.False(t, refusedAbout(m, "collector.actions"), "no cluster configuration: %v", m.Refusals)
+}
+
+func mustNodeConfig(t *testing.T, s string) *xconfig.T {
+	t.Helper()
+	n, err := NewNode(WithConfigData([]byte(s)), WithVolatile(true))
+	require.NoError(t, err)
+	return n.Config()
 }

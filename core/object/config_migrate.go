@@ -38,6 +38,12 @@ type (
 		// Refusals is what a rule recognized and could not write, with the
 		// reason. A configuration keeps what nothing can migrate for it.
 		Refusals []string
+
+		// cluster is the cluster configuration a node configuration is
+		// migrated beside, which om reads with it, merged: nil when it is
+		// not known, or when the configuration migrated is the cluster
+		// one.
+		cluster *xconfig.T
 	}
 
 	// MigrationRule is one change of shape a configuration written for an
@@ -104,6 +110,47 @@ var ObjectMigrationRules = MigrationRules{
 			"A task is left alone when the DEFAULT section sets log, the value its tasks read.",
 		apply: migrateTaskLog,
 	},
+	{
+		Doc: "The drpnode keyword of v2, which om does not read, is written first in drpnodes, " +
+			"moved there when drpnodes lists it already: the collector reads the first of the drpnodes as the drpnode. " +
+			"A drpnode set for a node is reported and kept: drpnodes reads the node the scope gives it.",
+		apply: migrateDRPNode,
+	},
+}
+
+// migrateDRPNode writes the drpnode of v2 first in drpnodes, moved there
+// when the drp nodes list it already: the collector is posted the first of
+// the drp nodes as the drp node, as v2 posted its drpnode. om reads no
+// drpnode: kept, it would only be reported as unknown, and its node would no
+// longer be a drp node. The order of the drp nodes changes nothing else om
+// does.
+func migrateDRPNode(cfg *xconfig.T, m *Migration) {
+	for _, option := range cfg.Keys("DEFAULT") {
+		base, scope := cutScope(option)
+		if base != "drpnode" {
+			continue
+		}
+		k := key.New("DEFAULT", option)
+		if scope != "" {
+			m.Refusals = append(m.Refusals, fmt.Sprintf("%s is kept: om reads no drpnode, set drpnodes@%s with the node first", k, scope))
+			continue
+		}
+		m.Unsets = append(m.Unsets, k)
+		node := strings.TrimSpace(rawValue(cfg, k))
+		drpnodesKey := key.New("DEFAULT", "drpnodes")
+		drpnodes := strings.Fields(rawValue(cfg, drpnodesKey))
+		switch {
+		case node == "":
+			m.Notes = append(m.Notes, fmt.Sprintf("%s is dropped: it names no node", k))
+		case len(drpnodes) > 0 && drpnodes[0] == node:
+			m.Notes = append(m.Notes, fmt.Sprintf("%s is dropped: %s lists %s first already", k, drpnodesKey, node))
+		default:
+			others := slices.DeleteFunc(drpnodes, func(s string) bool { return s == node })
+			value := strings.Join(append([]string{node}, others...), " ")
+			m.Sets = append(m.Sets, set("DEFAULT", "drpnodes", value))
+			m.Notes = append(m.Notes, fmt.Sprintf("%s becomes %s = %s", k, drpnodesKey, value))
+		}
+	}
 }
 
 // reportRegistryCreds reports the containers and the tasks pulling with the
@@ -502,6 +549,18 @@ func MigrateNodeConfig(cfg *xconfig.T) Migration {
 	return NodeMigrationRules.Apply(cfg)
 }
 
+// MigrateNodeConfigBeside returns the migration of the configuration cfg of
+// a node read with the cluster configuration cluster, as om reads them,
+// merged: a keyword of cfg the cluster configuration shadows is not written
+// where om would read it.
+func MigrateNodeConfigBeside(cfg, cluster *xconfig.T) Migration {
+	m := Migration{cluster: cluster}
+	for _, rule := range NodeMigrationRules {
+		rule.apply(cfg, &m)
+	}
+	return m
+}
+
 // tmpfsSizeRegexp matches the size option of a tmpfs mount, as the kernel
 // parses it: a number of bytes, or of kibi, mebi, gibi, tebi, pebi or exbi
 // bytes. A share of the memory, "50%", is a size too, and one om cannot say.
@@ -593,7 +652,7 @@ func migrateTmpfsMountOption(cfg *xconfig.T, m *Migration, section, scope string
 				continue
 			}
 			m.Sets = append(m.Sets, set(section, scoped("mode"), value))
-			m.Notes = append(m.Notes, fmt.Sprintf("%s: %s of %s is the mode keyword now", section, opt, mntOptKey))
+			m.Notes = append(m.Notes, fmt.Sprintf("%s: %s of %s becomes the mode keyword", section, opt, mntOptKey))
 			changed = true
 		case "":
 		default:

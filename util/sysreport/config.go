@@ -4,15 +4,12 @@ import (
 	"archive/tar"
 	"bufio"
 	"bytes"
-	"crypto/md5"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -40,6 +37,10 @@ type (
 		sender       Sender
 		force        bool
 
+		// redact returns the content of a file to report with its secrets
+		// hidden, see SetRedact.
+		redact Redactor
+
 		// variable
 		changed      map[string]interface{}
 		full         map[string]interface{}
@@ -53,6 +54,10 @@ type (
 		expanded map[string]string
 	}
 )
+
+// Redactor returns the content b of the file path with the secrets it holds
+// hidden, as it is to be reported. An error has the file not reported.
+type Redactor func(path string, b []byte) ([]byte, error)
 
 // Sender sends a report to the collector.
 type Sender interface {
@@ -88,6 +93,12 @@ func New(etcDir, varDir string) *T {
 		},
 	}
 	return t
+}
+
+// SetRedact sets the function hiding the secrets of each file collected
+// before it is reported: the configuration files of the agent hold some.
+func (t *T) SetRedact(f Redactor) {
+	t.redact = f
 }
 
 func (t *T) SetForce(v bool) {
@@ -230,7 +241,14 @@ func (t *T) collectFile(path string) error {
 	if err != nil {
 		return fmt.Errorf("collect file: %w", err)
 	}
-	buff = obfuscateClusterSecret(dest, buff)
+	if t.redact != nil {
+		if buff, err = t.redact(path, buff); err != nil {
+			// Reported as it is, the file could hand its secrets to
+			// the collector: it is not reported at all.
+			srLog.Warn().Err(err).Str("path", path).Msg("not collected: its secrets can not be hidden")
+			return nil
+		}
+	}
 	if err := t.write(dest, buff); err != nil {
 		return err
 	}
@@ -244,26 +262,6 @@ func (t *T) collectFile(path string) error {
 	srLog.Debug().Str("path", path).Msg("Collected")
 	t.full[path] = nil
 	return nil
-}
-
-func obfuscateClusterSecret(path string, buff []byte) []byte {
-	if filepath.Base(path) != "cluster.conf" {
-		return buff
-	}
-	r := regexp.MustCompile(`secret.*=\s*([0-9A-Fa-f]+)`)
-	matches := r.FindAllSubmatch(buff, -1)
-	if matches == nil {
-		return buff
-	}
-	for _, match := range matches {
-		secret := match[1]
-		sum := md5.Sum(secret)
-		obfuscated := []byte("hexdigest-" + hex.EncodeToString(sum[:]))
-		r := regexp.MustCompile(string(secret))
-		buff = r.ReplaceAll(buff, obfuscated)
-		srLog.Debug().Bytes("obfuscated", obfuscated).Msg("obfuscated cluster secret")
-	}
-	return buff
 }
 
 func (t *T) collectCommand(s string) error {

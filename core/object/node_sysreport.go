@@ -10,8 +10,10 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/oc3path"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/util/sysreport"
@@ -43,7 +45,45 @@ func (t Node) ForceSysreport() error {
 func (t Node) newSysreport() *sysreport.T {
 	sr := sysreport.New(rawconfig.Paths.Etc, rawconfig.Paths.Var)
 	sr.SetSender(t)
+	sr.SetRedact(redactSysreportFile)
 	return sr
+}
+
+// redactSysreportFile hides the secrets of a configuration file of the agent
+// before the sysreport sends it to the collector, as config show
+// --redact-secrets does: the values of the keywords declared secret, as
+// node.uuid and cluster.secret, and the keys of the data section of a sec, a
+// usr or another datastore.
+//
+// The configuration files of the agent are the .conf files of its etc
+// directory, cluster.conf, node.conf and the services of the root
+// namespace, the ones of a directory of etc named after a kind, the other
+// objects of the root namespace, as etc/sec/s1.conf, and the ones of its
+// namespaces directory. The other files are sent as they are, as the .conf
+// files of sysreport.conf.d.
+func redactSysreportFile(path string, b []byte) ([]byte, error) {
+	sep := string(filepath.Separator)
+	rel, err := filepath.Rel(rawconfig.Paths.Etc, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+sep) || filepath.Ext(path) != ".conf" {
+		return b, nil
+	}
+	if dir, _, nested := strings.Cut(rel, sep); nested && dir != "namespaces" {
+		if strings.Contains(rel[len(dir)+1:], sep) || naming.ParseKind(dir) == naming.KindInvalid {
+			return b, nil
+		}
+	}
+	var kind string
+	switch rel {
+	case "cluster.conf", "node.conf":
+		// The node keywords, as the api reads them.
+	default:
+		p, err := naming.ConfigFilePath(path)
+		if err != nil {
+			return nil, err
+		}
+		kind = p.Kind.String()
+	}
+	return RedactSecrets(b, kind)
 }
 
 // SendSysreport posts a sysreport to the oc3 feeder, as a multipart form: the

@@ -2,7 +2,7 @@ openapi: 3.0.0
 
 info:
   title: opensvc agent api
-  version: 5.0.0
+  version: 5.0.1
   description: |
     A date-time value carries the offset of the time zone of the node that
     produced it: the dates of a response gathering the data of several nodes,
@@ -11006,6 +11006,13 @@ components:
           $ref: '#/components/schemas/DataStoreConfig'
         drp:
           type: boolean
+        drpnodes:
+          description: |
+            the disaster recovery nodes of the object, in the order of
+            DEFAULT.drpnodes
+          type: array
+          items:
+            type: string
         env:
           type: string
         flex:

@@ -87,6 +87,7 @@ type (
 		App              string           `json:"app,omitempty"`
 		Children         naming.Relations `json:"children,omitempty"`
 		DRP              bool             `json:"drp,omitempty"`
+		DRPNodes         []string         `json:"drpnodes,omitempty"`
 		Env              string           `json:"env,omitempty"`
 		MonitorAction    []MonitorAction  `json:"monitor_action,omitempty"`
 		PreMonitorAction string           `json:"pre_monitor_action,omitempty"`
@@ -273,6 +274,7 @@ func (cfg *ActorConfig) DeepCopy() *ActorConfig {
 	}
 	newCfg := *cfg
 	newCfg.Children = deepcopy.Slice(cfg.Children)
+	newCfg.DRPNodes = deepcopy.Slice(cfg.DRPNodes)
 	newCfg.MonitorAction = deepcopy.Slice(cfg.MonitorAction)
 	newCfg.Parents = deepcopy.Slice(cfg.Parents)
 	newCfg.Subsets = cfg.Subsets.DeepCopy()
@@ -318,7 +320,8 @@ func (cfg *ActorConfig) UsesObject(p naming.Path) bool {
 // The objects the instance and its resources use are compared: they are
 // evaluated for the node, and change with what a reference names, as a
 // node label, while the file does not. So are the images its resources
-// pull, which change with the engine and the prefetch default of the node.
+// pull, which change with the engine and the prefetch default of the node,
+// and the drp nodes, which a label or the nodes of the cluster select.
 func ConfigEqual(a, b *Config) bool {
 	if a.UpdatedAt != b.UpdatedAt {
 		return false
@@ -338,7 +341,18 @@ func ConfigEqual(a, b *Config) bool {
 	if !pullsEqual(a.ActorConfig, b.ActorConfig) {
 		return false
 	}
+	if !slices.Equal(a.drpNodes(), b.drpNodes()) {
+		return false
+	}
 	return true
+}
+
+// drpNodes returns the drp nodes of an actor, nil for the other kinds.
+func (cfg *Config) drpNodes() []string {
+	if cfg.ActorConfig == nil {
+		return nil
+	}
+	return cfg.DRPNodes
 }
 
 // pullsEqual says whether the resources of two actor configurations pull
@@ -411,6 +425,9 @@ func (t Config) Unstructured() map[string]any {
 		m["app"] = t.App
 		m["children"] = t.Children
 		m["drp"] = t.DRP
+		if len(t.DRPNodes) > 0 {
+			m["drpnodes"] = t.DRPNodes
+		}
 		m["env"] = t.Env
 		m["is_disabled"] = t.IsDisabled
 		m["monitor_action"] = t.MonitorAction

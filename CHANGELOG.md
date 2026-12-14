@@ -40,7 +40,77 @@ says the actions an upgrade needs under **Upgrade**.
   it is accepted. A query of a type the zone server does not serve was
   answered REFUSED to any user of the node.
 
+* **The actions of the collector are refused unless allowed.** A node runs the
+  service, node and cluster actions the collector queues for it, as root, only
+  when `collector.actions = true`, a keyword new in this release. Not set or
+  `false`, it takes them and sends the result of each without running it, a
+  failure whose error says the node refused it, and logs each refusal as a
+  warning. `om cluster config migrate` and `om node config migrate` report a
+  configuration naming a collector, by `collector.url`, `collector.feeder`,
+  `collector.server` or their deprecated `node.collector*` forms, and not
+  setting `collector.actions`.
+
+  **Upgrade:** set `collector.actions = true` in the cluster configuration to
+  keep running them on every node, as 3.0.0 and 2.1 did.
+
+* **The configuration migration writes the collector section.** `om cluster
+  config migrate` and `om node config migrate` move the deprecated
+  `node.collector`, `node.collector_feeder`, `node.collector_server`,
+  `node.collector_timeout`, `node.collector_ping_interval` and
+  `node.collector_status_delay`, and the 2.1 `node.db_min_ping_interval` and
+  `node.db_min_update_interval`, to `collector.url`, `collector.feeder`,
+  `collector.server`, `collector.timeout`, `collector.ping_interval` and
+  `collector.status_delay`: they wrote the 2.1 names under the deprecated ones,
+  which the validation warns about. A keyword om does not read is dropped: one
+  beside the one it reads, and one set for a node, as none of these keywords is
+  scopable. `om node config migrate` reads the node configuration with the
+  cluster one, as om merges them: a keyword the collector section of the
+  cluster configuration shadows is dropped, not moved where it would override
+  it. Migrate the node configurations setting `node.collector*` keywords before
+  the cluster one, which can not see them. Both commands also drop
+  `node.dblogcron`, as om reports no action the scheduler starts,
+  `node.db_update_interval` and the `patches` section, which om no longer
+  reads.
+
+* **The default of `node.collector_timeout` is 10s,** as the one of
+  `collector.timeout`, which om reads when neither is set: the timeout of the
+  collector requests is 10s by default, where it was 5s in 2.1.
+
 ### Fixed
+
+* **The collector receives the drp nodes of the svc and vol objects.** The
+  object configuration posted to the collector sets `drpnodes`, the nodes of
+  `DEFAULT.drpnodes` in their order, and `drpnode`, the first of them, as 2.1
+  did; om sent them empty. The instance configuration says `drpnodes` too, in
+  the api 5.0.1, and the posted properties are named `drpnode` and `drpnodes`,
+  no longer `drp_node` and `drp_nodes`, as the feeder api of the collector
+  declares them. The drp nodes a label selects come sorted, the same at every
+  evaluation, as the scope of such a selector does. A configuration is posted
+  again when its scope or its drp nodes change, as a label or the nodes of the
+  cluster change them, not only when its file does: the first feed after the
+  upgrade posts every configuration again.
+
+* **The configuration migration writes the 2.1 `drpnode` in `drpnodes`.** om
+  does not read `DEFAULT.drpnode`: its node was no longer a drp node. `om
+  <path> config migrate` writes it first in `drpnodes`, moved there when
+  `drpnodes` lists it already, and drops it: the collector receives the first
+  of the `drpnodes` as the `drpnode`, as 2.1 sent it. A `drpnode` set for a
+  node is reported and kept.
+
+* **The configuration files sent to the collector hide their secrets.** The
+  sysreport sent the configuration files of the agent as they are, but for a
+  hexadecimal `cluster.secret`, replaced by its md5: `node.uuid`, which the
+  node authenticates to the collector with, the secrets of the `store`
+  sections, and the keys of the data section of a sec, a usr or another
+  datastore, encrypted with the cluster secret, reached the collector. They are
+  now hidden as `config show --redact-secrets` hides them, `cluster.secret`
+  included, written `********`, and a file whose secrets can not be hidden,
+  unparsable, is not sent. The first sysreport after the upgrade sends each of
+  these files again, hidden: the copies the collector received before, and any
+  history it keeps of them, are its own to purge. The configurations of the
+  services and the volumes the daemon sends are hidden the same way: their
+  keywords name the secs holding their secrets, so none is declared secret
+  today, and the values of `[env]` and `environment` are sent as written.
 
 * **An instance action on a node without the configuration of the object
   is refused, not accepted and failed in silence.** An action asked of

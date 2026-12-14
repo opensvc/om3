@@ -12,11 +12,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/opensvc/om3/v3/core/client"
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/oc3path"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/daemon/api"
@@ -35,8 +37,8 @@ type (
 		Topology string `json:"topology"`
 
 		Scope    []string `json:"scope"`
-		DrpNode  string   `json:"drp_node"`
-		DrpNodes []string `json:"drp_nodes"`
+		DrpNode  string   `json:"drpnode"`
+		DrpNodes []string `json:"drpnodes"`
 
 		FlexMin    int `json:"flex_min"`
 		FlexMax    int `json:"flex_max"`
@@ -58,8 +60,11 @@ type (
 	// is dumped to the filesystem <var>/collector/config_sent/<fqdn>.json to
 	// populate sent cache after daemon restart.
 	objectConfigSent struct {
-		SentAt   time.Time `json:"sent_at"`
-		Checksum string    `json:"csum"`
+		SentAt time.Time `json:"sent_at"`
+
+		// Checksum is the configSentChecksum of the config sent: the
+		// file, and what the node evaluates of it.
+		Checksum string `json:"csum"`
 
 		path naming.Path
 
@@ -71,6 +76,19 @@ type (
 var (
 	ErrZeroPath = errors.New("zero path")
 )
+
+// configSentChecksum returns the checksum the cache of the configs sent
+// compares: the one of the file, fileChecksum, and the scope and the drp
+// nodes of cfg, which the collector is posted too, and which a label or the
+// nodes of the cluster change while the file stays the same.
+func configSentChecksum(fileChecksum string, cfg instance.Config) string {
+	var drpnodes []string
+	if cfg.ActorConfig != nil {
+		drpnodes = cfg.DRPNodes
+	}
+	s := fileChecksum + "\n" + strings.Join(cfg.Scope, " ") + "\n" + strings.Join(drpnodes, " ")
+	return fmt.Sprintf("%x", md5.Sum([]byte(s)))
+}
 
 // sendObjectConfigChange starts the send of a batch of the queued instance
 // configs, unless one is in flight. The result comes back to the loop
@@ -202,7 +220,8 @@ func (r objectConfigResult) apply(t *T) {
 
 // objectConfigBody returns the feed object config body of the instance
 // config v, read from the local config file when v is the localhost one,
-// else fetched from the v node daemon, and the checksum of the config.
+// else fetched from the v node daemon, its secrets hidden, and the checksum
+// of the config.
 func objectConfigBody(ctx context.Context, localhost string, p naming.Path, v *msgbus.InstanceConfigUpdated) (checksum string, b []byte, err error) {
 	if p.IsZero() {
 		return "", []byte{}, fmt.Errorf("called from empty object path")
@@ -228,6 +247,12 @@ func objectConfigBody(ctx context.Context, localhost string, p naming.Path, v *m
 		pa.Topology = config.Topology.String()
 		pa.App = config.App
 		pa.Env = config.Env
+		// The drp node is the first of the drp nodes, as the drpnode
+		// keyword of v2 was put first in them.
+		pa.DrpNodes = append([]string{}, config.DRPNodes...)
+		if len(config.DRPNodes) > 0 {
+			pa.DrpNode = config.DRPNodes[0]
+		}
 		if config.Flex != nil {
 			pa.FlexMin = config.Flex.Min
 			pa.FlexMax = config.Flex.Max
@@ -235,7 +260,7 @@ func objectConfigBody(ctx context.Context, localhost string, p naming.Path, v *m
 		}
 	}
 
-	// TODO: set DrpNode, DrpNodes, Comment, encap
+	// TODO: set Comment, encap
 	peer := v.Node
 
 	if peer == localhost {
@@ -285,7 +310,14 @@ func objectConfigBody(ctx context.Context, localhost string, p naming.Path, v *m
 	} else {
 		return "", nil, fmt.Errorf("no node to fetch the config from")
 	}
-	checksum = fmt.Sprintf("%x", md5.Sum(pa.RawConfig))
+	// The checksum is the one of the configuration as written, with what
+	// the node evaluates of it, which the cache of the configs sent
+	// compares with the one of the instance config, and the collector is
+	// sent it with its secrets hidden.
+	checksum = configSentChecksum(fmt.Sprintf("%x", md5.Sum(pa.RawConfig)), config)
+	if pa.RawConfig, err = object.RedactSecrets(pa.RawConfig, p.Kind.String()); err != nil {
+		return "", nil, err
+	}
 	b, err = json.Marshal(pa)
 	return checksum, b, err
 }
