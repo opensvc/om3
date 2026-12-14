@@ -4,4 +4,4 @@ package agentinfo
 
 // API is the version of the api the agent serves, the info.version of its
 // spec.
-const API = "5.0.0"
+const API = "5.0.1"

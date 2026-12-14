@@ -100,6 +100,7 @@ var (
 	keyFlexTarget       = key.New("DEFAULT", "flex_target")
 	keyMonitorAction    = key.New("DEFAULT", "monitor_action")
 	keyNodes            = key.New("DEFAULT", "nodes")
+	keyDRPNodes         = key.New("DEFAULT", "drpnodes")
 	keyOrchestrate      = key.New("DEFAULT", "orchestrate")
 	keyParents          = key.New("DEFAULT", "parents")
 	keyPool             = key.New("DEFAULT", "pool")
@@ -452,6 +453,7 @@ func (t *Manager) configFileCheck() error {
 		cfg.ActorConfig = &instance.ActorConfig{
 			App:                 cf.GetString(keyApp),
 			Children:            t.getChildren(cf),
+			DRPNodes:            t.getDRPNodes(cf),
 			Env:                 cf.GetString(keyEnv),
 			IsDisabled:          cf.GetBool(keyDisable),
 			MonitorAction:       t.getMonitorAction(cf),
@@ -533,6 +535,20 @@ func (t *Manager) getScope(cf *xconfig.T) (scope []string, err error) {
 		scope = evalNodes.([]string)
 	}
 	return
+}
+
+// getDRPNodes returns the disaster recovery nodes of the object, in the
+// order DEFAULT.drpnodes lists them, or nil when it lists none.
+func (t *Manager) getDRPNodes(cf *xconfig.T) []string {
+	v, err := cf.Eval(keyDRPNodes)
+	if err != nil {
+		t.log.Warnf("eval DEFAULT.drpnodes: %s", err)
+		return nil
+	}
+	if l, ok := v.([]string); ok && len(l) > 0 {
+		return l
+	}
+	return nil
 }
 
 func (t *Manager) getMonitorAction(cf *xconfig.T) []instance.MonitorAction {

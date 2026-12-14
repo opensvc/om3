@@ -36,8 +36,8 @@ type (
 		Topology string `json:"topology"`
 
 		Scope    []string `json:"scope"`
-		DrpNode  string   `json:"drp_node"`
-		DrpNodes []string `json:"drp_nodes"`
+		DrpNode  string   `json:"drpnode"`
+		DrpNodes []string `json:"drpnodes"`
 
 		FlexMin    int `json:"flex_min"`
 		FlexMax    int `json:"flex_max"`
@@ -230,6 +230,12 @@ func objectConfigBody(ctx context.Context, localhost string, p naming.Path, v *m
 		pa.Topology = config.Topology.String()
 		pa.App = config.App
 		pa.Env = config.Env
+		// The drp node is the first of the drp nodes, as the drpnode
+		// keyword of v2 was put first in them.
+		pa.DrpNodes = append([]string{}, config.DRPNodes...)
+		if len(config.DRPNodes) > 0 {
+			pa.DrpNode = config.DRPNodes[0]
+		}
 		if config.Flex != nil {
 			pa.FlexMin = config.Flex.Min
 			pa.FlexMax = config.Flex.Max
@@ -237,7 +243,7 @@ func objectConfigBody(ctx context.Context, localhost string, p naming.Path, v *m
 		}
 	}
 
-	// TODO: set DrpNode, DrpNodes, Comment, encap
+	// TODO: set Comment, encap
 	peer := v.Node
 
 	if peer == localhost {

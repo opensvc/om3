@@ -78,6 +78,14 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **The collector receives the drp nodes of the svc and vol objects.** The
+  object configuration posted to the collector sets `drpnodes`, the nodes of
+  `DEFAULT.drpnodes` in their order, and `drpnode`, the first of them, as 2.1
+  did; om sent them empty. The instance configuration says `drpnodes` too, in
+  the api 5.0.1, and the posted properties are named `drpnode` and `drpnodes`,
+  no longer `drp_node` and `drp_nodes`, as the feeder api of the collector
+  declares them.
+
 * **The configuration files sent to the collector hide their secrets.** The
   sysreport sent the configuration files of the agent as they are, but for a
   hexadecimal `cluster.secret`, replaced by its md5: `node.uuid`, which the

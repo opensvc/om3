@@ -87,6 +87,7 @@ type (
 		App              string           `json:"app,omitempty"`
 		Children         naming.Relations `json:"children,omitempty"`
 		DRP              bool             `json:"drp,omitempty"`
+		DRPNodes         []string         `json:"drpnodes,omitempty"`
 		Env              string           `json:"env,omitempty"`
 		MonitorAction    []MonitorAction  `json:"monitor_action,omitempty"`
 		PreMonitorAction string           `json:"pre_monitor_action,omitempty"`
@@ -273,6 +274,7 @@ func (cfg *ActorConfig) DeepCopy() *ActorConfig {
 	}
 	newCfg := *cfg
 	newCfg.Children = deepcopy.Slice(cfg.Children)
+	newCfg.DRPNodes = deepcopy.Slice(cfg.DRPNodes)
 	newCfg.MonitorAction = deepcopy.Slice(cfg.MonitorAction)
 	newCfg.Parents = deepcopy.Slice(cfg.Parents)
 	newCfg.Subsets = cfg.Subsets.DeepCopy()
@@ -411,6 +413,9 @@ func (t Config) Unstructured() map[string]any {
 		m["app"] = t.App
 		m["children"] = t.Children
 		m["drp"] = t.DRP
+		if len(t.DRPNodes) > 0 {
+			m["drpnodes"] = t.DRPNodes
+		}
 		m["env"] = t.Env
 		m["is_disabled"] = t.IsDisabled
 		m["monitor_action"] = t.MonitorAction

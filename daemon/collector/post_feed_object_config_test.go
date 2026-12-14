@@ -38,3 +38,47 @@ func TestObjectConfigBody(t *testing.T) {
 	assert.Contains(t, string(pa.RawConfig), "foo = bar")
 	assert.Contains(t, string(pa.RawConfig), "nodes = n1")
 }
+
+// The drp node posted is the first of the drp nodes, as the drpnode of v2
+// was put first in them, and none is posted for an object with none.
+func TestObjectConfigBodyDRPNodes(t *testing.T) {
+	testhelper.Setup(t)
+	p := naming.Path{Namespace: "test", Kind: naming.KindSvc, Name: "s1"}
+	require.NoError(t, os.MkdirAll(filepath.Dir(p.ConfigFile()), 0700))
+	require.NoError(t, os.WriteFile(p.ConfigFile(), []byte("[DEFAULT]\nnodes = n1\n"), 0600))
+
+	for _, c := range []struct {
+		drpnodes []string
+		drpnode  string
+	}{
+		{[]string{"n3", "n4"}, "n3"},
+		{nil, ""},
+	} {
+		cfg := instance.Config{Path: p, ActorConfig: &instance.ActorConfig{DRPNodes: c.drpnodes}}
+		v := &msgbus.InstanceConfigUpdated{Path: p, Node: "n1", Value: cfg}
+		_, b, err := objectConfigBody(context.Background(), "n1", p, v)
+		require.NoError(t, err)
+		var pa objectConfigPost
+		require.NoError(t, json.Unmarshal(b, &pa))
+		assert.Equal(t, c.drpnode, pa.DrpNode)
+		assert.ElementsMatch(t, c.drpnodes, pa.DrpNodes)
+	}
+}
+
+// The body of an object config post uses the property names of the
+// ObjectConfig schema of the oc3 feeder api.
+func TestObjectConfigPostPropertyNames(t *testing.T) {
+	b, err := json.Marshal(objectConfigPost{})
+	require.NoError(t, err)
+	var m map[string]any
+	require.NoError(t, json.Unmarshal(b, &m))
+	for _, name := range []string{
+		"path", "orchestrate", "topology", "scope", "drpnode", "drpnodes",
+		"flex_min", "flex_max", "flex_target", "monitored_resource_count",
+		"app", "env", "comment", "raw_config",
+	} {
+		assert.Contains(t, m, name)
+		delete(m, name)
+	}
+	assert.Empty(t, m, "property names the schema does not declare")
+}
