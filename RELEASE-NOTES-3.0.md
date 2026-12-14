@@ -931,6 +931,7 @@ OpenSVC v3 is a major evolution, rebuilt in Go for performance, reliability, and
 
 * **The compliance objects are no longer shipped with om:**
     The `compobj` binary and the compliance modules it installed in `share/opensvc/compliance` are gone from the om packages. The compliance modules come from the archive of the collector, which `om node compliance update` installs in the same place.
+    A module no longer gets the `OSVC_NODEMGR` and `OSVC_SVCMGR` environment variables: they named the v2 `nodemgr` and `svcmgr` commands, which om does not install. A module runs `om`, which is in its `PATH`.
 
 * **SAN switches:**
     A switch is inventoried by `om switch [-s <name>] push`, and on the `schedule` of its `switch#<name>` section or of its switch object, with the `pushswitch` scheduler action: the v2 `om node pushbrocade` command and the `[brocade] schedule` keyword are gone.
