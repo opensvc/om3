@@ -86,6 +86,13 @@ says the actions an upgrade needs under **Upgrade**.
   no longer `drp_node` and `drp_nodes`, as the feeder api of the collector
   declares them.
 
+* **The configuration migration writes the 2.1 `drpnode` in `drpnodes`.** om
+  does not read `DEFAULT.drpnode`: its node was no longer a drp node. `om
+  <path> config migrate` writes it first in `drpnodes`, moved there when
+  `drpnodes` lists it already, and drops it: the collector receives the first
+  of the `drpnodes` as the `drpnode`, as 2.1 sent it. A `drpnode` set for a
+  node is reported and kept.
+
 * **The configuration files sent to the collector hide their secrets.** The
   sysreport sent the configuration files of the agent as they are, but for a
   hexadecimal `cluster.secret`, replaced by its md5: `node.uuid`, which the

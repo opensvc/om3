@@ -727,3 +727,55 @@ log@` + node + ` = true
 		assert.Contains(t, m.Refusals[1], "task#scoped.log is not set to true")
 	}
 }
+
+// The drpnode of v2 is written first in drpnodes, moved there when drpnodes
+// lists it already, and dropped. A scoped one is reported and kept.
+func TestMigrateDRPNode(t *testing.T) {
+	for _, c := range []struct {
+		name, config, drpnodes, note string
+	}{
+		{
+			name:     "drpnode alone",
+			config:   "[DEFAULT]\nnodes = n1 n2\ndrpnode = n3\n",
+			drpnodes: "n3",
+			note:     "drpnode becomes drpnodes = n3",
+		},
+		{
+			name:     "drpnode beside drpnodes",
+			config:   "[DEFAULT]\nnodes = n1 n2\ndrpnode = n3\ndrpnodes = n4 n5\n",
+			drpnodes: "n3 n4 n5",
+			note:     "drpnode becomes drpnodes = n3 n4 n5",
+		},
+		{
+			name:     "drpnode listed in drpnodes",
+			config:   "[DEFAULT]\nnodes = n1 n2\ndrpnode = n4\ndrpnodes = n3 n4 n5\n",
+			drpnodes: "n4 n3 n5",
+			note:     "drpnode becomes drpnodes = n4 n3 n5",
+		},
+		{
+			name:   "drpnode listed first in drpnodes",
+			config: "[DEFAULT]\nnodes = n1 n2\ndrpnode = n3\ndrpnodes = n3 n4\n",
+			note:   "drpnode is dropped: drpnodes lists n3 first already",
+		},
+		{
+			name:   "empty drpnode",
+			config: "[DEFAULT]\nnodes = n1 n2\ndrpnode =\n",
+			note:   "drpnode is dropped: it names no node",
+		},
+	} {
+		m := migrationOf(t, c.config)
+		assert.True(t, unset(m, "drpnode"), "%s: %v", c.name, m.Unsets)
+		v, ok := setOf(m, "drpnodes")
+		assert.Equal(t, c.drpnodes != "", ok, c.name)
+		assert.Equal(t, c.drpnodes, v, c.name)
+		assert.Contains(t, m.Notes, c.note, c.name)
+	}
+
+	m := migrationOf(t, "[DEFAULT]\nnodes = n1 n2\ndrpnode@n1 = n3\n")
+	assert.Empty(t, m.Unsets)
+	assert.True(t, refusedAbout(m, "drpnode@n1 is kept"), "%v", m.Refusals)
+
+	m = migrationOf(t, "[DEFAULT]\nnodes = n1 n2\ndrpnodes = n3\n")
+	_, ok := setOf(m, "drpnodes")
+	assert.False(t, ok, "no drpnode, nothing to write")
+}
