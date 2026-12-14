@@ -390,60 +390,72 @@ func (t *rx) handleLoop(conn encryptconn.ConnNoder, peerAddr string) {
 		}
 		msgCount++
 
-		// Drop the frames another hb link already delivered before paying
-		// their decryption and decoding, which is the same message decoded
-		// once per configured heartbeat otherwise. The peer is alive on this
-		// link all the same, so its liveness is still reported.
-		key := hbdedup.NewKey(frame)
-		if nodename, ok := t.dedup.Seen(key); ok {
-			t.log.Tracef("read %d bytes from node %s, already delivered by another hb (msg #%d)", len(frame), nodename, msgCount)
-			select {
-			case <-t.ctx.Done():
-				t.log.Tracef("context done, stopping after %d messages", msgCount)
-				return
-			case t.cmdC <- hbctrl.CmdSetPeerSuccess{Nodename: nodename, HbID: t.id, Success: true}:
-			}
-			continue
-		}
-
-		b, nodename, err := conn.DecryptFrame(frame)
-		if err != nil {
-			logReadErr(err)
+		if !t.handleFrame(conn, peerAddr, frame, msgCount, logReadErr) {
 			return
 		}
+	}
+}
 
-		if len(b) >= (msgMaxSize - 10000) {
-			t.log.Warnf("read huge message from node %s:%s msg size: %d", nodename, peerAddr, len(b))
-		}
-		if _, ok := t.nodes[nodename]; !ok {
-			t.log.Warnf("message from %s encrypted by %s, which is not a peer of this heartbeat", peerAddr, nodename)
-			return
-		}
-
-		// The message decrypted, so the node that encrypted it is alive,
-		// whether or not this agent can read what it says.
+// handleFrame decodes a frame read from a peer and hands its message over
+// to the daemon. It returns false when the connection is no longer to be
+// read.
+func (t *rx) handleFrame(conn encryptconn.ConnNoder, peerAddr string, frame []byte, msgCount int, logReadErr func(error)) bool {
+	// Drop the frames another hb link already delivered, or is decoding,
+	// before paying their decryption and decoding, which is the same
+	// message decoded once per configured heartbeat otherwise. The peer is
+	// alive on this link all the same, so its liveness is still reported.
+	key := hbdedup.NewKey(frame)
+	nodename, seen, claim := t.dedup.Begin(t.ctx, key)
+	defer claim.End()
+	if seen {
+		t.log.Tracef("read %d bytes from node %s, already delivered by another hb (msg #%d)", len(frame), nodename, msgCount)
 		select {
 		case <-t.ctx.Done():
 			t.log.Tracef("context done, stopping after %d messages", msgCount)
-			return
+			return false
 		case t.cmdC <- hbctrl.CmdSetPeerSuccess{Nodename: nodename, HbID: t.id, Success: true}:
 		}
-
-		msg, err := hbtype.Decode(b)
-		if err != nil {
-			t.decodeErrors.Failed(t.log, nodename, err)
-			continue
-		}
-		t.decodeErrors.Succeeded(t.log, nodename)
-		t.log.Tracef("read %d bytes from node %s (kind=%s, msg #%d)", len(b), nodename, msg.Kind, msgCount)
-		select {
-		case <-t.ctx.Done():
-			t.log.Tracef("context done while sending msg, stopping after %d messages", msgCount)
-			return
-		case t.msgC <- &msg:
-		}
-		t.dedup.Delivered(key, msg.Nodename)
+		return true
 	}
+
+	b, nodename, err := conn.DecryptFrame(frame)
+	if err != nil {
+		logReadErr(err)
+		return false
+	}
+
+	if len(b) >= (msgMaxSize - 10000) {
+		t.log.Warnf("read huge message from node %s:%s msg size: %d", nodename, peerAddr, len(b))
+	}
+	if _, ok := t.nodes[nodename]; !ok {
+		t.log.Warnf("message from %s encrypted by %s, which is not a peer of this heartbeat", peerAddr, nodename)
+		return false
+	}
+
+	// The message decrypted, so the node that encrypted it is alive,
+	// whether or not this agent can read what it says.
+	select {
+	case <-t.ctx.Done():
+		t.log.Tracef("context done, stopping after %d messages", msgCount)
+		return false
+	case t.cmdC <- hbctrl.CmdSetPeerSuccess{Nodename: nodename, HbID: t.id, Success: true}:
+	}
+
+	msg, err := hbtype.Decode(b)
+	if err != nil {
+		t.decodeErrors.Failed(t.log, nodename, err)
+		return true
+	}
+	t.decodeErrors.Succeeded(t.log, nodename)
+	t.log.Tracef("read %d bytes from node %s (kind=%s, msg #%d)", len(b), nodename, msg.Kind, msgCount)
+	select {
+	case <-t.ctx.Done():
+		t.log.Tracef("context done while sending msg, stopping after %d messages", msgCount)
+		return false
+	case t.msgC <- &msg:
+	}
+	t.dedup.Delivered(key, msg.Nodename)
+	return true
 }
 
 func newRx(ctx context.Context, name string, nodes map[string]string, addr, port, intf string, timeout time.Duration) *rx {

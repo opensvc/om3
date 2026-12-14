@@ -45,6 +45,27 @@ type (
 
 		window    time.Duration
 		rotatedAt time.Time
+
+		// decoding are the frames a link is decoding: the links of a
+		// node receive a frame within the time of its decoding, most
+		// often, so each found it not delivered yet, and decoded it.
+		decoding map[Key]*Claim
+
+		// wait is how long a link waits for the link decoding a frame.
+		wait time.Duration
+	}
+
+	// Claim is the decoding of a frame by a link, which the other links
+	// receiving the frame meanwhile wait for.
+	Claim struct {
+		cache *Cache
+		key   Key
+
+		// done is closed when the decoding ends, delivered or not.
+		done chan struct{}
+
+		// ended tells done is closed. Guarded by the mutex of the cache.
+		ended bool
 	}
 
 	contextKey int
@@ -57,6 +78,14 @@ const (
 	// cover the spread between the first and the last link delivering a
 	// message, which is a network delay, not a heartbeat interval.
 	DefaultWindow = 30 * time.Second
+
+	// DefaultWait is how long a link waits for another one decoding the
+	// frame it received, before it decodes the frame itself. A decoding
+	// takes less than a millisecond. The link decoding may wait much
+	// longer to hand the message over to a daemon not reading: the links
+	// waiting for it then decode their copy, as they did before they
+	// waited, rather than report their peer alive that late.
+	DefaultWait = 100 * time.Millisecond
 )
 
 // NewCache returns a Cache remembering a frame for at least window.
@@ -68,7 +97,15 @@ func NewCache(window time.Duration) *Cache {
 		current:   make(map[Key]string),
 		window:    window,
 		rotatedAt: time.Now(),
+		decoding:  make(map[Key]*Claim),
+		wait:      DefaultWait,
 	}
+}
+
+// SetWait sets how long a link waits for another one decoding the frame it
+// received. It is called before the cache is used.
+func (t *Cache) SetWait(d time.Duration) {
+	t.wait = d
 }
 
 // NewKey returns the Key of frame.
@@ -88,11 +125,104 @@ func (t *Cache) Seen(k Key) (string, bool) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	return t.seen(k)
+}
+
+// seen is Seen for a caller holding the mutex.
+func (t *Cache) seen(k Key) (string, bool) {
 	if nodename, ok := t.current[k]; ok {
 		return nodename, true
 	}
 	nodename, ok := t.previous[k]
 	return nodename, ok
+}
+
+// Begin tells a link what to do with a frame it received:
+//
+//   - another link delivered it: Begin returns its nodename and true, as
+//     Seen does, and the link reports its peer alive;
+//   - another link is decoding it: Begin waits for that link, for the wait
+//     of the cache at most, then answers as Seen does. The frame not
+//     delivered then, by a link that failed or is still at it, the link
+//     decodes it;
+//   - no link has it: the link decodes it.
+//
+// The link that decodes ends the Claim returned when it is done with the
+// frame, delivered or not, which the links waiting are told. The Claim is
+// nil when the link has none to end, and End takes a nil Claim.
+//
+// Seen alone let every link receiving a frame before the first one
+// delivered it decode it: on a cluster with a unicast and a multicast
+// heartbeat, a third of the decodings were of a frame being decoded.
+func (t *Cache) Begin(ctx context.Context, k Key) (string, bool, *Claim) {
+	if t == nil {
+		return "", false, nil
+	}
+	t.mu.Lock()
+	if nodename, ok := t.seen(k); ok {
+		t.mu.Unlock()
+		return nodename, true, nil
+	}
+	other, ok := t.decoding[k]
+	if !ok {
+		c := t.claim(k)
+		t.mu.Unlock()
+		return "", false, c
+	}
+	t.mu.Unlock()
+
+	timer := time.NewTimer(t.wait)
+	defer timer.Stop()
+	select {
+	case <-other.done:
+	case <-timer.C:
+	case <-ctx.Done():
+		return "", false, nil
+	}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if nodename, ok := t.seen(k); ok {
+		return nodename, true, nil
+	}
+	if _, ok := t.decoding[k]; ok {
+		// still decoded by the link waited for, or by another one
+		// that waited too: this one decodes its copy with no claim
+		return "", false, nil
+	}
+	return "", false, t.claim(k)
+}
+
+// claim records the caller as the link decoding k. The caller holds the
+// mutex.
+func (t *Cache) claim(k Key) *Claim {
+	c := &Claim{cache: t, key: k, done: make(chan struct{})}
+	t.decoding[k] = c
+	return c
+}
+
+// end tells the links waiting for c that it is done. The caller holds the
+// mutex.
+func (t *Cache) end(c *Claim) {
+	if t.decoding[c.key] == c {
+		delete(t.decoding, c.key)
+	}
+	if !c.ended {
+		c.ended = true
+		close(c.done)
+	}
+}
+
+// End tells the links waiting for the frame that this one is done with it.
+// It is called on every path out of the decoding, after Delivered when the
+// message was handed over, and may be called more than once.
+func (c *Claim) End() {
+	if c == nil {
+		return
+	}
+	c.cache.mu.Lock()
+	defer c.cache.mu.Unlock()
+	c.cache.end(c)
 }
 
 // Delivered records a frame as decoded and handed over. nodename is the
@@ -116,6 +246,11 @@ func (t *Cache) Delivered(k Key, nodename string) {
 		t.rotatedAt = now
 	}
 	t.current[k] = nodename
+	if c, ok := t.decoding[k]; ok {
+		// the links waiting for the frame are told now, whoever
+		// delivered it
+		t.end(c)
+	}
 }
 
 // Len returns the number of frames remembered, for the tests.

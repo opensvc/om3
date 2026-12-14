@@ -244,7 +244,9 @@ func (t *rx) recv(src *net.UDPAddr, n int, b []byte) {
 		encMsg = chunks[1]
 	}
 	key := hbdedup.NewKey(encMsg)
-	if nodename, ok := t.dedup.Seen(key); ok {
+	nodename, seen, claim := t.dedup.Begin(t.ctx, key)
+	defer claim.End()
+	if seen {
 		// another hb link delivered this very frame: the peer is alive on
 		// this one too, but the message is already in the daemon
 		t.log.Tracef("recv: msg from %s already delivered by another hb", s)
@@ -260,7 +262,7 @@ func (t *rx) recv(src *net.UDPAddr, n int, b []byte) {
 		return
 	}
 
-	b, nodename, err := t.crypto.DecryptWithNode(encMsg)
+	b, nodename, err = t.crypto.DecryptWithNode(encMsg)
 	if err != nil {
 		t.log.Tracef("recv: decrypting msg from %s: %s: %s", s, hex.Dump(encMsg), err)
 		return
