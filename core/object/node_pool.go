@@ -2,12 +2,15 @@ package object
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/opensvc/om3/v3/core/driver"
+	"github.com/opensvc/om3/v3/core/env"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/pool"
+	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/util/key"
 )
 
@@ -72,14 +75,33 @@ func (t *Node) Pools() []pool.Pooler {
 
 // poolObjectPaths returns the pool objects installed on the node, of every
 // namespace, sorted by path. It is replaced by the tests.
+//
+// Only the pool directories of the namespaces are read: listing every object
+// installed to keep the pools read the directory of every namespace and
+// kind, twice on each listing of the pools, as nmon does at each load of
+// their status.
 var poolObjectPaths = func() naming.Paths {
-	paths, err := naming.InstalledPaths()
-	if err != nil {
+	if kind := naming.ParseKind(env.Kind()); kind != naming.KindInvalid && kind != naming.KindPool {
 		return nil
 	}
+	envNamespace := env.Namespace()
 	l := make(naming.Paths, 0)
-	for _, p := range paths {
-		if p.Kind == naming.KindPool {
+	for _, pattern := range []string{
+		filepath.Join(rawconfig.Paths.Etc, naming.KindPool.String(), "*.conf"),
+		filepath.Join(rawconfig.Paths.EtcNs, "*", naming.KindPool.String(), "*.conf"),
+	} {
+		matches, err := filepath.Glob(pattern)
+		if err != nil {
+			return nil
+		}
+		for _, match := range matches {
+			p, err := naming.ConfigFilePath(match)
+			if err != nil || p.Kind != naming.KindPool {
+				continue
+			}
+			if envNamespace != "" && envNamespace != p.Namespace {
+				continue
+			}
 			l = append(l, p)
 		}
 	}
@@ -131,7 +153,8 @@ func implicitPool(name, poolType string, config pool.Config) pool.Pooler {
 // path.
 func (t *Node) ListPools() []string {
 	objects := make(map[string]bool)
-	for _, p := range poolObjectPaths() {
+	paths := poolObjectPaths()
+	for _, p := range paths {
 		if p.Namespace == naming.NsSys {
 			objects[p.Name] = true
 		}
@@ -146,7 +169,7 @@ func (t *Node) ListPools() []string {
 		delete(objects, name)
 	}
 	others := make([]string, 0)
-	for _, p := range poolObjectPaths() {
+	for _, p := range paths {
 		switch {
 		case p.Namespace != naming.NsSys:
 			others = append(others, p.String())
