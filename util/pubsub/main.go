@@ -145,6 +145,10 @@ type (
 		// goroutine alone uses it.
 		stallWarned time.Duration
 
+		// watched tells the subscription is one of the watched ones of
+		// the bus, see Bus.watched. The bus goroutine alone uses it.
+		watched bool
+
 		// block is 'yes' when subscription timeout is 0 (the subscription is not
 		// stopped when blocked on full internal queue).
 		block string
@@ -241,6 +245,14 @@ type (
 		// watchInterval is the interval of the watch of the subscriptions:
 		// their lag, their progress, and the messages waiting in all.
 		watchInterval time.Duration
+
+		// watched are the subscriptions the next watch looks at: the ones
+		// a message was published to since the last watch, and the ones
+		// the last watch found with messages waiting, or warned of. The
+		// others have no message waiting, as the bus alone gives them
+		// messages: a watch looking at every subscription, most of them
+		// idle, was the largest cost of the bus of an idle daemon.
+		watched []*Subscription
 
 		// fatal ends the daemon on a stuck subscriber, or too many
 		// messages waiting: it panics, and is replaced by the tests.
@@ -798,6 +810,10 @@ func (b *Bus) doPublication(c cmdPub) {
 				}
 				b.log.Tracef("route %s to %s", c, sub)
 				sub.enqueue(c.data)
+				if !sub.watched {
+					sub.watched = true
+					b.watched = append(b.watched, sub)
+				}
 				publicationPushedTotal.Inc()
 				publicationPushedByFilterTotal.With(prometheus.Labels{"filterkey": toFilterKey}).Inc()
 				if _, ok := pushedFilterKeys[toFilterKey]; !ok {
