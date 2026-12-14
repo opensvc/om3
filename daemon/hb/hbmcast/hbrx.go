@@ -148,6 +148,8 @@ func (t *rx) Start(cmdC chan<- interface{}, msgC chan<- *hbtype.Msg) error {
 				t.log.Infof("read: %s", err)
 				// avoid fast loop
 				time.Sleep(200 * time.Millisecond)
+				// nothing was read, and there is no source
+				continue
 			}
 			t.recv(src, n, b)
 		}
@@ -159,7 +161,11 @@ func (t *rx) Start(cmdC chan<- interface{}, msgC chan<- *hbtype.Msg) error {
 }
 
 func (t *rx) recv(src *net.UDPAddr, n int, b []byte) {
-	s := fmt.Sprint(src)
+	// The fragments are assembled by source address, not by address and
+	// port: the sender uses a new socket, so a new port, for each message,
+	// and an entry by port was kept for each message received, for the
+	// life of the daemon.
+	s := src.IP.String()
 	b = b[:n]
 	f, err := decodeFragment(b)
 	if err != nil {
@@ -218,7 +224,9 @@ func (t *rx) recv(src *net.UDPAddr, n int, b []byte) {
 	// assemble chunks of f.MsgID from peer s
 	defer func() {
 		delete(msg, f.MsgID)
-		t.assembly[s] = msg
+		if len(msg) == 0 {
+			delete(t.assembly, s)
+		}
 	}()
 	var encMsg []byte
 	if f.Total > 1 {

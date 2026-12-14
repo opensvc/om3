@@ -124,6 +124,14 @@ says the actions an upgrade needs under **Upgrade**.
   keywords name the secs holding their secrets, so none is declared secret
   today, and the values of `[env]` and `environment` are sent as written.
 
+* **The multicast heartbeat receiver no longer grows its memory with each
+  message.** It assembled the fragments by source address and port, and
+  the sender uses a new socket, so a new port, for each message: an entry
+  was kept for each message received, about 70 MB a day for each daemon.
+  The fragments are now assembled by source address, and an entry is
+  removed once its messages are whole. After a read error, the receiver
+  no longer handles a datagram it did not read.
+
 * **A heartbeat frame with a missing or short iv no longer stops the
   daemon.** The iv of a frame was handed to the AES CBC decrypter with no
   length check, which panics on another length than the block size, and
