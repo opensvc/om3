@@ -1,10 +1,17 @@
 package daemonapi
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/labstack/echo/v4"
+	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/daemon/rbac"
+	"github.com/opensvc/om3/v3/util/plog"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // A /metrics/pg page: object series labelled by namespace.
@@ -47,5 +54,24 @@ func TestFilterMetricsTextKeepsTheNamespacesOfTheGrants(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The api refuses a pg metrics request asking for both collect[] and
+// exclude[], or for a collector not known, with a problem, before it asks
+// the node.
+func TestGetNodeMetricsPGRefusesABadCollectorFilter(t *testing.T) {
+	for name, params := range map[string]api.GetNodeMetricsPGParams{
+		"both":    {Collect: &[]string{"memory"}, Exclude: &[]string{"cpu_stat"}},
+		"unknown": {Collect: &[]string{"mem"}},
+	} {
+		rec := httptest.NewRecorder()
+		c := echo.New().NewContext(httptest.NewRequest(http.MethodGet, "/", nil), rec)
+		c.Set("logger", plog.NewDefaultLogger())
+		c.Set("grants", rbac.Grants{rbac.GrantRoot})
+		a := &DaemonAPI{localhost: "n1"}
+		require.NoError(t, a.GetNodeMetricsPG(c, "n1", params), name)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, name)
+		assert.Contains(t, rec.Header().Get("Content-Type"), "json", name)
 	}
 }

@@ -6319,6 +6319,16 @@ type GetNodeMetricsPGParams struct {
 	// Path The path of an object whose subsets and resources are reported too.
 	// Repeat it for several objects.
 	Path *[]string `form:"path,omitempty" json:"path,omitempty"`
+
+	// Collect A collector whose series are reported, the others are not:
+	// cpu, cpu_stat, io, memory, memory_stat or tasks. Repeat it for
+	// several collectors. The cgroup_exists and collected_at_seconds
+	// series are always reported. Not with exclude[].
+	Collect *[]string `form:"collect[],omitempty" json:"collect[],omitempty"`
+
+	// Exclude A collector whose series are not reported, the others are. Repeat
+	// it for several collectors. Not with collect[].
+	Exclude *[]string `form:"exclude[],omitempty" json:"exclude[],omitempty"`
 }
 
 // GetNodeNetworkReservationsParams defines parameters for GetNodeNetworkReservations.

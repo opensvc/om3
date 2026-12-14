@@ -9,6 +9,18 @@ says the actions an upgrade needs under **Upgrade**.
 
 ## Unreleased
 
+### Added
+
+* **`/metrics/pg` takes `collect[]` and `exclude[]` query parameters.** A
+  scrape picks the collectors whose series it gets, as for the node
+  exporter: `cpu`, `cpu_stat`, `io`, `memory`, `memory_stat`, `tasks`.
+  The series of all the collectors are served by default, as before;
+  `cgroup_exists` and `collected_at_seconds` are always served. Asking for
+  both parameters, or for a collector not known, is refused with a 400.
+  `cpu_stat` and `memory_stat` are most of the series: a scrape wanting
+  the usage only leaves them out. `GET
+  /api/node/name/{nodename}/metrics/pg` takes the same parameters.
+
 ### Changed
 
 * **`listener.dns_port` defaults to 335, no longer 953.** The port the daemon

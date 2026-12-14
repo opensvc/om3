@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/opensvc/om3/v3/core/naming"
@@ -480,18 +481,26 @@ func parseUintBytes(b []byte) (uint64, bool) {
 }
 
 // detailCollector answers /metrics/pg, walking the cgroup tree when it is
-// scraped rather than on a timer.
-type detailCollector struct{ m *Manager }
+// scraped rather than on a timer. The walk is shared by the scrapes, the
+// filter of each picks its series out of it.
+type detailCollector struct {
+	m      *Manager
+	filter descFilter
+}
 
 func (c detailCollector) Describe(ch chan<- *prometheus.Desc) {
 	for _, desc := range detailDescs {
-		ch <- desc
+		if c.filter.keeps(desc) {
+			ch <- desc
+		}
 	}
 }
 
 func (c detailCollector) Collect(ch chan<- prometheus.Metric) {
 	for _, metric := range c.m.snapshot(true).detail {
-		ch <- metric
+		if c.filter.keeps(metric.Desc()) {
+			ch <- metric
+		}
 	}
 }
 
@@ -740,14 +749,20 @@ func (m *Manager) Stop() error {
 	return nil
 }
 
+// running is the manager whose walk a filtered scrape of /metrics/pg
+// reads, the unfiltered ones going through metricsreg.PG.
+var running atomic.Pointer[Manager]
+
 func (m *Manager) registerMetrics() {
 	m.detail = detailCollector{m: m}
 	m.hint = hintCollector{m: m}
 	metricsreg.PG.MustRegister(m.detail)
 	prometheus.MustRegister(m.hint)
+	running.Store(m)
 }
 
 func (m *Manager) unregisterMetrics() {
+	running.CompareAndSwap(m, nil)
 	metricsreg.PG.Unregister(m.detail)
 	prometheus.Unregister(m.hint)
 }

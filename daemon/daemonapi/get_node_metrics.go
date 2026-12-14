@@ -17,6 +17,7 @@ import (
 	reqh2 "github.com/opensvc/om3/v3/core/client/requester/h2"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/daemon/api"
+	"github.com/opensvc/om3/v3/daemon/pgmetrics"
 	"github.com/opensvc/om3/v3/daemon/rbac"
 )
 
@@ -80,11 +81,31 @@ func (a *DaemonAPI) GetNodeMetricsPG(ctx echo.Context, nodename api.InPathNodeNa
 			return JSONProblemf(ctx, http.StatusBadRequest, "Invalid parameter", "path: %s", err)
 		}
 	}
+	var collect, exclude []string
+	if params.Collect != nil {
+		collect = *params.Collect
+	}
+	if params.Exclude != nil {
+		exclude = *params.Exclude
+	}
+	if err := pgmetrics.CheckCollectors(collect, exclude); err != nil {
+		return JSONProblemf(ctx, http.StatusBadRequest, "Invalid parameter", "%s", err)
+	}
 
 	if a.localhost == nodename {
 		page := "/metrics/pg"
+		q := url.Values{}
 		if params.Path != nil && len(*params.Path) > 0 {
-			page += "?" + url.Values{"path": *params.Path}.Encode()
+			q["path"] = *params.Path
+		}
+		if len(collect) > 0 {
+			q["collect[]"] = collect
+		}
+		if len(exclude) > 0 {
+			q["exclude[]"] = exclude
+		}
+		if len(q) > 0 {
+			page += "?" + q.Encode()
 		}
 		return a.serveLocalMetrics(ctx, userGrants, page)
 	}
