@@ -452,20 +452,22 @@ func (a *DaemonAPI) getLocalDaemonEvents(ctx echo.Context, params api.GetDaemonE
 	}
 
 	doEvent := func(i any) error {
-		ev := event.ToEvent(i, eventCount)
-		if ev != nil {
-			if dataFilter, ok := dataFiltersByKind[ev.Kind]; ok {
-				v := make(map[string]any)
-				if err := json.Unmarshal(ev.Data, &v); err != nil {
-					return err
-				}
-				if !dataFilter.match(v) {
-					return nil
-				}
+		kind, data, ok := evWriter.Encode(i, eventCount)
+		if !ok {
+			// not an event
+			return nil
+		}
+		if dataFilter, ok := dataFiltersByKind[kind]; ok {
+			v := make(map[string]any)
+			if err := json.Unmarshal(data, &v); err != nil {
+				return err
+			}
+			if !dataFilter.match(v) {
+				return nil
 			}
 		}
 		eventCount++
-		if err := evWriter.Write(ev); err != nil {
+		if err := evWriter.WriteEncoded(); err != nil {
 			logEventWrite(log, err)
 			return err
 		}
