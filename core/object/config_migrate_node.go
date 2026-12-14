@@ -31,7 +31,10 @@ var NodeMigrationRules = MigrationRules{
 			"node.collector_server collector.server, node.collector_timeout collector.timeout, " +
 			"node.collector_ping_interval, or its v2 name node.db_min_ping_interval, collector.ping_interval, " +
 			"and node.collector_status_delay, or its v2 name node.db_min_update_interval, collector.status_delay. " +
-			"One the collector section sets already is dropped, as om reads the collector section first.",
+			"One om does not read is dropped: one the collector section sets already, as om reads the collector section first, " +
+			"and one set for a node, as none of them is scopable. " +
+			"A node configuration is read with the cluster one, a keyword the cluster configuration shadows being dropped, " +
+			"and the node configurations setting node.collector* keywords are to be migrated before the cluster one.",
 		apply: migrateCollectorSection,
 	},
 	{
@@ -140,56 +143,72 @@ func movesToCollector(kw *keywords.Keyword) bool {
 // migrateCollectorSection moves the deprecated node keywords of the
 // collector, and their v2 names, to the collector section.
 //
-// om reads the first of the collector keyword, the deprecated one and its
-// former names set without a node scope, then the value its scope gives the
-// node. The keywords it reads are moved, scopes included, and the others,
-// which it does not read, are dropped.
+// om reads the first set of the collector keyword, the deprecated one and
+// its former names, in the configuration of the node merged with the
+// cluster one, a key of the node configuration winning over the same key of
+// the cluster one. The keyword it reads is moved, and the others, which it
+// does not read, are dropped: one the cluster configuration shadows, and
+// one set for a node, as none of them is scopable.
+//
+// The configuration of a node is read beside the cluster one when the
+// migration knows it, see MigrateNodeConfigBeside. The cluster
+// configuration can not see the node ones: a node keyword it moves to the
+// collector section would be read before the node.collector* keyword of a
+// node configuration, which is to be migrated first.
 func migrateCollectorSection(cfg *xconfig.T, m *Migration) {
 	options := cfg.Keys("node")
-	drop := func(k, read key.T) {
-		m.Unsets = append(m.Unsets, k)
-		m.Notes = append(m.Notes, fmt.Sprintf("%s is dropped: om reads %s", k, read))
-	}
+	_, isCluster := cfg.Referrer.(*Ccfg)
+	moved := false
 	for _, move := range collectorMoves {
-		toKey := key.New(move.to.Section, move.to.Option)
-		read := toKey
-		if !cfg.HasKey(toKey) {
-			for _, name := range append([]string{move.from.Option}, move.from.Aliases...) {
-				if k := key.New("node", name); cfg.HasKey(k) {
-					read = k
-					break
-				}
-			}
-		}
-		movedScopes := make(map[string]bool)
+		read, inCfg := collectorReadKey(cfg, m.cluster, move.from, move.to)
 		for _, option := range options {
 			base, scope := cutScope(option)
 			if base != move.from.Option && !slices.Contains(move.from.Aliases, base) {
 				continue
 			}
 			from := key.New("node", option)
-			if base != read.Option || read.Section != "node" {
-				drop(from, read)
-				continue
-			}
-			to := key.New(move.to.Section, withScope(move.to.Option, scope))
-			m.Sets = append(m.Sets, set(to.Section, to.Option, rawValue(cfg, from)))
 			m.Unsets = append(m.Unsets, from)
-			m.Notes = append(m.Notes, fmt.Sprintf("%s becomes %s", from, to))
-			movedScopes[scope] = true
-		}
-		if read.Section != "node" {
-			continue
-		}
-		// A scoped collector keyword was not read, the node keyword
-		// was: it would be, where no scoped node keyword replaces it.
-		for _, option := range cfg.Keys(move.to.Section) {
-			base, scope := cutScope(option)
-			if base == move.to.Option && scope != "" && !movedScopes[scope] {
-				drop(key.New(move.to.Section, option), key.New("node", withScope(read.Option, "")))
+			switch {
+			case scope != "":
+				m.Notes = append(m.Notes, fmt.Sprintf("%s is dropped: om does not read it, node.%s is not scopable", from, move.from.Option))
+			case !inCfg:
+				m.Notes = append(m.Notes, fmt.Sprintf("%s is dropped: om reads %s of the cluster configuration", from, read))
+			case from != read:
+				m.Notes = append(m.Notes, fmt.Sprintf("%s is dropped: om reads %s", from, read))
+			default:
+				to := key.New(move.to.Section, move.to.Option)
+				m.Sets = append(m.Sets, set(to.Section, to.Option, rawValue(cfg, from)))
+				m.Notes = append(m.Notes, fmt.Sprintf("%s becomes %s", from, to))
+				moved = true
 			}
 		}
 	}
+	if moved && isCluster {
+		m.Notes = append(m.Notes, "migrate first, with om node config migrate, the node configurations setting a node.collector* keyword: "+
+			"once the cluster configuration sets the collector section, om reads it before them")
+	}
+}
+
+// collectorReadKey returns the key om reads a collector setting from: the
+// first set, without a node scope, of the collector keyword to, the
+// deprecated node keyword from, and its former names, in cfg or in the
+// cluster configuration cluster it is read with, cfg first, and whether it
+// is the key of cfg. It returns the collector keyword, of cfg, when none is
+// set.
+func collectorReadKey(cfg, cluster *xconfig.T, from, to *keywords.Keyword) (key.T, bool) {
+	candidates := []key.T{key.New(to.Section, to.Option)}
+	for _, name := range append([]string{from.Option}, from.Aliases...) {
+		candidates = append(candidates, key.New(from.Section, name))
+	}
+	for _, k := range candidates {
+		if cfg.HasKey(k) {
+			return k, true
+		}
+		if cluster != nil && cluster.HasKey(k) {
+			return k, false
+		}
+	}
+	return candidates[0], true
 }
 
 // migratePureArraySecret writes the secret of a pure array as its

@@ -320,3 +320,20 @@ func TestNodeMigrateOfSwitchesAlone(t *testing.T) {
 		assert.Equal(t, node, content)
 	}
 }
+
+// A node configuration is migrated beside the cluster one: its
+// node.collector, which the collector.url of the cluster configuration
+// shadows, is dropped, not written as a collector.url overriding it.
+func TestNodeMigrateBesideTheClusterConfiguration(t *testing.T) {
+	node := "[node]\ncollector = https://stale.example.com\n"
+	f := &fakeMigrateAPI{objects: map[string]string{
+		"root/ccfg/cluster": "[cluster]\nname = c1\n\n[collector]\nurl = https://good.example.com\n",
+	}, node: node}
+	c := newFakeMigrateAPI(t, f)
+	out := captureStdout(t, func() {
+		require.NoError(t, (&CmdNodeConfigMigrate{DryRun: true}).migrate(c, "n1", false))
+	})
+	assert.Contains(t, out, "node.collector is dropped: om reads collector.url of the cluster configuration")
+	assert.NotContains(t, out, "becomes collector.url")
+	assert.Empty(t, f.writes)
+}

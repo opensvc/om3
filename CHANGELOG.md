@@ -60,11 +60,17 @@ says the actions an upgrade needs under **Upgrade**.
   `node.collector_status_delay`, and the 2.1 `node.db_min_ping_interval` and
   `node.db_min_update_interval`, to `collector.url`, `collector.feeder`,
   `collector.server`, `collector.timeout`, `collector.ping_interval` and
-  `collector.status_delay`, scopes included: they wrote the 2.1 names under the
-  deprecated ones, which the validation warns about. A keyword om does not
-  read, beside the one it reads, is dropped. They also drop `node.dblogcron`,
-  as om reports no action the scheduler starts, `node.db_update_interval` and
-  the `patches` section, which om no longer reads.
+  `collector.status_delay`: they wrote the 2.1 names under the deprecated ones,
+  which the validation warns about. A keyword om does not read is dropped: one
+  beside the one it reads, and one set for a node, as none of these keywords is
+  scopable. `om node config migrate` reads the node configuration with the
+  cluster one, as om merges them: a keyword the collector section of the
+  cluster configuration shadows is dropped, not moved where it would override
+  it. Migrate the node configurations setting `node.collector*` keywords before
+  the cluster one, which can not see them. Both commands also drop
+  `node.dblogcron`, as om reports no action the scheduler starts,
+  `node.db_update_interval` and the `patches` section, which om no longer
+  reads.
 
 * **The default of `node.collector_timeout` is 10s,** as the one of
   `collector.timeout`, which om reads when neither is set: the timeout of the

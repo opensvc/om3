@@ -53,10 +53,19 @@ func (t Node) newSysreport() *sysreport.T {
 // before the sysreport sends it to the collector, as config show
 // --redact-secrets does: the values of the keywords declared secret, as
 // node.uuid and cluster.secret, and the keys of the data section of a sec, a
-// usr or another datastore. The other files are sent as they are.
+// usr or another datastore.
+//
+// The configuration files of the agent are the .conf files of its etc
+// directory, cluster.conf, node.conf and the objects of the root namespace,
+// and the ones of its namespaces directory. The other files are sent as they
+// are, as the .conf files of sysreport.conf.d.
 func redactSysreportFile(path string, b []byte) ([]byte, error) {
+	sep := string(filepath.Separator)
 	rel, err := filepath.Rel(rawconfig.Paths.Etc, path)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.Ext(path) != ".conf" {
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+sep) || filepath.Ext(path) != ".conf" {
+		return b, nil
+	}
+	if strings.Contains(rel, sep) && !strings.HasPrefix(rel, "namespaces"+sep) {
 		return b, nil
 	}
 	var kind string

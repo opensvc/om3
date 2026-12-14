@@ -38,6 +38,12 @@ type (
 		// Refusals is what a rule recognized and could not write, with the
 		// reason. A configuration keeps what nothing can migrate for it.
 		Refusals []string
+
+		// cluster is the cluster configuration a node configuration is
+		// migrated beside, which om reads with it, merged: nil when it is
+		// not known, or when the configuration migrated is the cluster
+		// one.
+		cluster *xconfig.T
 	}
 
 	// MigrationRule is one change of shape a configuration written for an
@@ -500,6 +506,18 @@ func MigrateConfig(cfg *xconfig.T) Migration {
 // om to run what it describes. It changes nothing by itself, as MigrateConfig.
 func MigrateNodeConfig(cfg *xconfig.T) Migration {
 	return NodeMigrationRules.Apply(cfg)
+}
+
+// MigrateNodeConfigBeside returns the migration of the configuration cfg of
+// a node read with the cluster configuration cluster, as om reads them,
+// merged: a keyword of cfg the cluster configuration shadows is not written
+// where om would read it.
+func MigrateNodeConfigBeside(cfg, cluster *xconfig.T) Migration {
+	m := Migration{cluster: cluster}
+	for _, rule := range NodeMigrationRules {
+		rule.apply(cfg, &m)
+	}
+	return m
 }
 
 // tmpfsSizeRegexp matches the size option of a tmpfs mount, as the kernel

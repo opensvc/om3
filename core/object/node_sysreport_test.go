@@ -66,7 +66,8 @@ func TestSendSysreport(t *testing.T) {
 // secrets hidden, as config show --redact-secrets hides them: the node and
 // cluster keywords declared secret, the keys of the data section of a sec,
 // and nothing of a service, whose keywords name the secs holding its
-// secrets. The other files are sent as they are.
+// secrets. The other files are sent as they are, as the .conf files of
+// sysreport.conf.d or of another directory of etc.
 func TestRedactSysreportFile(t *testing.T) {
 	testhelper.Setup(t)
 	etc := rawconfig.Paths.Etc
@@ -106,6 +107,18 @@ func TestRedactSysreportFile(t *testing.T) {
 			path: filepath.Join(etc, "sysreport.conf.d", "custom"),
 			conf: "secret = abc\n",
 			kept: []string{"secret = abc"},
+		},
+		{
+			name: "a .conf of sysreport.conf.d",
+			path: filepath.Join(etc, "sysreport.conf.d", "custom.conf"),
+			conf: "FILE /etc/hosts\nsecret = abc\n",
+			kept: []string{"FILE /etc/hosts\nsecret = abc\n"},
+		},
+		{
+			name: "a .conf of another directory",
+			path: filepath.Join(etc, "other", "x.conf"),
+			conf: "[cluster]\nsecret = abc\n",
+			kept: []string{"[cluster]\nsecret = abc\n"},
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {

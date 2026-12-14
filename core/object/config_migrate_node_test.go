@@ -429,7 +429,9 @@ func TestNodeMigrationReportsTheCollectorActions(t *testing.T) {
 }
 
 // The collector keywords of the node section, and their v2 names, move to
-// the collector section, scopes included.
+// the collector section. One set for a node is dropped: none of them is
+// scopable, so om does not read it, and the collector keyword it would
+// become would refuse the commit of the migration.
 func TestNodeMigrationMovesTheCollectorKeywords(t *testing.T) {
 	m := clusterMigrationOf(t, `
 [node]
@@ -446,7 +448,6 @@ db_min_update_interval = 30
 		"node.collector_feeder":       "collector.feeder",
 		"node.collector_server":       "collector.server",
 		"node.collector_timeout":      "collector.timeout",
-		"node.collector_timeout@n2":   "collector.timeout@n2",
 		"node.db_min_ping_interval":   "collector.ping_interval",
 		"node.db_min_update_interval": "collector.status_delay",
 	} {
@@ -457,7 +458,6 @@ db_min_update_interval = 30
 	for k, v := range map[string]string{
 		"collector.url":           "https://collector.example.com",
 		"collector.timeout":       "8",
-		"collector.timeout@n2":    "12",
 		"collector.ping_interval": "120",
 	} {
 		got, _ := setOf(m, k)
@@ -465,12 +465,16 @@ db_min_update_interval = 30
 	}
 	_, ok := setOf(m, "node.collector_ping_interval")
 	assert.False(t, ok, "the alias is not written under the deprecated name")
+	assert.True(t, unset(m, "node.collector_timeout@n2"), "a scoped keyword is dropped")
+	for _, op := range m.Sets {
+		assert.NotContains(t, op.Key.Option, "@", "%s: a collector keyword is not scopable", op.Key)
+	}
+	assert.True(t, notedAbout(m, "the node configurations setting a node.collector* keyword"), "%v", m.Notes)
 }
 
 // What om does not read is dropped, not moved: a node keyword beside the
-// collector one it reads, a v2 name beside the deprecated name, a scoped
-// node keyword with no unscoped one, and a scoped collector keyword the
-// node keyword was read in place of.
+// collector one it reads, a v2 name beside the deprecated name, and a
+// scoped node keyword. A scoped collector keyword is not this rule's.
 func TestNodeMigrationCollectorKeywordsOmDoesNotRead(t *testing.T) {
 	m := clusterMigrationOf(t, `
 [node]
@@ -484,9 +488,10 @@ collector_timeout = 8
 url = https://collector.example.com
 timeout@n2 = 3
 `)
-	for _, k := range []string{"node.collector", "node.db_min_ping_interval", "node.collector_status_delay@n2", "collector.timeout@n2"} {
+	for _, k := range []string{"node.collector", "node.db_min_ping_interval", "node.collector_status_delay@n2"} {
 		assert.True(t, unset(m, k), "%s is dropped", k)
 	}
+	assert.False(t, unset(m, "collector.timeout@n2"))
 	for _, k := range []string{"collector.url", "collector.status_delay@n2"} {
 		_, ok := setOf(m, k)
 		assert.False(t, ok, "%s is not written", k)
@@ -495,4 +500,47 @@ timeout@n2 = 3
 	assert.Equal(t, "90", v, "the deprecated name is read before the v2 one")
 	v, _ = setOf(m, "collector.timeout")
 	assert.Equal(t, "8", v)
+}
+
+func notedAbout(m Migration, s string) bool {
+	for _, note := range m.Notes {
+		if strings.Contains(note, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// A node configuration is migrated beside the cluster one, which om merges
+// with it: a node keyword the collector section of the cluster
+// configuration shadows is dropped, not written where it would override
+// it, and one the node configuration reads, over the cluster one, is moved
+// there, where it still overrides the cluster one.
+func TestNodeMigrationCollectorKeywordsBesideTheCluster(t *testing.T) {
+	migrate := func(node, cluster string) Migration {
+		t.Helper()
+		n, err := NewNode(WithConfigData([]byte(node)), WithVolatile(true))
+		require.NoError(t, err)
+		c, err := newCcfg(naming.Cluster, WithConfigData([]byte(cluster)), WithVolatile(true))
+		require.NoError(t, err)
+		return MigrateNodeConfigBeside(n.Config(), c.Config())
+	}
+
+	m := migrate("[node]\ncollector = https://stale.example.com\ncollector_timeout = 8\n", "[collector]\nurl = https://good.example.com\n")
+	assert.True(t, unset(m, "node.collector"))
+	_, ok := setOf(m, "collector.url")
+	assert.False(t, ok, "the url of the cluster configuration is read: %v", m.Sets)
+	assert.True(t, notedAbout(m, "om reads collector.url of the cluster configuration"), "%v", m.Notes)
+	v, _ := setOf(m, "collector.timeout")
+	assert.Equal(t, "8", v, "the cluster configuration sets no timeout")
+	assert.False(t, notedAbout(m, "migrate first"), "a node configuration is not the cluster one")
+
+	m = migrate("[node]\ncollector = https://node.example.com\n", "[node]\ncollector = https://cluster.example.com\n")
+	v, _ = setOf(m, "collector.url")
+	assert.Equal(t, "https://node.example.com", v, "the key of the node configuration wins over the cluster one")
+
+	m = migrate("[node]\ndb_min_ping_interval = 120\n", "[node]\ncollector_ping_interval = 90\n")
+	assert.True(t, unset(m, "node.db_min_ping_interval"))
+	_, ok = setOf(m, "collector.ping_interval")
+	assert.False(t, ok, "om reads the deprecated name of the cluster configuration before the v2 one")
 }

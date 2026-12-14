@@ -8,8 +8,10 @@ import (
 
 	"github.com/opensvc/om3/v3/core/client"
 	"github.com/opensvc/om3/v3/core/clientcontext"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/nodeselector"
 	"github.com/opensvc/om3/v3/core/object"
+	"github.com/opensvc/om3/v3/core/xconfig"
 	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/util/hostname"
 )
@@ -67,7 +69,21 @@ func (t *CmdNodeConfigMigrate) migrate(c *client.T, nodename string, prefixed bo
 	if err != nil {
 		return fmt.Errorf("%s: %w", nodename, err)
 	}
-	m := object.MigrateNodeConfig(n.Config())
+	// om reads the node configuration merged with the cluster one: the
+	// rules read it beside the cluster configuration, not to write a
+	// keyword the cluster configuration shadows where om would read it.
+	// A cluster with no cluster configuration has none to shadow anything.
+	var cluster *xconfig.T
+	if cb, err := configFile(c, naming.Cluster); errors.Is(err, errConfigNotFound) {
+		// read the node configuration alone
+	} else if err != nil {
+		return fmt.Errorf("%s: %w", nodename, err)
+	} else if ccfg, err := object.NewCluster(object.WithConfigData(cb), object.WithVolatile(true)); err != nil {
+		return fmt.Errorf("%s: %w", nodename, err)
+	} else {
+		cluster = ccfg.Config()
+	}
+	m := object.MigrateNodeConfigBeside(n.Config(), cluster)
 	sets, unsets, deletes, changed := showMigration(prefix, m)
 	if changed && !t.DryRun {
 		if err := t.patchNode(c, nodename, prefix, b, sets, unsets, deletes); err != nil {
