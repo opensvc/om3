@@ -9,6 +9,7 @@ import (
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/pool"
+	"github.com/opensvc/om3/v3/core/provisioned"
 )
 
 // The volumes of each pool are counted once per volume, whatever the number
@@ -39,4 +40,41 @@ func TestPoolVolumeCountsCountEachVolumeOnce(t *testing.T) {
 
 	assert.Equal(t, map[string]int{"a": 2, "b": 1, "gone": 1}, poolVolumeCounts())
 	assert.Len(t, getPoolVolumes(new(string("a"))), 2, "as the volumes of the pool listed")
+}
+
+// A volume item names the nodes holding the volume, sorted: those where its
+// instance is provisioned, or partly so, not those where it is not, nor the
+// nodes holding no status of it. Its fields are read from the instance
+// configuration held, which the listing does not change.
+func TestPoolVolumeItemsNameTheNodesHoldingTheVolume(t *testing.T) {
+	instance.InitData()
+	pool.InitData()
+	t.Cleanup(func() {
+		instance.InitData()
+		pool.InitData()
+	})
+	pool.StatusData.Set("a", "node1", &pool.Status{})
+	p := naming.Path{Namespace: "ns1", Kind: naming.KindVol, Name: "v1"}
+	child := naming.Path{Namespace: "ns1", Kind: naming.KindSvc, Name: "s1"}
+	for _, nodename := range []string{"node1", "node2", "node3", "node4"} {
+		instance.ConfigData.Set(p, nodename, &instance.Config{
+			Path:        p,
+			ActorConfig: &instance.ActorConfig{Children: naming.Relations{naming.Relation(child.String())}},
+			VolConfig:   &instance.VolConfig{Pool: "a", Size: 1024, Charges: map[string]int64{"a": 1024}},
+		})
+	}
+	instance.StatusData.Set(p, "node3", &instance.Status{Provisioned: provisioned.True})
+	instance.StatusData.Set(p, "node1", &instance.Status{Provisioned: provisioned.Mixed})
+	instance.StatusData.Set(p, "node2", &instance.Status{Provisioned: provisioned.False})
+
+	l := getPoolVolumes(nil)
+	require.Len(t, l, 1)
+	assert.Equal(t, "ns1/vol/v1", l[0].Path)
+	assert.Equal(t, []string{"node1", "node3"}, l[0].Nodes)
+	assert.Equal(t, []string{"ns1/svc/s1"}, l[0].Children)
+	assert.Equal(t, int64(1024), l[0].Size)
+	assert.False(t, l[0].IsOrphan)
+	require.NotNil(t, l[0].Charges)
+	(*l[0].Charges)["a"] = 0
+	assert.Equal(t, int64(1024), instance.ConfigData.GetByPathAndNode(p, "node1").VolConfig.Charges["a"], "the listing hands out a copy of the charges")
 }
