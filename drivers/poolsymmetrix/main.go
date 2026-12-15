@@ -90,7 +90,11 @@ func (t T) arrayName() string {
 
 func (t T) remoteArrayName() string {
 	localArrayName := t.arrayName()
-	nodenames, err := t.array().Config().NodeReferrer.Nodes()
+	nodeReferrer, err := t.array().Config().NodeReferrer()
+	if err != nil {
+		return ""
+	}
+	nodenames, err := nodeReferrer.Nodes()
 	if err != nil {
 		return ""
 	}
@@ -109,7 +113,9 @@ func (t T) remoteArrayName() string {
 func (t T) arrayNodes(nodenames []string) (map[string][]string, error) {
 	m := make(map[string][]string)
 	if len(nodenames) == 0 {
-		if l, err := t.array().Config().NodeReferrer.Nodes(); err != nil {
+		if nodeReferrer, err := t.array().Config().NodeReferrer(); err != nil {
+			return m, err
+		} else if l, err := nodeReferrer.Nodes(); err != nil {
 			return m, err
 		} else {
 			nodenames = l

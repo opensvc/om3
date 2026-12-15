@@ -207,8 +207,6 @@ func (t *Run) moduleEnv(mod *Module) ([]string, error) {
 	m["OSVC_PATH_COMP"] = t.main.varDir
 	m["OSVC_PATH_TMP"] = rawconfig.Paths.Tmp
 	m["OSVC_PATH_LOG"] = rawconfig.Paths.Log
-	m["OSVC_NODEMGR"] = filepath.Join(rawconfig.Paths.Bin, "nodemgr")
-	m["OSVC_SVCMGR"] = filepath.Join(rawconfig.Paths.Bin, "svcmgr")
 	m["OSVC_SESSION_UUID"] = xsession.SessionID().String()
 
 	if runtime.GOOS != "windows" {

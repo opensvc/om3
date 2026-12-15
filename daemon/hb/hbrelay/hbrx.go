@@ -186,7 +186,9 @@ func (t *rx) recv(nodename string) {
 	}
 	frame := []byte(c.Msg)
 	key := hbdedup.NewKey(frame)
-	if msgNodename, ok := t.dedup.Seen(key); ok {
+	msgNodename, ok, claim := t.dedup.Begin(t.ctx, key)
+	defer claim.End()
+	if ok {
 		// another hb link delivered this very frame: the peer is alive on
 		// this one too, but the message is already in the daemon
 		if nodename != msgNodename {

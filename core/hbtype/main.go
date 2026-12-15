@@ -30,7 +30,7 @@ type (
 		Gen       node.Gen                 `json:"gen"`
 		UpdatedAt time.Time                `json:"updated_at"`
 		Events    map[string][]event.Event `json:"event,omitempty"`
-		NodeData  node.Node                `json:"node_data,omitempty"`
+		NodeData  node.Node                `json:"node_data,omitzero"`
 		Nodename  string                   `json:"nodename"`
 
 		// RunID identifies the daemon run of the sender, new at each daemon

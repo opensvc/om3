@@ -17,6 +17,7 @@ package ipampeers
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"time"
 
@@ -44,6 +45,30 @@ type (
 		localhost string
 
 		allocators []*ipam.T
+
+		// records is what the peer directories hold, the addresses by
+		// record owner, each the key it is held for: this manager is the
+		// only writer of the directories, so a status reporting what they
+		// hold already is told from it, with no read of the directories.
+		// Every reconcile reads it again from the directories, which
+		// catches what was changed behind the manager. Nil when not read:
+		// the directories are read then.
+		records map[recordOwner]map[string]string
+	}
+
+	// recordOwner is the instance the records of a network are of.
+	recordOwner struct {
+		network string
+		node    string
+		path    string
+	}
+
+	// peerAddrs are the addresses an instance of a peer reports, by
+	// network.
+	peerAddrs struct {
+		node  string
+		path  naming.Path
+		addrs map[string]map[string]string
 	}
 )
 
@@ -134,6 +159,8 @@ func (t *Manager) loadAllocators() {
 func (t *Manager) onClusterConfigUpdated(c *msgbus.ClusterConfigUpdated) {
 	if len(c.NetworkChanged) > 0 {
 		t.loadAllocators()
+		// the records kept are the ones of the previous networks
+		t.records = nil
 	}
 	if len(c.NetworkChanged) > 0 || len(c.NodesRemoved) > 0 {
 		t.reconcile()
@@ -146,17 +173,96 @@ func (t *Manager) setRecords(nodename string, p naming.Path, st instance.Status)
 	if nodename == t.localhost {
 		return
 	}
-	addrs := network.InstanceAddrs(t.allocators, p, st)
+	t.setAddrs(nodename, p, network.InstanceAddrs(t.allocators, p, st))
+}
+
+// setAddrs makes the records of an object on a peer the addresses given, by
+// network. The directory of a network whose records are known to be these
+// addresses already is neither read nor written.
+func (t *Manager) setAddrs(nodename string, p naming.Path, addrs map[string]map[string]string) {
+	path := p.String()
 	for _, i := range t.allocators {
-		written, removed, err := ipam.SetPeerRecords(ipam.PeerDir(i.Name), nodename, p.String(), addrs[i.Name])
-		if err != nil {
-			t.log.Warnf("network %s: record the addresses of %s on %s: %s", i.Name, p, nodename, err)
+		owner := recordOwner{network: i.Name, node: nodename, path: path}
+		if t.holds(owner, addrs[i.Name]) {
 			continue
 		}
+		// SetPeerRecords takes the addresses it finds recorded out of
+		// the map it is given
+		want := maps.Clone(addrs[i.Name])
+		written, removed, err := ipam.SetPeerRecords(ipam.PeerDir(i.Name), nodename, path, addrs[i.Name])
+		if err != nil {
+			t.log.Warnf("network %s: record the addresses of %s on %s: %s", i.Name, p, nodename, err)
+			// what the directory holds is no longer known
+			t.records = nil
+			continue
+		}
+		t.keep(owner, want)
 		if written > 0 || removed > 0 {
 			t.log.Debugf("network %s: %s on %s: %d address(es) recorded, %d removed", i.Name, p, nodename, written, removed)
 		}
 	}
+}
+
+// keep records that the directory of the network of owner now holds addrs
+// for it. An address is one file, whoever holds it: the ones written for
+// owner are no longer the ones of the instance they were recorded for.
+func (t *Manager) keep(owner recordOwner, addrs map[string]string) {
+	if t.records == nil {
+		return
+	}
+	for other, held := range t.records {
+		if other == owner || other.network != owner.network {
+			continue
+		}
+		for addr := range addrs {
+			delete(held, addr)
+		}
+		if len(held) == 0 {
+			delete(t.records, other)
+		}
+	}
+	if len(addrs) == 0 {
+		delete(t.records, owner)
+	} else {
+		t.records[owner] = addrs
+	}
+}
+
+// holds says the records of owner are known to be addrs, the key of each
+// included.
+func (t *Manager) holds(owner recordOwner, addrs map[string]string) bool {
+	if t.records == nil {
+		return false
+	}
+	return maps.Equal(t.records[owner], addrs)
+}
+
+// loadRecords reads what the peer directories hold. The records are not
+// known after a directory failed to read: every status is then checked
+// against the directories, as before the records were kept.
+func (t *Manager) loadRecords() {
+	records := make(map[recordOwner]map[string]string)
+	for _, i := range t.allocators {
+		l, err := ipam.ReadPeerRecords(ipam.PeerDir(i.Name))
+		if err != nil {
+			t.log.Warnf("network %s: read the peer records: %s", i.Name, err)
+			t.records = nil
+			return
+		}
+		for _, record := range l {
+			p, ok := ipam.PathOfKey(record.Key)
+			if !ok {
+				// no status owns it: SetPeerRecords leaves it alone
+				continue
+			}
+			owner := recordOwner{network: i.Name, node: record.Node, path: p.String()}
+			if records[owner] == nil {
+				records[owner] = make(map[string]string)
+			}
+			records[owner][record.IP.String()] = record.Key
+		}
+	}
+	t.records = records
 }
 
 // reconcile makes the records what the cluster reports of the peers it
@@ -179,14 +285,33 @@ func (t *Manager) reconcile() {
 	rejoined := localStatus != nil && !localStatus.RejoinedAt.IsZero()
 	known := make(map[string]bool)
 	reporting := make(map[string]bool)
-	for _, e := range instance.StatusData.GetAll() {
-		if e.Node == t.localhost {
-			continue
+	// The directories are read once, then the statuses are compared with
+	// what they hold: a reconcile used to read every directory once per
+	// instance of a peer, and to copy every status. Only the instances
+	// whose records differ are kept, their addresses computed under the
+	// lock of the statuses, and written after.
+	t.loadRecords()
+	var changed []peerAddrs
+	instance.StatusData.Range(func(p naming.Path, nodename string, st *instance.Status) bool {
+		if nodename == t.localhost || st == nil {
+			return true
 		}
-		known[e.Node+" "+e.Path.String()] = true
-		reporting[e.Node] = true
-		t.setRecords(e.Node, e.Path, *e.Value)
+		path := p.String()
+		known[nodename+" "+path] = true
+		reporting[nodename] = true
+		addrs := network.InstanceAddrs(t.allocators, p, *st)
+		for _, i := range t.allocators {
+			if !t.holds(recordOwner{network: i.Name, node: nodename, path: path}, addrs[i.Name]) {
+				changed = append(changed, peerAddrs{node: nodename, path: p, addrs: addrs})
+				break
+			}
+		}
+		return true
+	})
+	for _, e := range changed {
+		t.setAddrs(e.node, e.path, e.addrs)
 	}
+	dropped := 0
 	for _, i := range t.allocators {
 		n, err := ipam.DropPeerRecords(ipam.PeerDir(i.Name), func(record ipam.PeerRecord) bool {
 			if record.Node == t.localhost || (membersKnown && !clusterNodes[record.Node]) {
@@ -211,6 +336,13 @@ func (t *Manager) reconcile() {
 		} else if n > 0 {
 			t.log.Infof("network %s: %d peer record(s) of addresses no longer held dropped", i.Name, n)
 		}
+		if err != nil || n > 0 {
+			dropped++
+		}
+	}
+	if dropped > 0 {
+		// the records kept are no longer what the directories hold
+		t.loadRecords()
 	}
 }
 

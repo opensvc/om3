@@ -3,7 +3,6 @@ package omcrypto
 
 import (
 	"bytes"
-	"compress/zlib"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -12,6 +11,8 @@ import (
 	"fmt"
 	"io"
 	"sync"
+
+	"github.com/klauspost/compress/zlib"
 )
 
 type (
@@ -100,7 +101,9 @@ func (m *T) DecryptWithNode(data []byte) ([]byte, string, error) {
 	var (
 		b, key []byte
 	)
-	msg := &encryptedMessage{}
+	sc := scratchPool.Get().(*scratch)
+	defer putScratch(sc)
+	msg := &sc.msg
 	err := json.Unmarshal(data, msg)
 	if err != nil {
 		return nil, "", fmt.Errorf("analyse message unmarshal failure: %w", err)
@@ -113,11 +116,87 @@ func (m *T) DecryptWithNode(data []byte) ([]byte, string, error) {
 		return nil, "", fmt.Errorf("can't decrypt message with secret version %d", msg.Gen)
 	}
 	// TODO: test nodename and clustername, plug blacklist
-	b, err = decode(msg.Data, msg.IV, key)
+	b, err = decodeWith(sc, key)
 	if err != nil {
-		return b, "", fmt.Errorf("analyse message decode failure: %w", err)
+		return nil, "", fmt.Errorf("analyse message decode failure: %w", err)
 	}
 	return b, msg.NodeName, err
+}
+
+// receivedMessage is the encryptedMessage as DecryptWithNode reads it: the
+// same fields, the data decoded from its base64 text as it is read.
+type receivedMessage struct {
+	ClusterName string  `json:"clustername"`
+	NodeName    string  `json:"nodename"`
+	IV          string  `json:"iv"`
+	Data        b64Data `json:"data"`
+	Gen         uint64  `json:"gen"`
+}
+
+// b64Data is a json string holding base64 text, in the url alphabet, decoded
+// into the bytes it holds, whose capacity is used again.
+//
+// Read as a string, the text was allocated once as the string and once
+// more decoded: it is a third longer than the encrypted message.
+type b64Data struct {
+	b []byte
+}
+
+func (t *b64Data) UnmarshalJSON(text []byte) error {
+	if len(text) < 2 || text[0] != '"' || text[len(text)-1] != '"' {
+		// null, or not a string: no data, as the string field read.
+		if string(text) == "null" {
+			t.b = t.b[:0]
+			return nil
+		}
+		return fmt.Errorf("data is not a json string")
+	}
+	text = text[1 : len(text)-1]
+	if bytes.IndexByte(text, '\\') >= 0 {
+		// The base64 alphabet needs no escape, but a sender is free to
+		// escape all the same.
+		var s string
+		if err := json.Unmarshal(append(append([]byte{'"'}, text...), '"'), &s); err != nil {
+			return err
+		}
+		text = []byte(s)
+	}
+	n := base64.URLEncoding.DecodedLen(len(text))
+	if cap(t.b) < n {
+		t.b = make([]byte, n)
+	}
+	n, err := base64.URLEncoding.Decode(t.b[:n], text)
+	t.b = t.b[:n]
+	return err
+}
+
+// scratch is the buffers a message is decoded with: the encrypted message,
+// decrypted in place, and what it decompresses to, copied to the buffer
+// returned once its size is known.
+//
+// The buffers were allocated for each message: the encrypted one twice, and
+// the decompressed one about four times over, grown by io.ReadAll from 512
+// bytes. Nothing of a scratch is returned to the caller.
+type scratch struct {
+	msg   receivedMessage
+	plain bytes.Buffer
+}
+
+// maxPooledScratch is the size of the buffers of a scratch past which it is
+// not pooled: a full message of a large cluster must not stay allocated for
+// the patches that follow.
+const maxPooledScratch = 1 << 20
+
+var scratchPool = sync.Pool{New: func() any { return new(scratch) }}
+
+func putScratch(t *scratch) {
+	if cap(t.msg.Data.b) > maxPooledScratch || t.plain.Cap() > maxPooledScratch {
+		return
+	}
+	data := t.msg.Data.b[:0]
+	t.msg = receivedMessage{Data: b64Data{b: data}}
+	t.plain.Reset()
+	scratchPool.Put(t)
 }
 
 // Decrypt decrypts the message, if the nodename found in the message is a
@@ -151,25 +230,24 @@ func (m *T) Encrypt(data []byte) ([]byte, error) {
 	return json.Marshal(msg)
 }
 
-func decode(encoded string, iv string, key []byte) ([]byte, error) {
-	var (
-		decodedIV []byte
-		decoded   []byte
-		err       error
-	)
-	decodedIV, err = base64.URLEncoding.DecodeString(iv)
+// decodeWith decrypts and decompresses the message read in sc, and returns
+// the result in a buffer of its own.
+func decodeWith(sc *scratch, key []byte) ([]byte, error) {
+	decodedIV, err := base64.URLEncoding.DecodeString(sc.msg.IV)
 	if err != nil {
 		return nil, err
 	}
-	decoded, err = base64.URLEncoding.DecodeString(encoded)
+	// decrypted in place, as decode does
+	decoded, err := decrypt(sc.msg.Data.b, key, decodedIV)
 	if err != nil {
 		return nil, err
 	}
-	decoded, err = decrypt(decoded, key, decodedIV)
-	if err != nil {
+	if err := decompressTo(&sc.plain, decoded); err != nil {
 		return nil, err
 	}
-	return decompress(decoded)
+	b := make([]byte, sc.plain.Len())
+	copy(b, sc.plain.Bytes())
+	return b, nil
 }
 
 func encode(data []byte, key []byte) (string, string, error) {
@@ -196,8 +274,12 @@ func decrypt(b []byte, key []byte, iv []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	//iv := b[:aes.BlockSize]
-	//b = b[aes.BlockSize:]
+	// The iv comes from the frame, which anyone able to send one to a
+	// receiver writes: cipher.NewCBCDecrypter panics on an iv of another
+	// length than the block size.
+	if len(iv) != aes.BlockSize {
+		return nil, fmt.Errorf("iv length %d is not the block size %d", len(iv), aes.BlockSize)
+	}
 	if len(b)%aes.BlockSize != 0 {
 		return nil, fmt.Errorf("cipherText is not a multiple of the block size")
 	}
@@ -260,10 +342,17 @@ func newIV() []byte {
 // of the heartbeat messages the largest source of garbage in the daemon, and
 // the collection of that garbage a measurable share of its idle cpu. Both
 // types are documented as resettable for reuse.
+//
+// The klauspost codec writes the same zlib format, read by the standard
+// library and by older agents. At its BestSpeed level it compresses a
+// heartbeat message in about a third of the time of the standard codec, for
+// an output about 6% larger: at its default level it costs as much as the
+// standard one. Close flushes, so the writer is not flushed before.
 var (
 	zlibWriterPool = sync.Pool{
 		New: func() any {
-			return zlib.NewWriter(io.Discard)
+			w, _ := zlib.NewWriterLevel(io.Discard, zlib.BestSpeed)
+			return w
 		},
 	}
 
@@ -282,13 +371,30 @@ func compress(b []byte) ([]byte, error) {
 	if _, err := w.Write(b); err != nil {
 		return nil, err
 	}
-	if err := w.Flush(); err != nil {
-		return nil, err
-	}
 	if err := w.Close(); err != nil {
 		return nil, err
 	}
 	return bb.Bytes(), nil
+}
+
+// decompressTo decompresses b into w.
+func decompressTo(w *bytes.Buffer, b []byte) error {
+	bb := bytes.NewReader(b)
+	r, pooled := zlibReaderPool.Get().(io.ReadCloser)
+	if !pooled {
+		var err error
+		if r, err = zlib.NewReader(bb); err != nil {
+			return err
+		}
+	}
+	defer zlibReaderPool.Put(r)
+	if pooled {
+		if err := r.(zlib.Resetter).Reset(bb, nil); err != nil {
+			return err
+		}
+	}
+	_, err := w.ReadFrom(r)
+	return err
 }
 
 func decompress(b []byte) ([]byte, error) {

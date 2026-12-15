@@ -24,12 +24,15 @@ import (
 // group of each resource and subset as om creates them, rather than from the
 // names of the slices, whose escaping can not be undone.
 type partsCollector struct {
-	paths naming.Paths
+	paths  naming.Paths
+	filter descFilter
 }
 
 func (c partsCollector) Describe(ch chan<- *prometheus.Desc) {
 	for _, desc := range detailDescs {
-		ch <- desc
+		if c.filter.keeps(desc) {
+			ch <- desc
+		}
 	}
 }
 
@@ -45,7 +48,9 @@ func (c partsCollector) Collect(ch chan<- prometheus.Metric) {
 		collectParts(&e, p)
 	}
 	for _, metric := range e.out {
-		ch <- metric
+		if c.filter.keeps(metric.Desc()) {
+			ch <- metric
+		}
 	}
 }
 
@@ -101,23 +106,45 @@ func exists(path string) bool {
 
 // Handler serves /metrics/pg: the series of the walk, and, for each path
 // query parameter, the series of the subsets and the resources of that
-// object.
+// object. The collect[] or the exclude[] query parameters pick the
+// collectors whose series are served, all of them by default.
 func Handler() http.Handler {
 	opts := promhttp.HandlerOpts{}
 	walk := promhttp.HandlerFor(metricsreg.PG, opts)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		l := r.URL.Query()["path"]
-		if len(l) == 0 {
+		q := r.URL.Query()
+		filter, err := parseDescFilter(q)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		l := q["path"]
+		if len(l) == 0 && filter == nil {
 			walk.ServeHTTP(w, r)
 			return
 		}
-		paths, err := naming.ParsePaths(l...)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("path: %s", err), http.StatusBadRequest)
-			return
+		var paths naming.Paths
+		if len(l) > 0 {
+			if paths, err = naming.ParsePaths(l...); err != nil {
+				http.Error(w, fmt.Sprintf("path: %s", err), http.StatusBadRequest)
+				return
+			}
 		}
-		parts := prometheus.NewRegistry()
-		parts.MustRegister(partsCollector{paths: paths})
-		promhttp.HandlerFor(prometheus.Gatherers{metricsreg.PG, parts}, opts).ServeHTTP(w, r)
+		// The walk and the parts describe the same series, so they are
+		// gathered from two registries: one refuses a descriptor twice.
+		gatherers := prometheus.Gatherers{metricsreg.PG}
+		if filter != nil {
+			filtered := prometheus.NewRegistry()
+			if m := running.Load(); m != nil {
+				filtered.MustRegister(detailCollector{m: m, filter: filter})
+			}
+			gatherers = prometheus.Gatherers{filtered}
+		}
+		if len(paths) > 0 {
+			parts := prometheus.NewRegistry()
+			parts.MustRegister(partsCollector{paths: paths, filter: filter})
+			gatherers = append(gatherers, parts)
+		}
+		promhttp.HandlerFor(gatherers, opts).ServeHTTP(w, r)
 	})
 }

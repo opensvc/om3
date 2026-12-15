@@ -1285,7 +1285,11 @@ func (t *T) groupNames() (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	nodes, err := obj.Config().NodeReferrer.Nodes()
+	nodeReferrer, err := obj.Config().NodeReferrer()
+	if err != nil {
+		return nil, err
+	}
+	nodes, err := nodeReferrer.Nodes()
 	if err != nil {
 		return nil, err
 	}

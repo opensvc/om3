@@ -9,6 +9,18 @@ says the actions an upgrade needs under **Upgrade**.
 
 ## Unreleased
 
+### Added
+
+* **`/metrics/pg` takes `collect[]` and `exclude[]` query parameters.** A
+  scrape picks the collectors whose series it gets, as for the node
+  exporter: `cpu`, `cpu_stat`, `io`, `memory`, `memory_stat`, `tasks`.
+  The series of all the collectors are served by default, as before;
+  `cgroup_exists` and `collected_at_seconds` are always served. Asking for
+  both parameters, or for a collector not known, is refused with a 400.
+  `cpu_stat` and `memory_stat` are most of the series: a scrape wanting
+  the usage only leaves them out. `GET
+  /api/node/name/{nodename}/metrics/pg` takes the same parameters.
+
 ### Changed
 
 * **`listener.dns_port` defaults to 335, no longer 953.** The port the daemon
@@ -111,6 +123,26 @@ says the actions an upgrade needs under **Upgrade**.
   services and the volumes the daemon sends are hidden the same way: their
   keywords name the secs holding their secrets, so none is declared secret
   today, and the values of `[env]` and `environment` are sent as written.
+
+* **The multicast heartbeat receiver no longer grows its memory with each
+  message.** It assembled the fragments by source address and port, and
+  the sender uses a new socket, so a new port, for each message: an entry
+  was kept for each message received, about 70 MB a day for each daemon.
+  The fragments are now assembled by source address, and an entry is
+  removed once its messages are whole. A message that lost a fragment is
+  dropped after the heartbeat timeout, and the bound of the messages of a
+  source drops the one fed least recently, never the one a fragment
+  continues. A fragment whose index or total is out of range is refused
+  before it changes the messages being assembled, and the warnings about
+  the datagrams received are rate limited. After a read error, the
+  receiver no longer handles a datagram it did not read.
+
+* **A heartbeat frame with a missing or short iv no longer stops the
+  daemon.** The iv of a frame was handed to the AES CBC decrypter with no
+  length check, which panics on another length than the block size, and
+  no receiver recovers: a frame as `{}`, which a multicast receiver
+  decrypts before it knows the sender, stopped the daemon. Such a frame is
+  now refused as any frame that does not decrypt.
 
 * **An instance action on a node without the configuration of the object
   is refused, not accepted and failed in silence.** An action asked of

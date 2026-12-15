@@ -40,3 +40,16 @@ func TestRunExitCode(t *testing.T) {
 		})
 	}
 }
+
+// A module gets no OSVC_NODEMGR nor OSVC_SVCMGR: they named the v2
+// nodemgr and svcmgr commands, which om does not install, and a module
+// calling them failed. A module runs om, which is in its PATH.
+func TestModuleEnvNamesNoV2ManagerCommand(t *testing.T) {
+	r := &Run{main: &T{varDir: t.TempDir()}}
+	env, err := r.moduleEnv(&Module{})
+	assert.NoError(t, err)
+	for _, kv := range env {
+		assert.NotRegexp(t, `^OSVC_(NODEMGR|SVCMGR)=`, kv)
+	}
+	assert.Contains(t, env, "OSVC_PATH_COMP="+r.main.varDir)
+}

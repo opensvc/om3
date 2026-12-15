@@ -2,24 +2,26 @@ package omcrypto
 
 import (
 	"bytes"
-	"compress/zlib"
+	stdzlib "compress/zlib"
 	"fmt"
+	"io"
 	"sync"
 	"testing"
 
+	"github.com/klauspost/compress/zlib"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// unpooledCompress is the compress implementation from before the codec
-// pooling, kept to assert the pooled one emits the very same bytes.
+// unpooledCompress is the compress implementation with a fresh writer,
+// kept to assert the pooled one emits the very same bytes.
 func unpooledCompress(b []byte) ([]byte, error) {
 	var bb bytes.Buffer
-	w := zlib.NewWriter(&bb)
-	if _, err := w.Write(b); err != nil {
+	w, err := zlib.NewWriterLevel(&bb, zlib.BestSpeed)
+	if err != nil {
 		return nil, err
 	}
-	if err := w.Flush(); err != nil {
+	if _, err := w.Write(b); err != nil {
 		return nil, err
 	}
 	if err := w.Close(); err != nil {
@@ -136,5 +138,30 @@ func BenchmarkDecompress(b *testing.B) {
 		if _, err := decompress(compressed); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// The compressed messages are the zlib format the standard library reads, as
+// the agents compressing with it did: a cluster with agents of both releases
+// reads the messages of each other.
+func TestTheStandardLibraryReadsTheCompressedMessages(t *testing.T) {
+	for i, payload := range testPayloads() {
+		compressed, err := compress(payload)
+		require.NoError(t, err, "payload%d", i)
+		r, err := stdzlib.NewReader(bytes.NewReader(compressed))
+		require.NoError(t, err, "payload%d", i)
+		b, err := io.ReadAll(r)
+		require.NoError(t, err, "payload%d", i)
+		assert.Equal(t, payload, b, "payload%d", i)
+
+		var bb bytes.Buffer
+		w := stdzlib.NewWriter(&bb)
+		_, err = w.Write(payload)
+		require.NoError(t, err)
+		require.NoError(t, w.Flush())
+		require.NoError(t, w.Close())
+		b, err = decompress(bb.Bytes())
+		require.NoError(t, err, "payload%d", i)
+		assert.Equal(t, payload, b, "the message of an agent compressing with the standard library, payload%d", i)
 	}
 }

@@ -9,8 +9,10 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// watch looks at every subscription, on the bus goroutine, at each
-// watchInterval:
+// watch looks at the subscriptions that may have messages waiting, on the
+// bus goroutine, at each watchInterval: the ones a message was published to
+// since the last watch, and the ones the last watch kept, for their
+// messages waiting or for a warning to take back. For each:
 //
 //   - its lag, the messages published to it and not yet taken by its
 //     subscriber, warned of from its queue size, then at each doubling, and
@@ -28,17 +30,34 @@ func (b *Bus) watch(now time.Time) {
 	var total uint64
 	byFamily := make(map[string]uint64)
 	stalledByFamily := make(map[string]time.Duration)
-	for _, sub := range b.subs {
+	kept := b.watched[:0]
+	for _, sub := range b.watched {
+		if b.subs[sub.id] != sub {
+			// unsubscribed since
+			sub.watched = false
+			continue
+		}
 		lag := sub.lag()
 		total += lag
-		byFamily[sub.family] += lag
+		if lag > 0 {
+			byFamily[sub.family] += lag
+		}
 		b.watchLag(sub, lag)
 		stalled := sub.stalled(now)
 		if stalled > stalledByFamily[sub.family] {
 			stalledByFamily[sub.family] = stalled
 		}
 		b.watchStall(sub, stalled, lag)
+		if lag == 0 && stalled == 0 && sub.lagThreshold == 0 && sub.stallWarned == 0 {
+			// Nothing waits, and nothing was warned of: it has nothing
+			// to watch until the next message published to it.
+			sub.watched = false
+			continue
+		}
+		kept = append(kept, sub)
 	}
+	clear(b.watched[len(kept):])
+	b.watched = kept
 	pendingTotal.Set(float64(total))
 	pendingByFamily.Reset()
 	for family, n := range byFamily {

@@ -156,9 +156,17 @@ func (t *Logger) Levelf(level zerolog.Level, format string, a ...any) {
 	if t == nil {
 		return
 	}
+	// The event is nil when the logger level drops the message. The audit
+	// queue takes the messages of every level, so the message is formatted
+	// unless both drop it: formatting the trace messages nobody reads was
+	// a large part of what the daemon allocated.
+	e := t.logger.WithLevel(level)
+	if !e.Enabled() && t.Q() == nil {
+		return
+	}
 	msg := t.Msgf(format, a...)
 
-	t.logger.WithLevel(level).Str(levelKey, levelToString(level)).Msg(msg)
+	e.Str(levelKey, levelToString(level)).Msg(msg)
 
 	t.sendAudit(level, msg)
 }

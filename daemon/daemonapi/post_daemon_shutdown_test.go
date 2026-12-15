@@ -165,6 +165,21 @@ func (f *shutdownFixture) seen() (int, []node.MonitorState, int, int) {
 	return len(f.asked), append([]node.MonitorState{}, f.nodeStates...), f.stops, len(f.reverted)
 }
 
+// seenStopped returns what seen returns, once the daemon stop the shutdown
+// asked is read. The handler publishes the stop before it answers, but the
+// fixture reads the bus in a goroutine of its own, which may not have read
+// it yet when the answer is received: read at once, the count of stops was
+// 0 on a slow runner. The events are read in the order published, so the
+// node states announced before the stop are read by then too.
+func (f *shutdownFixture) seenStopped() (int, []node.MonitorState, int, int) {
+	f.t.Helper()
+	require.Eventually(f.t, func() bool {
+		_, _, stops, _ := f.seen()
+		return stops > 0
+	}, 3*time.Second, 10*time.Millisecond, "the daemon is asked to stop")
+	return f.seen()
+}
+
 // requireReverted waits for every path to be reverted, and checks each was
 // asked to undo the shutdown it was asked, and no other.
 func (f *shutdownFixture) requireReverted() {
@@ -240,7 +255,7 @@ func TestADaemonShutdownWaitsForAnInstanceAnsweringLate(t *testing.T) {
 		return nil, true
 	})
 	require.Equal(t, http.StatusOK, f.shutdown())
-	asked, _, stops, reverts := f.seen()
+	asked, _, stops, reverts := f.seenStopped()
 	assert.Equal(t, len(paths), asked)
 	assert.Equal(t, 1, stops)
 	assert.Zero(t, reverts)
@@ -415,7 +430,7 @@ func TestADaemonShutdownAskedWhileOneRunsIsAnsweredItsSuccess(t *testing.T) {
 	f.publish(c, instance.MonitorStateShutdownSuccess)
 	assert.Equal(t, http.StatusOK, <-first)
 	assert.Equal(t, http.StatusOK, <-second)
-	asked, nodeStates, stops, reverted := f.seen()
+	asked, nodeStates, stops, reverted := f.seenStopped()
 	assert.Equal(t, 1, asked, "the instance is asked once")
 	assert.Equal(t, []node.MonitorState{node.MonitorStateShutdownProgress, node.MonitorStateShutdownSuccess}, nodeStates)
 	assert.Equal(t, 1, stops, "the daemon is asked to stop once")
@@ -437,7 +452,7 @@ func TestADaemonShutdownAskedWhileOneRunsIsRunAfterItsFailure(t *testing.T) {
 	f.publish(c, instance.MonitorStateShutdownFailure)
 	assert.Equal(t, http.StatusInternalServerError, <-first)
 	assert.Equal(t, http.StatusOK, <-second)
-	asked, nodeStates, stops, _ := f.seen()
+	asked, nodeStates, stops, _ := f.seenStopped()
 	assert.Equal(t, 2, asked, "the instance is asked again by the second")
 	assert.Equal(t, []node.MonitorState{
 		node.MonitorStateShutdownProgress, node.MonitorStateShutdownFailure,
@@ -493,7 +508,7 @@ func TestADaemonShutdownAskedAfterOneSucceededIsAnsweredItsSuccess(t *testing.T)
 	require.Equal(t, http.StatusOK, <-first)
 
 	assert.Equal(t, http.StatusOK, f.shutdown())
-	asked, nodeStates, stops, _ := f.seen()
+	asked, nodeStates, stops, _ := f.seenStopped()
 	assert.Equal(t, 1, asked)
 	assert.Equal(t, []node.MonitorState{node.MonitorStateShutdownProgress, node.MonitorStateShutdownSuccess}, nodeStates)
 	assert.Equal(t, 1, stops)
@@ -510,7 +525,7 @@ func TestADaemonShutdownAskedAfterOneFailedIsRun(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, <-first)
 
 	assert.Equal(t, http.StatusOK, f.shutdown())
-	asked, _, stops, _ := f.seen()
+	asked, _, stops, _ := f.seenStopped()
 	assert.Equal(t, 2, asked)
 	assert.Equal(t, 1, stops)
 }

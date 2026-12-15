@@ -103,7 +103,11 @@ func (t *dataStore) addKey(name string, b []byte) error {
 
 // maxKeySize returns the most a key value holds, node.max_key_size.
 func (t *dataStore) maxKeySize() (int64, error) {
-	v, err := t.node.mergedConfig.GetSizeStrict(key.New("node", "max_key_size"))
+	n, err := t.Node()
+	if err != nil {
+		return 0, err
+	}
+	v, err := n.mergedConfig.GetSizeStrict(key.New("node", "max_key_size"))
 	if err != nil {
 		return 0, err
 	}

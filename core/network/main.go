@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/bits"
 	"net"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -12,11 +13,13 @@ import (
 	"github.com/opensvc/om3/v3/core/clusterdump"
 	"github.com/opensvc/om3/v3/core/clusterip"
 	"github.com/opensvc/om3/v3/core/driver"
+	"github.com/opensvc/om3/v3/core/env"
 	"github.com/opensvc/om3/v3/core/ipam"
 	"github.com/opensvc/om3/v3/core/keyop"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/netstatus"
 	"github.com/opensvc/om3/v3/core/object"
+	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/core/xconfig"
 	"github.com/opensvc/om3/v3/util/key"
 	"github.com/opensvc/om3/v3/util/plog"
@@ -591,13 +594,28 @@ type sectionsOnly interface {
 
 // objectNetworkPaths returns the network objects of the system namespace on
 // the node, where the networks are root's.
+//
+// Only the directory of these objects is read: listing every object installed
+// to keep the networks reads the directory of every namespace and kind, on
+// each listing of the networks.
 var objectNetworkPaths = func() naming.Paths {
-	paths, err := naming.InstalledPaths()
+	if ns := env.Namespace(); ns != "" && ns != naming.NsSys {
+		return nil
+	}
+	if kind := naming.ParseKind(env.Kind()); kind != naming.KindInvalid && kind != naming.KindNetwork {
+		return nil
+	}
+	pattern := filepath.Join(rawconfig.Paths.EtcNs, naming.NsSys, naming.KindNetwork.String(), "*.conf")
+	matches, err := filepath.Glob(pattern)
 	if err != nil {
 		return nil
 	}
-	l := make(naming.Paths, 0)
-	for _, p := range paths {
+	l := make(naming.Paths, 0, len(matches))
+	for _, match := range matches {
+		p, err := naming.ConfigFilePath(match)
+		if err != nil {
+			continue
+		}
 		if p.Kind == naming.KindNetwork && p.Namespace == naming.NsSys {
 			l = append(l, p)
 		}

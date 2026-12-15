@@ -6448,6 +6448,10 @@ paths:
         resource scopes, are reported for the objects named by the path
         parameters only.
 
+        The series of all the collectors are reported by default. The
+        collect[] or the exclude[] parameters pick the collectors, as for the
+        node exporter. cpu_stat and memory_stat are most of the series.
+
         The cgroups are read in the unified hierarchy only: a node of the
         cgroup v1 hierarchy, or a hybrid one, is not supported and reports no
         series.
@@ -6464,6 +6468,26 @@ paths:
           description: |
             The path of an object whose subsets and resources are reported too.
             Repeat it for several objects.
+          schema:
+            type: array
+            items:
+              type: string
+        - name: collect[]
+          in: query
+          description: |
+            A collector whose series are reported, the others are not:
+            cpu, cpu_stat, io, memory, memory_stat or tasks. Repeat it for
+            several collectors. The cgroup_exists and collected_at_seconds
+            series are always reported. Not with exclude[].
+          schema:
+            type: array
+            items:
+              type: string
+        - name: exclude[]
+          in: query
+          description: |
+            A collector whose series are not reported, the others are. Repeat
+            it for several collectors. Not with collect[].
           schema:
             type: array
             items:
