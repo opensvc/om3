@@ -9,7 +9,6 @@ import (
 	"context"
 	"net/http"
 	"path/filepath"
-	"strings"
 
 	"github.com/labstack/echo-contrib/echoprometheus"
 	"github.com/labstack/echo-contrib/pprof"
@@ -41,6 +40,8 @@ type (
 //
 //	 "", "/", "/ui", "/ui/*" -> /ui/
 //	/api/docs -> /api/docs/
+//
+// listener.ui false, these paths and the swagger-ui answer 404.
 func New(ctx context.Context, enableUI bool) *T {
 	indexFilename := filepath.Join(rawconfig.Paths.HTML, "index.html")
 	pprofURL := "/debug/pprof"
@@ -54,6 +55,7 @@ func New(ctx context.Context, enableUI bool) *T {
 	pprof.Register(e, pprofURL)
 	e.Use(mwPromHint)
 	e.Use(mwProm)
+	e.Use(mwUI(webappURL, docPrefixURL))
 	e.GET(metricsURL, echoprometheus.NewHandler(), daemonapi.RequireScraper)
 	// The subsystems whose series carry a label per object are served
 	// apart, so the endpoint scraped at the cluster's interval stays
@@ -72,19 +74,7 @@ func New(ctx context.Context, enableUI bool) *T {
 	if enableUI {
 		e.Group(docPrefixURL).Use(daemonapi.UIMiddleware(ctx, docPrefixURL, docSpecURL))
 	}
-	e.Use(func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			path := c.Request().URL.Path
-			if path == webappURL || path == "" || path == "/" {
-				return c.Redirect(http.StatusMovedPermanently, webappURL+"/")
-			} else if path == docPrefixURL {
-				return c.Redirect(http.StatusMovedPermanently, docPrefixURL+"/")
-			} else if strings.HasPrefix(path, webappURL) {
-				return c.File(indexFilename)
-			}
-			return next(c)
-		}
-	})
+	e.Use(mwWebapp(webappURL, docPrefixURL, indexFilename))
 
 	e.Use(daemonapi.LogMiddleware(ctx))
 	e.Use(daemonapi.AuthMiddleware(ctx))

@@ -55,3 +55,22 @@ func TestClusterConfigLeavesOutAnInvalidAIAgentURL(t *testing.T) {
 		assert.Equal(t, want == "", hasIssue, "%s: %v", value, cfg.Issues)
 	}
 }
+
+// listener.ui is false by default, and read for the node: a scope serves
+// the web admin on one node alone.
+func TestClusterConfigListenerUI(t *testing.T) {
+	for conf, want := range map[string]bool{
+		"":                        false,
+		"[listener]\nui = true\n": true,
+		"[listener]\nui = true\nui@" + hostname.Hostname() + " = false\n": false,
+		"[listener]\nui@" + hostname.Hostname() + " = true\n":             true,
+		"[listener]\nui@not-this-node = true\n":                           false,
+	} {
+		env := testhelper.Setup(t)
+		require.NoError(t, os.MkdirAll(filepath.Join(env.Root, "etc"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc", "cluster.conf"), []byte(conf), 0o600))
+		cfg, err := getClusterConfig()
+		require.NoError(t, err, conf)
+		assert.Equal(t, want, cfg.Listener.UI, conf)
+	}
+}
