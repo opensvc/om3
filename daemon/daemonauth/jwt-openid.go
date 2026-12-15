@@ -167,6 +167,11 @@ func initJWTOpenID(ctx context.Context, i interface{}) (string, Strategy, error)
 	if config.JwsksUri == "" {
 		return StrategyJWTOpenID, nil, fmt.Errorf("jwks uri is empty")
 	}
+	if config.Issuer == "" {
+		// The issuer of a token is compared to this one, and is not
+		// compared at all to an empty one.
+		return StrategyJWTOpenID, nil, fmt.Errorf("issuer is empty")
+	}
 	return StrategyJWTOpenID, &openIDStrategy{
 		jwks:     newJWKS(config.JwsksUri),
 		issuer:   config.Issuer,
