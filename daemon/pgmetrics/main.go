@@ -963,6 +963,12 @@ func (e *emitter) isStacked(devName []byte) bool {
 	if !v {
 		entries, _ := os.ReadDir(dir)
 		for _, entry := range entries {
+			// A partition is a directory: the files, the links and
+			// the directories of the kernel are no partition, and a
+			// stat of each, 30 a device, was most of the walk cost.
+			if !entry.IsDir() || notPartition[entry.Name()] {
+				continue
+			}
 			if _, err := os.Stat(filepath.Join(dir, entry.Name(), "partition")); err != nil {
 				continue
 			}
@@ -974,6 +980,18 @@ func (e *emitter) isStacked(devName []byte) bool {
 	}
 	e.stacked[dev] = v
 	return v
+}
+
+// notPartition is the directories the kernel has in the sysfs directory of
+// a block device, none of them a partition.
+var notPartition = map[string]bool{
+	"holders":   true,
+	"integrity": true,
+	"mq":        true,
+	"power":     true,
+	"queue":     true,
+	"slaves":    true,
+	"trace":     true,
 }
 
 func hasEntries(dir string) bool {
