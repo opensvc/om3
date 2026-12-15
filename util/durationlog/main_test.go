@@ -3,6 +3,7 @@ package durationlog
 import (
 	"bytes"
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -89,4 +90,62 @@ func TestBeginAndEndDoNotWaitForTheWatcher(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("Run did not end with its context")
 	}
+}
+
+// A nil command running too long is warned about as any other, with no
+// type to name.
+func TestANilCommandRunningTooLongIsWarnedAbout(t *testing.T) {
+	w, out := newT()
+	w.Begin(nil)
+	assert.NotPanics(t, func() {
+		w.check(time.Unix(0, w.beganAt.Load()).Add(3*time.Second), 2*time.Second, "msg")
+	})
+	assert.Contains(t, out.String(), "max duration exceeded 3.00s: msg: nil")
+}
+
+// The command that ended is not kept: the last publication of an idle bus
+// is not held by its watcher.
+func TestTheCommandThatEndedIsNotKept(t *testing.T) {
+	w, out := newT()
+	w.Begin(namedCmd{})
+	assert.NotNil(t, w.cmd.Load())
+	w.End()
+	assert.Nil(t, w.cmd.Load(), "the command is dropped at its end")
+	w.check(time.Now().Add(time.Hour), time.Second, "msg")
+	assert.Empty(t, out.String())
+}
+
+type longCmd struct{}
+
+func (longCmd) String() string { return "long" }
+
+type shortCmd struct{}
+
+func (shortCmd) String() string { return "short" }
+
+// The watcher checking while the commands begin and end names no short
+// command with the start of another: every warning is for the long one.
+func TestTheWatcherRacingTheLoopNamesNoOtherCommand(t *testing.T) {
+	w, out := newT()
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for ctx.Err() == nil {
+			// Only a command that began an hour before now is too long.
+			w.check(time.Now().Add(-30*time.Minute), 0, "msg")
+		}
+	}()
+	for i := 0; i < 20000; i++ {
+		w.Begin(shortCmd{})
+		w.End()
+		// The long command began an hour ago.
+		w.cmd.Store(&cmdBox{v: longCmd{}})
+		w.beganAt.Store(time.Now().Add(-time.Hour).UnixNano())
+		w.End()
+	}
+	cancel()
+	wg.Wait()
+	assert.NotContains(t, out.String(), "short")
 }

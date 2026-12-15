@@ -47,9 +47,12 @@ func (t *T) Begin(cmd any) {
 	t.beganAt.Store(time.Now().UnixNano())
 }
 
-// End records that no command runs.
+// End records that no command runs, and drops the command: the watcher of
+// an idle loop would keep the last one, and what it refers to, from the
+// garbage collector until the next.
 func (t *T) End() {
 	t.beganAt.Store(0)
+	t.cmd.Store(nil)
 }
 
 // Run logs a warning, once a second until ctx ends, while the command
@@ -76,8 +79,8 @@ func (t *T) check(now time.Time, maxDuration time.Duration, desc string) {
 	}
 	box := t.cmd.Load()
 	if t.beganAt.Load() != began || box == nil {
-		// Another command began while the command was read: it is
-		// not the one that began at began.
+		// The command ended, or another began, while the command was
+		// read: it is not the one that began at began.
 		return
 	}
 	duration := now.Sub(time.Unix(0, began))
@@ -88,6 +91,11 @@ func (t *T) check(now time.Time, maxDuration time.Duration, desc string) {
 	case stringer:
 		t.Log.Warnf("max duration exceeded %.02fs: %s: %s", duration.Seconds(), desc, c.String())
 	default:
-		t.Log.Warnf("max duration exceeded %.02fs: %s: %s", duration.Seconds(), desc, reflect.TypeOf(box.v).Name())
+		// A nil command has no type to name.
+		name := "nil"
+		if typ := reflect.TypeOf(box.v); typ != nil {
+			name = typ.Name()
+		}
+		t.Log.Warnf("max duration exceeded %.02fs: %s: %s", duration.Seconds(), desc, name)
 	}
 }
