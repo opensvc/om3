@@ -15,6 +15,7 @@ import (
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 	"github.com/opensvc/om3/v3/util/hostname"
 	"github.com/opensvc/om3/v3/util/plog"
+	"github.com/opensvc/om3/v3/util/pollwake"
 	"github.com/opensvc/om3/v3/util/pubsub"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
@@ -197,10 +198,14 @@ func (t *Manager) watchMounts() {
 		return
 	}
 
-	pfd := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLERR | unix.POLLPRI}}
-
-	// Use a finite poll timeout to allow checking context cancellation
-	const pollTimeout = 300 * time.Millisecond
+	// The poll waits for a mount change or for the end of the context,
+	// with no timeout: a timeout to see the context end woke the thread
+	// several times a second for nothing.
+	waker, err := pollwake.New(t.ctx)
+	if err != nil {
+		t.log.Warnf("poll %s with a %s timeout, as the end of the daemon can not wake it: %s", mountinfoPath, pollwake.Fallback, err)
+	}
+	defer waker.Close()
 
 	for {
 		select {
@@ -210,17 +215,13 @@ func (t *Manager) watchMounts() {
 		default:
 		}
 
-		// Poll with finite timeout
-		n, err := unix.Poll(pfd, int(pollTimeout.Milliseconds()))
+		fired, _, err := pollwake.PollPri(fd, waker, -1)
 		if err != nil {
-			if err == unix.EINTR {
-				continue
-			}
 			t.log.Errorf("poll: %s", err)
 			return
 		}
 
-		// Check context after poll returns (either due to event or timeout)
+		// Check context after poll returns (either due to event or wake)
 		select {
 		case <-t.ctx.Done():
 			t.log.Infof("context done, stopping mount monitor")
@@ -228,8 +229,8 @@ func (t *Manager) watchMounts() {
 		default:
 		}
 
-		if n == 0 {
-			// no event, poll just timed out
+		if !fired {
+			// no event: the poll timed out, with no waker
 			continue
 		}
 
