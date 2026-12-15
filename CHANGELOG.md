@@ -132,8 +132,10 @@ says the actions an upgrade needs under **Upgrade**.
   removed once its messages are whole. A message that lost a fragment is
   dropped after the heartbeat timeout, and the bound of the messages of a
   source drops the one fed least recently, never the one a fragment
-  continues. After a read error, the receiver no longer handles a datagram
-  it did not read.
+  continues. A fragment whose index or total is out of range is refused
+  before it changes the messages being assembled, and the warnings about
+  the datagrams received are rate limited. After a read error, the
+  receiver no longer handles a datagram it did not read.
 
 * **A heartbeat frame with a missing or short iv no longer stops the
   daemon.** The iv of a frame was handed to the AES CBC decrypter with no

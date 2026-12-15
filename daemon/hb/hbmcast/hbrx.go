@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/time/rate"
+
 	"github.com/opensvc/om3/v3/core/hbtype"
 	"github.com/opensvc/om3/v3/daemon/hb/hbaudit"
 	"github.com/opensvc/om3/v3/daemon/hb/hbcrypto"
@@ -59,6 +61,14 @@ type (
 
 		// now is time.Now, replaced by the tests.
 		now func() time.Time
+
+		// warns limits the warnings about the datagrams received, see
+		// warnf.
+		warns *rate.Limiter
+
+		// warnsDropped counts the warnings dropped since the last one
+		// logged.
+		warnsDropped int
 	}
 	assembly map[string]msgMap
 	msgMap   map[string]*pendingMsg
@@ -183,7 +193,7 @@ func (t *rx) recv(src *net.UDPAddr, n int, b []byte) {
 	b = b[:n]
 	f, err := decodeFragment(b)
 	if err != nil {
-		t.log.Warnf("decode fragment from src %s: %s", s, err)
+		t.warnf("decode fragment from src %s: %s", s, err)
 		return
 	}
 
@@ -197,6 +207,19 @@ func (t *rx) recv(src *net.UDPAddr, n int, b []byte) {
 		// decrypted, which is where the nodename that identifies it as
 		// ours can first be read.
 		t.log.Tracef("recv: drop own fragment")
+		return
+	}
+	// A fragment that is refused is refused here, before it changes
+	// anything of the assembly: one that starts a message makes room for
+	// it by dropping another, and one that continues a message would
+	// complete it short, or drop it. Total and Index are whatever the
+	// datagram says, and the json framing carries any integer.
+	if f.Total < 1 || f.Total > MaxFragments {
+		t.warnf("fragment of %d from src %s msg %x, where 1 to %d are expected => drop the fragment", f.Total, s, f.MsgID, MaxFragments)
+		return
+	}
+	if f.Index < 1 || f.Index > f.Total {
+		t.warnf("fragment %d of %d from src %s msg %x => drop the fragment", f.Index, f.Total, s, f.MsgID)
 		return
 	}
 	now := t.clock()
@@ -221,25 +244,15 @@ func (t *rx) recv(src *net.UDPAddr, n int, b []byte) {
 					oldest = id
 				}
 			}
-			t.log.Warnf("too many pending messages from src %s => drop msg %s, fed least recently", s, oldest)
+			t.warnf("too many pending messages from src %s => drop msg %x, fed least recently", s, oldest)
 			delete(msgs, oldest)
 		}
 		pending = &pendingMsg{chunks: dataMap{}}
 		msgs[f.MsgID] = pending
 	}
 
-	// verify fragment DoS
-	if f.Total > MaxFragments {
-		// fast drop (len(fragments) will exceed MaxFragments)
-		t.log.Warnf("too many fragments from src %s msg %s => drop", s, f.MsgID)
-		t.dropPending(s, f.MsgID)
-		return
-	} else if len(pending.chunks) > MaxFragments {
-		t.log.Warnf("too many pending message fragments from src %s msg %s => drop", s, f.MsgID)
-		t.dropPending(s, f.MsgID)
-		return
-	}
-
+	// The fragments held for a message are bounded by the checks above:
+	// an index is at most MaxFragments.
 	chunks := pending.chunks
 	chunks[f.Index] = f.Chunk
 	pending.fedAt = now
@@ -258,7 +271,7 @@ func (t *rx) recv(src *net.UDPAddr, n int, b []byte) {
 		for i := 1; i <= f.Total; i++ {
 			chunk, ok := chunks[i]
 			if !ok {
-				t.log.Warnf("missing fragment %d in msg %s from src %s => purge", i, f.MsgID, s)
+				t.warnf("missing fragment %d in msg %x from src %s => purge", i, f.MsgID, s)
 				return
 			}
 			message = append(message, chunk...)
@@ -403,4 +416,32 @@ func (t *rx) clock() time.Time {
 		return t.now()
 	}
 	return time.Now()
+}
+
+const (
+	// warnBurst is the number of warnings about the datagrams received
+	// logged in a row, warnEvery the time it takes to log one more past
+	// them: datagrams are what any host on the segment sends, and a
+	// flood of malformed ones must not be a flood of log lines.
+	warnBurst = 5
+	warnEvery = 10 * time.Second
+)
+
+// warnf logs a warning about a datagram received, within warnBurst in a
+// row and one per warnEvery past them. A warning logged after some were
+// dropped says how many.
+func (t *rx) warnf(format string, args ...any) {
+	if t.warns == nil {
+		t.warns = rate.NewLimiter(rate.Every(warnEvery), warnBurst)
+	}
+	if !t.warns.AllowN(t.clock(), 1) {
+		t.warnsDropped++
+		return
+	}
+	if t.warnsDropped > 0 {
+		format += " (%d similar warnings dropped)"
+		args = append(args, t.warnsDropped)
+		t.warnsDropped = 0
+	}
+	t.log.Warnf(format, args...)
 }
