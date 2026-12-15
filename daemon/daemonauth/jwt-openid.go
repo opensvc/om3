@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -97,6 +98,12 @@ func (s *openIDStrategy) keyFunc(ctx context.Context) jwt.Keyfunc {
 		kid, ok := token.Header["kid"].(string)
 		if !ok || kid == "" {
 			return nil, fmt.Errorf("token has no kid header")
+		}
+		if strings.HasPrefix(kid, keyIDPrefix) {
+			// A token of this cluster the jwt strategy refused, as
+			// expired: its key is not one the provider publishes, and
+			// asking for it would fetch the key set at each request.
+			return nil, fmt.Errorf("token is signed with a cluster key")
 		}
 		key, err := s.jwks.get(ctx, kid)
 		if err != nil {

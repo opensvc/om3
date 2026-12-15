@@ -8,6 +8,8 @@ import (
 	"encoding/pem"
 	"math/big"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -78,7 +80,7 @@ func TestBearerToken(t *testing.T) {
 func TestJWTStrategyAcceptsATokenThisClusterIssued(t *testing.T) {
 	authCache = newCache()
 	key := testKey(t)
-	s := &jwtStrategy{verifyKey: &key.PublicKey}
+	s := newJWTStrategy(&key.PublicKey, nil)
 	tk := signedToken(t, key, jwt.MapClaims{
 		"sub":      "alice",
 		"iss":      "node1",
@@ -137,7 +139,7 @@ func TestJWTStrategyRefusals(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			authCache = newCache()
-			s := &jwtStrategy{verifyKey: &key.PublicKey}
+			s := newJWTStrategy(&key.PublicKey, nil)
 			_, err := s.Authenticate(context.Background(), bearerRequest(t, tc.token(t)))
 			assert.Error(t, err)
 		})
@@ -147,7 +149,7 @@ func TestJWTStrategyRefusals(t *testing.T) {
 func TestJWTStrategyNeedsABearerToken(t *testing.T) {
 	authCache = newCache()
 	key := testKey(t)
-	s := &jwtStrategy{verifyKey: &key.PublicKey}
+	s := newJWTStrategy(&key.PublicKey, nil)
 	_, err := s.Authenticate(context.Background(), bearerRequest(t, ""))
 	assert.Error(t, err)
 }
@@ -169,7 +171,7 @@ func TestCreateNodeTokenIsAcceptedByTheJWTStrategy(t *testing.T) {
 	tk, err := CreateNodeToken()
 	require.NoError(t, err)
 
-	s := &jwtStrategy{verifyKey: &key.PublicKey}
+	s := newJWTStrategy(&key.PublicKey, nil)
 	info, err := s.Authenticate(context.Background(), bearerRequest(t, tk))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"root"}, info.Grants)
@@ -192,7 +194,7 @@ func TestConsoleTicketIsNoAPICredential(t *testing.T) {
 	_, err = console.ParseTicket(tk, &key.PublicKey)
 	require.NoError(t, err)
 
-	_, err = (&jwtStrategy{verifyKey: &key.PublicKey}).Authenticate(context.Background(), bearerRequest(t, tk))
+	_, err = (newJWTStrategy(&key.PublicKey, nil)).Authenticate(context.Background(), bearerRequest(t, tk))
 	assert.ErrorContains(t, err, "console ticket")
 }
 
@@ -202,7 +204,7 @@ func TestHypervisorTokenIsNoAPICredential(t *testing.T) {
 	key := testKey(t)
 	tk, err := vsockauth.NewToken(key, "de857c8e-280f-49ba-a9e5-b488688f2c8e")
 	require.NoError(t, err)
-	_, err = (&jwtStrategy{verifyKey: &key.PublicKey}).Authenticate(context.Background(), bearerRequest(t, tk))
+	_, err = (newJWTStrategy(&key.PublicKey, nil)).Authenticate(context.Background(), bearerRequest(t, tk))
 	assert.ErrorContains(t, err, "hypervisor token")
 }
 
@@ -218,7 +220,7 @@ func TestJWTStrategyAcceptsATokenOfAFormerCA(t *testing.T) {
 		return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 	}
 	bundle := append(certPEM(current), certPEM(former)...)
-	s := &jwtStrategy{verifyKey: &current.PublicKey, otherKeys: otherRSAPublicKeys(bundle, &current.PublicKey)}
+	s := newJWTStrategy(&current.PublicKey, otherRSAPublicKeys(bundle, &current.PublicKey))
 	require.Len(t, s.otherKeys, 1)
 	claims := func() jwt.MapClaims {
 		return jwt.MapClaims{"sub": "alice", "exp": time.Now().Add(time.Hour).Unix()}
@@ -239,7 +241,7 @@ func TestChallenge(t *testing.T) {
 	other := testKey(t)
 	authenticate := func(t *testing.T, r *http.Request) error {
 		authCache = newCache()
-		s := Union{&jwtStrategy{verifyKey: &key.PublicKey}}
+		s := Union{newJWTStrategy(&key.PublicKey, nil)}
 		_, err := s.AuthenticateRequest(r)
 		require.Error(t, err)
 		return err
@@ -257,4 +259,32 @@ func TestChallenge(t *testing.T) {
 	basic := bearerRequest(t, "")
 	basic.SetBasicAuth("alice", "secret")
 	assert.Equal(t, "Bearer", Challenge(basic, authenticate(t, basic)))
+}
+
+// testJWTFiler is what initJWT reads the keys of the cluster from.
+type testJWTFiler struct {
+	signKey    []byte
+	verifyFile string
+}
+
+func (f testJWTFiler) SignKey() ([]byte, error) { return f.signKey, nil }
+func (f testJWTFiler) VerifyKeyFile() string    { return f.verifyFile }
+
+// newTestJWTFiler returns the files of a cluster whose ca has the first key,
+// the others being the keys of its former authorities.
+func newTestJWTFiler(t testing.TB, keys ...*rsa.PrivateKey) testJWTFiler {
+	t.Helper()
+	var bundle []byte
+	for i, key := range keys {
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(int64(i + 1)), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+		require.NoError(t, err)
+		bundle = append(bundle, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})...)
+	}
+	verifyFile := filepath.Join(t.TempDir(), "ca_certificates")
+	require.NoError(t, os.WriteFile(verifyFile, bundle, 0o600))
+	return testJWTFiler{
+		signKey:    pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(keys[0])}),
+		verifyFile: verifyFile,
+	}
 }
