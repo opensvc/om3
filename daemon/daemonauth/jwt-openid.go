@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -93,6 +94,13 @@ func (s *openIDStrategy) Authenticate(ctx context.Context, r *http.Request) (*In
 // for a different one is refused rather than verified: a key published
 // for RS256 is not to be used to check an ES256 signature, whatever the
 // token says.
+//
+// The issuer and the audience of the token are compared first, as it says
+// them, the signature not verified yet: a token that is not one of the
+// provider for this cluster, whatever its signature, is refused before its
+// kid is looked for, as an unknown kid fetches the key set of the provider.
+// They are checked again, with the rest of the claims, once the signature
+// is verified.
 func (s *openIDStrategy) keyFunc(ctx context.Context) jwt.Keyfunc {
 	return func(token *jwt.Token) (interface{}, error) {
 		kid, ok := token.Header["kid"].(string)
@@ -104,6 +112,13 @@ func (s *openIDStrategy) keyFunc(ctx context.Context) jwt.Keyfunc {
 			// expired: its key is not one the provider publishes, and
 			// asking for it would fetch the key set at each request.
 			return nil, fmt.Errorf("token is signed with a cluster key")
+		}
+		if claims, ok := token.Claims.(*openIDClaims); !ok {
+			return nil, fmt.Errorf("unexpected claims type %T", token.Claims)
+		} else if claims.Issuer != s.issuer {
+			return nil, jwt.ErrTokenInvalidIssuer
+		} else if !slices.Contains(claims.Audience, s.clientID) {
+			return nil, jwt.ErrTokenInvalidAudience
 		}
 		key, err := s.jwks.get(ctx, kid)
 		if err != nil {
