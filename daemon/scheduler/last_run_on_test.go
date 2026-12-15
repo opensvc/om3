@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/daemon/msgbus"
 )
 
 // The last_run_on file of a resource is written when a peer says a run
@@ -67,4 +68,34 @@ func TestTheLastRunOnFileIsReadOnceByANewScheduler(t *testing.T) {
 	known, ok := s.lastRunOnFileAt.Get(p, "task#1")
 	require.True(t, ok)
 	assert.True(t, known.Equal(run1))
+}
+
+// The delete of the local instance of an object that lives on its peers
+// removes its var dir, and its last_run_on files: the instance made again
+// has the file written again for the run the peer still says.
+func TestTheLastRunOnFileIsWrittenAgainAfterTheInstanceIsDeleted(t *testing.T) {
+	s := newTestScheduler(t)
+	p := naming.Path{Namespace: "ns1", Kind: naming.KindSvc, Name: "lastrun"}
+	require.NoError(t, os.MkdirAll(p.VarDir(), 0755))
+	file := s.lastRunOnFile(p, "task#1")
+	run1 := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, s.updateLastRunOnFile(p, "task#1", "node2", run1))
+	require.FileExists(t, file)
+
+	// The instance is deleted: its var dir goes, and its status.
+	require.NoError(t, os.RemoveAll(p.VarDir()))
+	s.onInstanceStatusDeleted(&msgbus.InstanceStatusDeleted{Path: p, Node: s.localhost})
+
+	// The peer says its last run again before the instance is made again:
+	// the var dir is not created for it.
+	require.NoError(t, s.updateLastRunOnFile(p, "task#1", "node2", run1))
+	require.NoDirExists(t, p.VarDir())
+
+	// The instance is made again, and the peer says the same last run.
+	require.NoError(t, os.MkdirAll(p.VarDir(), 0755))
+	require.NoError(t, s.updateLastRunOnFile(p, "task#1", "node2", run1))
+	tm, nodename, err := s.readLastRunOnFile(p, "task#1")
+	require.NoError(t, err, "the file is written again")
+	assert.Equal(t, "node2", nodename)
+	assert.True(t, tm.Equal(run1), "the file says the run of the peer: %s", tm)
 }

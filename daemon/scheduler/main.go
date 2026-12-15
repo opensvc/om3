@@ -865,6 +865,11 @@ func (t *T) loop() {
 func (t *T) onInstanceStatusDeleted(c *msgbus.InstanceStatusDeleted) {
 	t.loggerWithPath(c.Path).Infof("unschedule all jobs (instance deleted)")
 	t.unschedule(c.Path)
+	// The delete of the instance removed its var dir, and the last_run_on
+	// files with it, while the object may live on its peers: the times
+	// kept are the ones of files that are no more, and the instance made
+	// again has its files written again.
+	t.lastRunOnFileAt.UnsetPath(c.Path)
 }
 
 func (t *T) onInstanceStatusUpdated(c *msgbus.InstanceStatusUpdated) bool {
