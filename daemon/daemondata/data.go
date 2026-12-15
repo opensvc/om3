@@ -277,11 +277,7 @@ func (d *data) run(ctx context.Context, cmdC <-chan Caller, hbRecvQ <-chan *hbty
 	watchCmd := &durationlog.T{Log: d.log}
 	watchDurationCtx, watchDurationCancel := context.WithCancel(context.Background())
 	defer watchDurationCancel()
-	var beginCmd = make(chan interface{})
-	var endCmd = make(chan bool)
-	go func() {
-		watchCmd.WarnExceeded(watchDurationCtx, beginCmd, endCmd, cmdDurationWarn, "data")
-	}()
+	go watchCmd.Run(watchDurationCtx, cmdDurationWarn, "data")
 
 	propagationTicker := time.NewTicker(propagationInterval)
 	defer propagationTicker.Stop()
@@ -402,18 +398,16 @@ func (d *data) run(ctx context.Context, cmdC <-chan Caller, hbRecvQ <-chan *hbty
 			}
 		case cmd := <-cmdC:
 			if c, ok := cmd.(Caller); ok {
-				select {
-				case <-ctx.Done():
-					c.SetError(ctx.Err())
+				if err := ctx.Err(); err != nil {
+					c.SetError(err)
 					return
-				case beginCmd <- cmd:
 				}
+				watchCmd.Begin(cmd)
 				err := c.call(ctx, d)
+				watchCmd.End()
 				c.SetError(err)
-				select {
-				case <-ctx.Done():
+				if ctx.Err() != nil {
 					return
-				case endCmd <- true:
 				}
 			} else {
 				d.log.Tracef("%s{...} is not a caller-interface cmd", reflect.TypeOf(cmd))

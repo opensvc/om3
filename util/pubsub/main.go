@@ -592,12 +592,10 @@ func (b *Bus) Start(ctx context.Context) {
 		watchDuration := &durationlog.T{Log: b.log}
 		watchDurationCtx, watchDurationCancel := context.WithCancel(context.Background())
 		defer watchDurationCancel()
-		var beginCmd = make(chan any)
-		var endCmd = make(chan bool)
 		b.Add(1)
 		go func() {
 			defer b.Done()
-			watchDuration.WarnExceeded(watchDurationCtx, beginCmd, endCmd, cmdDurationWarn, "msg")
+			watchDuration.Run(watchDurationCtx, cmdDurationWarn, "msg")
 		}()
 
 		// The subscriptions are watched on the bus goroutine, which
@@ -613,7 +611,7 @@ func (b *Bus) Start(ctx context.Context) {
 			case now := <-watchTicker.C:
 				b.watch(now)
 			case cmd := <-b.cmdC:
-				beginCmd <- cmd
+				watchDuration.Begin(cmd)
 				switch c := cmd.(type) {
 				case cmdPub:
 					b.onPubCmd(c)
@@ -635,7 +633,7 @@ func (b *Bus) Start(ctx context.Context) {
 					}
 					c.done <- true
 				}
-				endCmd <- true
+				watchDuration.End()
 			}
 		}
 	}()
