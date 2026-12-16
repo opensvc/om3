@@ -61,6 +61,11 @@ func (t *T) Start(ctx context.Context) (err error) {
 		command.WithStdoutLogLevel(zerolog.InfoLevel),
 		command.WithStderrLogLevel(zerolog.WarnLevel),
 		command.WithTimeout(t.GetTimeout("start")),
+		// The command ends with the action, killed with the processes it
+		// started, as the stop one does. The processes it leaves running
+		// once it returned are not concerned.
+		command.WithContext(ctx),
+		command.WithProcessGroup(),
 	)
 	cmd := command.New(opts...)
 

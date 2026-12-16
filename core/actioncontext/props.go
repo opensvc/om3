@@ -141,10 +141,15 @@ var (
 		MustLock: true,
 		PG:       true,
 	}
+	// Run has no deadline of its own, as the sync actions and as in v2:
+	// each task ends its run at its run_timeout, or timeout, and stops
+	// what it ran then. A deadline of the action from the object timeout,
+	// 1h by default, ended the run of a task whose own timeout is longer
+	// before it, and the action of a task that ended well after it as a
+	// failure.
 	Run = Properties{
-		Name:            "run",
-		TimeoutKeywords: []string{"run_timeout", "timeout"},
-		PG:              true,
+		Name: "run",
+		PG:   true,
 	}
 	Shutdown = Properties{
 		Name:            "shutdown",

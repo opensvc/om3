@@ -1,3 +1,6 @@
 Wait for `<duration>` before declaring a state-changing action a failure.
 
 A per-action `<action>_timeout` can override this value.
+
+The `run` action has no time limit of its own: each task applies its
+`run_timeout` or `timeout`.

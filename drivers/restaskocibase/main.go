@@ -294,6 +294,25 @@ func (t *T) lockedRun(ctx context.Context) (err error) {
 
 	// TODO: handle detach = true ?
 
+	if startErr != nil && signalrelay.Received(ctx) == nil && (errors.Is(startErr, context.DeadlineExceeded) || ctx.Err() != nil) {
+		// The run timed out, or its action ended: the engine client
+		// was killed, and the container runs on. It is stopped, as on
+		// a signal, and the run ends killed, as the one of a host task
+		// that timed out does.
+		if wasRunning, stopErr := t.stopTimedOutRun(ctx, container); wasRunning {
+			if err := t.WriteLastRun(128 + int(syscall.SIGKILL)); err != nil {
+				t.Log().Errorf("write last run: %s", err)
+			}
+			if stopErr != nil {
+				// The run timed out, and failed, its container left
+				// running: the next run is refused as long as it is.
+				name := rescontainerocibase.ContainerNameOf(t.RunContainerName(), t.Path, t.ResourceID.String())
+				return fmt.Errorf("the container %s still runs, its stop on timeout failed: %w: %w", name, stopErr, startErr)
+			}
+			return fmt.Errorf("the container was stopped on timeout: %w", startErr)
+		}
+	}
+
 	inspect, err := container.ContainerInspectRefresh(ctx)
 	if err != nil {
 		if startErr != nil {
@@ -318,6 +337,12 @@ func (t *T) lockedRun(ctx context.Context) (err error) {
 		}
 		return err
 	}
+	if startErr != nil && inspect.Running() {
+		// The engine client ended and the container did not: it has
+		// no exit code yet, and the 0 the engine reports of a running
+		// container is not the one of the run.
+		return fmt.Errorf("the container still runs after a start error: %w", startErr)
+	}
 	exitCode := inspect.ExitCode()
 	if t.LogOutputs {
 		t.logRunOutput(ctx, container, startedAt)
@@ -337,6 +362,50 @@ func (t *T) lockedRun(ctx context.Context) (err error) {
 		}
 	}
 	return nil
+}
+
+// defaultTimedOutStopTimeout is the time the engine gives a container to
+// stop when the task sets no stop_timeout, and timedOutStopGrace the time
+// the stop is given beyond it, to kill and remove the container.
+const (
+	defaultTimedOutStopTimeout = 10 * time.Second
+	timedOutStopGrace          = 30 * time.Second
+)
+
+// stopTimedOutRun stops the container of a run that timed out, if it runs,
+// and says if it did, and the error of a stop that left it running. The
+// context of the run is done or about to be: the stop has its own, bound
+// by the stop_timeout of the task and a grace period, as the rollback of a
+// start that timed out has.
+//
+// A stop that failed is one that left the container running when the
+// engine says so, or says nothing: a stop failing once the container is
+// stopped, as on its removal, stopped the run.
+func (t *T) stopTimedOutRun(ctx context.Context, container ContainerTasker) (bool, error) {
+	d := defaultTimedOutStopTimeout
+	if t.StopTimeout != nil && *t.StopTimeout > 0 {
+		d = *t.StopTimeout
+	}
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), d+timedOutStopGrace)
+	defer cancel()
+	inspect, err := container.ContainerInspectRefresh(stopCtx)
+	if err != nil || inspect == nil || !inspect.Running() {
+		return false, nil
+	}
+	t.Log().Infof("stop the container of the run that timed out")
+	stopErr := container.Stop(stopCtx)
+	if stopErr == nil {
+		return true, nil
+	}
+	t.Log().Errorf("stop the container of the run that timed out: %s", stopErr)
+	// The stop may have used its context up: the container is looked
+	// at with one of its own.
+	inspectCtx, cancelInspect := context.WithTimeout(context.WithoutCancel(ctx), timedOutStopGrace)
+	defer cancelInspect()
+	if inspect, err := container.ContainerInspectRefresh(inspectCtx); err == nil && (inspect == nil || !inspect.Running()) {
+		return true, nil
+	}
+	return true, stopErr
 }
 
 // logRunOutput logs what the container wrote during the run started at

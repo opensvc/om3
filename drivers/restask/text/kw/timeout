@@ -1,3 +1,6 @@
-Wait for `<duration>` before declaring the task `run` action a failure.
+End the run of the task at `<duration>`, as a failure: the command, with the
+processes it started, or the container is stopped.
 
-If no timeout is set, the agent waits indefinitely for the task command to exit.
+If no timeout is set, the agent waits indefinitely for the task command to
+exit. The `run` action of the object has no time limit of its own: each task
+it runs applies its own.

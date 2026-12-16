@@ -53,3 +53,41 @@ func TestNodeSecretIsNotReferenced(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "dmz", v)
 }
+
+// An object configuration references the node keywords as the node reads
+// them, its configuration merged over the cluster one, as in v2: a node.env
+// set for the whole cluster is the env of every node, and a value of the
+// node configuration overrides it. A private keyword is read in the node
+// configuration alone: a prkey written in the cluster configuration, which
+// does not take it, is not the reservation key of every node.
+func TestANodeReferenceReadsTheClusterConfiguration(t *testing.T) {
+	testhelper.Setup(t)
+	const clusterPRKey = "0x2222222222222222"
+	clusterConf := "[cluster]\nname = c1\n\n[node]\nenv = PRD\nsec_zone = lan\nprkey = " + clusterPRKey + "\n\n[labels]\nsite = paris\n\n[env]\ny = fromcluster\n"
+	require.NoError(t, os.WriteFile(rawconfig.ClusterConfigFile(), []byte(clusterConf), 0600))
+	require.NoError(t, os.WriteFile(rawconfig.NodeConfigFile(), []byte("[node]\nsec_zone = dmz\n"), 0600))
+
+	p, err := naming.ParsePath("ci/svc/ref")
+	require.NoError(t, err)
+	conf := "[DEFAULT]\nnodes = *\n\n[env]\ne = {node.env}\nz = {node.sec_zone}\nl = {node.labels.site}\ny = {node.env.y}\nk = {node.node.prkey}\n"
+	require.NoError(t, os.MkdirAll(filepath.Dir(p.ConfigFile()), 0755))
+	require.NoError(t, os.WriteFile(p.ConfigFile(), []byte(conf), 0644))
+
+	o, err := object.NewSvc(p)
+	require.NoError(t, err)
+	var i any = o
+	c := i.(object.Configurer).Config()
+
+	for option, expected := range map[string]string{
+		"e": "PRD",
+		"z": "dmz",
+		"l": "paris",
+		"y": "fromcluster",
+	} {
+		v, err := c.GetStringStrict(key.New("env", option))
+		require.NoError(t, err, "env.%s", option)
+		assert.Equal(t, expected, v, "env.%s", option)
+	}
+	v, _ := c.GetStringStrict(key.New("env", "k"))
+	assert.NotContains(t, v, clusterPRKey, "the prkey of the cluster configuration is not the one of the node")
+}

@@ -108,6 +108,12 @@ func (t *T) CommonStop(ctx context.Context, r statuser) (err error) {
 		command.WithStdoutLogLevel(zerolog.InfoLevel),
 		command.WithStderrLogLevel(zerolog.WarnLevel),
 		command.WithTimeout(t.GetTimeout("stop")),
+		// The command ends with the action, killed with the processes it
+		// started: the stop of an action that timed out does not run on,
+		// untracked, and the action does not fail on its end once the
+		// command ended well after it.
+		command.WithContext(ctx),
+		command.WithProcessGroup(),
 	)
 	cmd := command.New(opts...)
 
@@ -154,6 +160,9 @@ func (t *T) runAction(ctx context.Context, s, action string) error {
 		command.WithStdoutLogLevel(zerolog.InfoLevel),
 		command.WithStderrLogLevel(zerolog.WarnLevel),
 		command.WithTimeout(t.GetTimeout(action)),
+		// The command ends with the action, as the stop one does.
+		command.WithContext(ctx),
+		command.WithProcessGroup(),
 	)
 	cmd := command.New(opts...)
 	t.Log().Infof("%s: run: %s", action, cmd)

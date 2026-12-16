@@ -1662,6 +1662,12 @@ func (t *T) SetNodeReferrer(fn func() (Referrer, error)) {
 	t.nodeReferrer = fn
 }
 
+// referenceConfiger is a node referrer saying the configuration a {node.*}
+// reference reads a key in, when it is not the one Config returns.
+type referenceConfiger interface {
+	ReferenceConfig(key.T) *T
+}
+
 // NodeReferrer returns the referrer of the node configuration.
 func (t T) NodeReferrer() (Referrer, error) {
 	if t.nodeReferrer == nil {
@@ -1694,7 +1700,11 @@ func (t T) dereferenceNodeKey(ref string, impersonate string, count bool) (strin
 	if err != nil {
 		return ref, err
 	}
-	sectionType := nodeReferrer.Config().SectionType(nodeKey)
+	nodeConfig := nodeReferrer.Config()
+	if i, ok := nodeReferrer.(referenceConfiger); ok {
+		nodeConfig = i.ReferenceConfig(nodeKey)
+	}
+	sectionType := nodeConfig.SectionType(nodeKey)
 	kw, err := getKeyword(nodeKey, sectionType, nodeReferrer)
 	if err != nil {
 		return ref, err
@@ -1717,7 +1727,7 @@ func (t T) dereferenceNodeKey(ref string, impersonate string, count bool) (strin
 		return ref, fmt.Errorf("denied reference to secret node key %s", ref)
 	}
 
-	val, err := nodeReferrer.Config().evalStringAs(nodeKey, kw, impersonate, count, newDereferenceTrace())
+	val, err := nodeConfig.evalStringAs(nodeKey, kw, impersonate, count, newDereferenceTrace())
 	if err != nil {
 		return ref, err
 	}

@@ -1249,7 +1249,9 @@ func timedOutOn(parent context.Context, err error) bool {
 
 func (t *BT) logMainAction(s string, err error) error {
 	if err != nil {
-		err = fmt.Errorf("%s: %s", s, err)
+		// The cause is kept: the run of a task tells a start that timed
+		// out from one that failed by it, to stop the container.
+		err = fmt.Errorf("%s: %w", s, err)
 		t.Log().Errorf("%s", err)
 		return err
 	}
