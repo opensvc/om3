@@ -3,6 +3,7 @@ package restaskocibase
 import (
 	"context"
 	"fmt"
+	"os"
 	"sync"
 	"syscall"
 	"testing"
@@ -58,6 +59,12 @@ type outlivingContainer struct {
 	// with, when it was stopped.
 	stopCtxErr error
 	stops      int
+
+	// stopErr is the error of a stop that fails, the container running
+	// on, and stopErrAfterStop the one of a stop that fails once the
+	// container is stopped, as on its removal.
+	stopErr          error
+	stopErrAfterStop error
 }
 
 func (c *outlivingContainer) Start(ctx context.Context) error {
@@ -81,7 +88,13 @@ func (c *outlivingContainer) Stop(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	if c.stopErr != nil {
+		return c.stopErr
+	}
 	c.running = false
+	if c.stopErrAfterStop != nil {
+		return c.stopErrAfterStop
+	}
 	c.removed = true
 	return nil
 }
@@ -165,4 +178,46 @@ func TestARunThatTimesOutStopsItsContainer(t *testing.T) {
 		require.True(t, ok, "the run is recorded")
 		assert.Equal(t, 128+int(syscall.SIGKILL), exitCode, "as a run that was killed")
 	})
+}
+
+// A run that times out and whose container cannot be stopped says so: the
+// run failed, and its error names the container left running, rather than
+// a container that was stopped. The run is recorded as one that timed out
+// all the same, the last run not left to the one before, and the next run
+// is refused as long as the container runs.
+func TestARunThatTimesOutSaysItsContainerWasNotStopped(t *testing.T) {
+	c := &outlivingContainer{startTimeout: 50 * time.Millisecond, stopErr: fmt.Errorf("cannot connect to the engine")}
+	task := newTimeoutTask(t, c)
+	require.NoError(t, os.MkdirAll(task.VarDir(), 0755))
+	require.NoError(t, task.WriteLastRun(0), "the run before succeeded")
+	err := task.Run(context.Background())
+	require.Error(t, err)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Equal(t, 1, c.stops, "the stop of the container is tried")
+	assert.True(t, c.running, "the container runs on")
+	assert.ErrorContains(t, err, "cannot connect to the engine", "the error says why the container was not stopped")
+	assert.ErrorContains(t, err, "still runs", "and that it still runs")
+	assert.NotContains(t, err.Error(), "was stopped")
+	exitCode, ok := task.StatusInfo(context.Background())["last_run_exitcode"]
+	require.True(t, ok, "the run is recorded")
+	assert.Equal(t, 128+int(syscall.SIGKILL), exitCode, "as a run that timed out, not as the run before")
+
+	err = task.Run(context.Background())
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "already running", "the next run is refused while the container runs")
+}
+
+// A stop that fails once the container is stopped, as on its removal, is
+// the stop of the run all the same: the container does not run on.
+func TestARunThatTimesOutWithAContainerStoppedAndNotRemoved(t *testing.T) {
+	c := &outlivingContainer{startTimeout: 50 * time.Millisecond, stopErrAfterStop: fmt.Errorf("cannot remove the container")}
+	task := newTimeoutTask(t, c)
+	err := task.Run(context.Background())
+	require.Error(t, err)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.False(t, c.running, "the container does not run on")
+	assert.NotContains(t, err.Error(), "still runs")
+	exitCode, ok := task.StatusInfo(context.Background())["last_run_exitcode"]
+	require.True(t, ok, "the run is recorded")
+	assert.Equal(t, 128+int(syscall.SIGKILL), exitCode, "as a run that was killed")
 }

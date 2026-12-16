@@ -299,9 +299,15 @@ func (t *T) lockedRun(ctx context.Context) (err error) {
 		// was killed, and the container runs on. It is stopped, as on
 		// a signal, and the run ends killed, as the one of a host task
 		// that timed out does.
-		if t.stopTimedOutRun(ctx, container) {
+		if wasRunning, stopErr := t.stopTimedOutRun(ctx, container); wasRunning {
 			if err := t.WriteLastRun(128 + int(syscall.SIGKILL)); err != nil {
 				t.Log().Errorf("write last run: %s", err)
+			}
+			if stopErr != nil {
+				// The run timed out, and failed, its container left
+				// running: the next run is refused as long as it is.
+				name := rescontainerocibase.ContainerNameOf(t.RunContainerName(), t.Path, t.ResourceID.String())
+				return fmt.Errorf("the container %s still runs, its stop on timeout failed: %w: %w", name, stopErr, startErr)
 			}
 			return fmt.Errorf("the container was stopped on timeout: %w", startErr)
 		}
@@ -367,10 +373,15 @@ const (
 )
 
 // stopTimedOutRun stops the container of a run that timed out, if it runs,
-// and says if it did. The context of the run is done or about to be: the
-// stop has its own, bound by the stop_timeout of the task and a grace
-// period, as the rollback of a start that timed out has.
-func (t *T) stopTimedOutRun(ctx context.Context, container ContainerTasker) bool {
+// and says if it did, and the error of a stop that left it running. The
+// context of the run is done or about to be: the stop has its own, bound
+// by the stop_timeout of the task and a grace period, as the rollback of a
+// start that timed out has.
+//
+// A stop that failed is one that left the container running when the
+// engine says so, or says nothing: a stop failing once the container is
+// stopped, as on its removal, stopped the run.
+func (t *T) stopTimedOutRun(ctx context.Context, container ContainerTasker) (bool, error) {
 	d := defaultTimedOutStopTimeout
 	if t.StopTimeout != nil && *t.StopTimeout > 0 {
 		d = *t.StopTimeout
@@ -379,13 +390,22 @@ func (t *T) stopTimedOutRun(ctx context.Context, container ContainerTasker) bool
 	defer cancel()
 	inspect, err := container.ContainerInspectRefresh(stopCtx)
 	if err != nil || inspect == nil || !inspect.Running() {
-		return false
+		return false, nil
 	}
 	t.Log().Infof("stop the container of the run that timed out")
-	if err := container.Stop(stopCtx); err != nil {
-		t.Log().Errorf("stop the container of the run that timed out: %s", err)
+	stopErr := container.Stop(stopCtx)
+	if stopErr == nil {
+		return true, nil
 	}
-	return true
+	t.Log().Errorf("stop the container of the run that timed out: %s", stopErr)
+	// The stop may have used its context up: the container is looked
+	// at with one of its own.
+	inspectCtx, cancelInspect := context.WithTimeout(context.WithoutCancel(ctx), timedOutStopGrace)
+	defer cancelInspect()
+	if inspect, err := container.ContainerInspectRefresh(inspectCtx); err == nil && (inspect == nil || !inspect.Running()) {
+		return true, nil
+	}
+	return true, stopErr
 }
 
 // logRunOutput logs what the container wrote during the run started at
