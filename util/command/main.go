@@ -40,10 +40,9 @@ type (
 		stopGrace    time.Duration
 		processGroup bool
 
-		// groupEnded is set by the cancel of a command run in a process
-		// group, and closed once the group ended, or was killed at the end
-		// of the stop grace, see endGroup.
-		groupEnded chan struct{}
+		// pgroup is what the cancel and the wait of a command run in a
+		// process group share, see processGroupState.
+		pgroup processGroupState
 
 		// relayCtx carries the signal relay the command is subscribed
 		// to, and relayDone ends the subscription once it is waited.
@@ -275,25 +274,7 @@ func (t *T) Start() (err error) {
 			t.cmd.SysProcAttr = &syscall.SysProcAttr{}
 		}
 		t.cmd.SysProcAttr.Setpgid = true
-		t.cmd.Cancel = func() error {
-			if t.cmd.Process == nil {
-				return nil
-			}
-			pgid := t.cmd.Process.Pid
-			if t.stopGrace <= 0 {
-				return syscall.Kill(-pgid, syscall.SIGKILL)
-			}
-			// The group is asked to end, and killed at the end of the
-			// grace. os/exec kills the command itself at the end of
-			// WaitDelay, which it reads after this cancel: the wait
-			// is the grace from now on, the one for the output of a
-			// command that exited by itself unchanged.
-			t.cmd.WaitDelay = max(t.waitDelay, t.stopGrace)
-			err := syscall.Kill(-pgid, syscall.SIGTERM)
-			t.groupEnded = make(chan struct{})
-			go t.endGroup(pgid, t.groupEnded)
-			return err
-		}
+		t.cmd.Cancel = t.cancelGroup
 	}
 
 	t.started = true
@@ -308,40 +289,6 @@ func (t *T) Start() (err error) {
 	}
 	t.relaySignals()
 	return nil
-}
-
-// groupPollInterval is how often the process group of a cancelled command
-// is looked at, during the stop grace.
-const groupPollInterval = 50 * time.Millisecond
-
-// endGroup kills the process group pgid, asked to end, at the end of the
-// stop grace, and closes ended once the group has no process left, or is
-// killed.
-//
-// The kill is for the group seen with a process a poll interval before, at
-// most: the id of a group that ended can be given to a new process, and to
-// its group, which a kill sent at the end of the grace whatever happened
-// during it would end. A group keeps its id as long as it has a process, a
-// command that exited and is not waited yet among them.
-func (t *T) endGroup(pgid int, ended chan<- struct{}) {
-	defer close(ended)
-	grace := time.NewTimer(t.stopGrace)
-	defer grace.Stop()
-	poll := time.NewTicker(groupPollInterval)
-	defer poll.Stop()
-	for {
-		if errors.Is(syscall.Kill(-pgid, 0), syscall.ESRCH) {
-			return
-		}
-		select {
-		case <-grace.C:
-			if !errors.Is(syscall.Kill(-pgid, 0), syscall.ESRCH) {
-				_ = syscall.Kill(-pgid, syscall.SIGKILL)
-			}
-			return
-		case <-poll.C:
-		}
-	}
 }
 
 // startedPID is the pid of the running command, for the goroutines copying
@@ -369,9 +316,6 @@ func (t *T) relaySignals() {
 		return
 	}
 	pid := t.cmd.Process.Pid
-	if t.processGroup {
-		pid = -pid
-	}
 	done := make(chan struct{})
 	t.relayDone = done
 	go func() {
@@ -382,7 +326,11 @@ func (t *T) relaySignals() {
 				if t.log != nil {
 					t.log.Infof("pass the signal %s on to %s", s, t.cmd)
 				}
-				_ = syscall.Kill(pid, s)
+				if t.processGroup {
+					_ = t.signalGroup(pid, s)
+				} else {
+					_ = syscall.Kill(pid, s)
+				}
 			}
 		case <-done:
 		}
@@ -452,13 +400,11 @@ func (t *T) Wait() error {
 	//
 	// Wait closes the pipes when the delay expires, which is what lets the
 	// readers finish at all.
-	err := t.cmd.Wait()
-	if t.groupEnded != nil {
-		// The cancel asked the process group to end: the command is
-		// over when the group is, ended or killed. The process waiting
-		// may exit next, and the kill at the end of the grace with it.
-		// The cancel, if any, is done when the wait of os/exec returns.
-		<-t.groupEnded
+	var err error
+	if t.processGroup {
+		err = t.waitInGroup()
+	} else {
+		err = t.cmd.Wait()
 	}
 	if t.relayDone != nil {
 		close(t.relayDone)

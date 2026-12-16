@@ -1,0 +1,176 @@
+package command
+
+import (
+	"errors"
+	"os"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// processGroupState is what the cancel and the wait of a command run in a
+// process group share.
+//
+// A signal to a process group names it by its id, the pid of the command,
+// and reaches whatever group has that id when it is sent. The id is the one
+// of the group of the command as long as the command is not waited: a
+// process that exited keeps its pid until then, so no new process, and no
+// new group, takes it. Once the command is waited, its pid is free as soon
+// as the group has no process left, for a new process to take, and a new
+// group with it.
+//
+// So every signal to the group is sent with mu held and released unset, and
+// the wait sets released, with mu held, before the command is waited: no
+// signal follows.
+type processGroupState struct {
+	mu sync.Mutex
+
+	// released is set once the command is waited, or about to be: its
+	// pid no longer names its group.
+	released bool
+
+	// cancelled is set once the group was asked to end, with killed,
+	// closed once the group was killed at the end of the stop grace, and
+	// done, closed once the group is released.
+	cancelled bool
+	killed    chan struct{}
+	done      chan struct{}
+}
+
+// groupPollInterval is how long after the exit of a cancelled command its
+// process group is looked at again, during the stop grace, a time doubled
+// at each look, up to groupPollIntervalMax: reading the group of every
+// process is not free.
+const (
+	groupPollInterval    = 50 * time.Millisecond
+	groupPollIntervalMax = time.Second
+)
+
+// signalGroup sends sig to the process group of the command, pgid, unless
+// the command is waited.
+func (t *T) signalGroup(pgid int, sig syscall.Signal) error {
+	t.pgroup.mu.Lock()
+	defer t.pgroup.mu.Unlock()
+	if t.pgroup.released {
+		return os.ErrProcessDone
+	}
+	return syscall.Kill(-pgid, sig)
+}
+
+// cancelGroup is the cancel of a command run in a process group: the group
+// is asked to end, and killed at the end of the stop grace.
+func (t *T) cancelGroup() error {
+	if t.cmd.Process == nil {
+		return nil
+	}
+	pgid := t.cmd.Process.Pid
+	g := &t.pgroup
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.released {
+		// The command exited as its context ended, and is waited.
+		return os.ErrProcessDone
+	}
+	if t.stopGrace <= 0 {
+		return syscall.Kill(-pgid, syscall.SIGKILL)
+	}
+	// os/exec kills the command itself at the end of WaitDelay, which it
+	// reads after this cancel: the wait is the grace from now on, the
+	// one for the output of a command that exited by itself unchanged.
+	t.cmd.WaitDelay = max(t.waitDelay, t.stopGrace)
+	err := syscall.Kill(-pgid, syscall.SIGTERM)
+	g.cancelled = true
+	g.killed = make(chan struct{})
+	g.done = make(chan struct{})
+	go t.killGroupAfterGrace(pgid)
+	return err
+}
+
+// killGroupAfterGrace kills the process group pgid, asked to end, at the
+// end of the stop grace, unless it is released before.
+func (t *T) killGroupAfterGrace(pgid int) {
+	g := &t.pgroup
+	grace := time.NewTimer(t.stopGrace)
+	defer grace.Stop()
+	select {
+	case <-g.done:
+		return
+	case <-grace.C:
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.released {
+		killGroup(pgid)
+	}
+	close(g.killed)
+}
+
+// releaseGroup is called with the lock of the group held, before the
+// command is waited: no signal is sent to the group from now on.
+func (t *T) releaseGroup() {
+	g := &t.pgroup
+	if g.released {
+		return
+	}
+	g.released = true
+	if g.done != nil {
+		close(g.done)
+	}
+}
+
+// waitInGroup waits the command run in a process group.
+//
+// The exit of the command is seen first, and the command left unwaited: a
+// group asked to end by the cancel is looked at until it has no other
+// process left, or is killed at the end of the stop grace, and the command
+// is waited then. The command is over when its group is, as the process
+// waiting may exit next, and the kill at the end of the grace with it.
+//
+// A command that exits with no cancel is waited at once, and the processes
+// it left in its group run on: nothing signals them later.
+func (t *T) waitInGroup() error {
+	g := &t.pgroup
+	pgid := t.cmd.Process.Pid
+	var (
+		waited  bool
+		waitErr error
+	)
+	wait := func() error {
+		if !waited {
+			waited = true
+			waitErr = t.cmd.Wait()
+		}
+		return waitErr
+	}
+	exitErr := waitExitUnreaped(pgid)
+	if errors.Is(exitErr, errors.ErrUnsupported) {
+		// The exit can not be seen with the command left unwaited,
+		// here: the command is waited, and its group looked at by its
+		// id, which is its own as long as it has a process.
+		_ = wait()
+	}
+	g.mu.Lock()
+	if !g.cancelled || (exitErr != nil && !waited) {
+		t.releaseGroup()
+		g.mu.Unlock()
+		return wait()
+	}
+	killed := g.killed
+	g.mu.Unlock()
+	interval := groupPollInterval
+	poll := time.NewTimer(interval)
+	defer poll.Stop()
+	for ended := false; !ended && groupHasOtherProcess(pgid); {
+		select {
+		case <-killed:
+			ended = true
+		case <-poll.C:
+			interval = min(2*interval, groupPollIntervalMax)
+			poll.Reset(interval)
+		}
+	}
+	g.mu.Lock()
+	t.releaseGroup()
+	g.mu.Unlock()
+	return wait()
+}
