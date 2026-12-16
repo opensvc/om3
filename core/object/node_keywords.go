@@ -386,9 +386,16 @@ var (
 		Section: "switch",
 		Text:    keywords.NewText(fs, "text/kw/node/switch.schedule"),
 	}
+	// nodePrivateKeywords are the keywords of the node configuration only:
+	// what the agent writes for the node, as its id, its collector uuid and
+	// its prkey, and what describes the node itself, as the asset values
+	// overriding the ones discovered. The cluster configuration does not
+	// take them, and its validation says so.
+	//
+	// A keyword the nodes read in the cluster configuration, as a default
+	// their own configuration overrides, is a nodeCommonKeywords one.
 	nodePrivateKeywords = []*keywords.Keyword{
 		&kwNodeID,
-		&kwNodeOCI,
 		&kwNodeUUID,
 		&kwNodePRKey,
 		&kwNodeConnectTo,
@@ -400,6 +407,7 @@ var (
 		&kwNodeOSKernel,
 		&kwNodeOSArch,
 		&kwNodeCPUFreq,
+		&kwNodeCPUCores,
 		&kwNodeCPUThreads,
 		&kwNodeCPUDies,
 		&kwNodeCPUModel,
@@ -410,7 +418,6 @@ var (
 		&kwNodeTZ,
 		&kwNodeManufacturer,
 		&kwNodeModel,
-		&kwNodeSwitchSchedule,
 	}
 
 	// kwNodeComment has no Section, so it is accepted in any section of the
@@ -2484,6 +2491,7 @@ var (
 		&kwNodeComment,
 		&kwNodeSecureFetch,
 		&kwNodeImagePrefetch,
+		&kwNodeOCI,
 		&kwNodeMinAvailMem,
 		&kwNodeMinAvailSwap,
 		&kwNodeEnv,
@@ -2541,6 +2549,7 @@ var (
 		&kwNodeSysreportSchedule,
 		&kwNodeComplianceSchedule,
 		&kwNodeArraySchedule,
+		&kwNodeSwitchSchedule,
 		&kwNodeStoreSchedule,
 		&kwNodeStoreType,
 		&kwNodeStoreURL,

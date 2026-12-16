@@ -90,6 +90,17 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **The cluster configuration takes `node.oci` and `switch#<name>.schedule`.**
+  The nodes read both in their configuration merged over the cluster one, as
+  a default a node overrides in its own, but `om cluster config validate`
+  warned about them as unknown keywords, `om cluster config doc` did not
+  know them, and a wrong `node.oci` value set in the cluster configuration,
+  as `dokcer`, was taken with no error and ignored by the nodes. The 2.1 to
+  3 migration writes `switch#<name>.schedule` in the cluster configuration
+  too. `node.cpu_cores`, the core count the asset push sends, was in no
+  keyword store: the node configuration validation warned about it and
+  `om node config eval --kw node.cpu_cores` failed.
+
 * **The collector receives the drp nodes of the svc and vol objects.** The
   object configuration posted to the collector sets `drpnodes`, the nodes of
   `DEFAULT.drpnodes` in their order, and `drpnode`, the first of them, as 2.1
