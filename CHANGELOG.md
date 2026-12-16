@@ -23,6 +23,14 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Changed
 
+* **A command that times out in a process group of its own gets SIGTERM
+  first.** The group of a host task run, of an app start, stop, quiesce or
+  resume, of a trigger or of a plakar store command gets SIGTERM when its
+  action or its timeout ends it, and SIGKILL 10 seconds later if a process
+  of it still runs, as a container gets from `docker stop`. It got SIGKILL
+  at once: a program holding a lock, as a backup or a maintenance, had no
+  time to release it, and the next run could fail on it.
+
 * **`listener.dns_port` defaults to 335, no longer 953.** The port the daemon
   serves the cluster zones on to the nameserver of its node stays below 1024,
   so no user of the node can take it while the daemon is down, and leaves the

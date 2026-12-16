@@ -37,6 +37,7 @@ type (
 		label        string
 		timeout      time.Duration
 		waitDelay    time.Duration
+		stopGrace    time.Duration
 		processGroup bool
 
 		// relayCtx carries the signal relay the command is subscribed
@@ -95,6 +96,12 @@ var (
 // write end to something that outlives it, where EOF never comes at all.
 const DefaultWaitDelay = 5 * time.Second
 
+// DefaultStopGrace is how long the process group of a cancelled command is
+// given to end on SIGTERM before it is killed: the time docker gives a
+// container to stop, by default. A program can release its locks and
+// remove its temporary files in it.
+const DefaultStopGrace = 10 * time.Second
+
 func New(opts ...funcopt.O) *T {
 	t := &T{
 		stdoutLogLevel:  zerolog.Disabled,
@@ -103,6 +110,7 @@ func New(opts ...funcopt.O) *T {
 		commandLogLevel: zerolog.TraceLevel,
 		okExitCodes:     []int{0},
 		waitDelay:       DefaultWaitDelay,
+		stopGrace:       DefaultStopGrace,
 	}
 	_ = funcopt.Apply(t, opts...)
 	if t.ctx == nil {
@@ -255,7 +263,7 @@ func (t *T) Start() (err error) {
 	t.cmd.WaitDelay = t.waitDelay
 	if t.processGroup {
 		// The command runs in a process group of its own, and a cancel
-		// kills the group rather than the command alone: a shell script
+		// ends the group rather than the command alone: a shell script
 		// timing out leaves none of the commands it started running, and
 		// holding the output the wait is on.
 		if t.cmd.SysProcAttr == nil {
@@ -266,7 +274,20 @@ func (t *T) Start() (err error) {
 			if t.cmd.Process == nil {
 				return nil
 			}
-			return syscall.Kill(-t.cmd.Process.Pid, syscall.SIGKILL)
+			pgid := t.cmd.Process.Pid
+			if t.stopGrace <= 0 {
+				return syscall.Kill(-pgid, syscall.SIGKILL)
+			}
+			// The group is asked to end, and killed at the end of the
+			// grace. os/exec kills the command itself at the end of
+			// WaitDelay, which it reads after this cancel: the wait
+			// is the grace from now on, the one for the output of a
+			// command that exited by itself unchanged.
+			t.cmd.WaitDelay = max(t.waitDelay, t.stopGrace)
+			time.AfterFunc(t.stopGrace, func() {
+				_ = syscall.Kill(-pgid, syscall.SIGKILL)
+			})
+			return syscall.Kill(-pgid, syscall.SIGTERM)
 		}
 	}
 

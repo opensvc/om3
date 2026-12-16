@@ -42,9 +42,6 @@ func WithContext(ctx context.Context) funcopt.O {
 	})
 }
 
-// WithProcessGroup runs the command in a process group of its own, which a
-// cancel of its context kills as a whole: the processes the command started
-// die with it, rather than outliving it holding its output.
 // WithSignalRelay passes the signal the relay of ctx receives on to the
 // command, see util/signalrelay, rather than leaving it running when the
 // signal ends the process running it. The command is not cancelled: it ends
@@ -57,10 +54,25 @@ func WithSignalRelay(ctx context.Context) funcopt.O {
 	})
 }
 
+// WithProcessGroup runs the command in a process group of its own, which a
+// cancel of its context ends as a whole: the group gets SIGTERM, and SIGKILL
+// at the end of the stop grace, see WithStopGrace. The processes the command
+// started die with it, rather than outliving it holding its output.
 func WithProcessGroup() funcopt.O {
 	return funcopt.F(func(i interface{}) error {
 		t := i.(*T)
 		t.processGroup = true
+		return nil
+	})
+}
+
+// WithStopGrace sets how long the process group of a cancelled command is
+// given to end on SIGTERM before it is killed, DefaultStopGrace by default.
+// Zero kills it at once.
+func WithStopGrace(d time.Duration) funcopt.O {
+	return funcopt.F(func(i interface{}) error {
+		t := i.(*T)
+		t.stopGrace = d
 		return nil
 	})
 }
