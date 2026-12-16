@@ -329,7 +329,10 @@ func (t *T) relaySignals() {
 				if t.processGroup {
 					_ = t.signalGroup(pid, s)
 				} else {
-					_ = syscall.Kill(pid, s)
+					// Through the process, not its pid: once the
+					// command is waited, its pid may be another
+					// process's, and the signal goes nowhere.
+					_ = t.cmd.Process.Signal(s)
 				}
 			}
 		case <-done:
