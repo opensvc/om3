@@ -412,6 +412,14 @@ func (t *BaseTask) RunDir() runfiles.Dir {
 }
 
 func (t *BaseTask) RunIf(ctx context.Context, fn func(context.Context) error) error {
+	return t.RunIfCounting(ctx, nil, fn)
+}
+
+// RunIfCounting is RunIf for a driver whose runs may leave what they ran
+// running: left names it, and each counts as a run of the task. It is
+// called with the lock of the task held, once the run files say the task
+// may run, and an error of it refuses the run.
+func (t *BaseTask) RunIfCounting(ctx context.Context, left func(context.Context) ([]string, error), fn func(context.Context) error) error {
 	runDir := t.RunDir()
 	canRun := func() error {
 		disable := actioncontext.IsLockDisabled(ctx)
@@ -427,6 +435,18 @@ func (t *BaseTask) RunIf(ctx context.Context, fn func(context.Context) error) er
 		defer unlock()
 		if n >= t.MaxParallel {
 			return fmt.Errorf("task is already running %d times", n)
+		}
+		if left != nil {
+			l, err := left(ctx)
+			if err != nil {
+				return fmt.Errorf("count what the ended runs left running: %w", err)
+			}
+			if len(l) > 0 && n+len(l) >= t.MaxParallel {
+				return fmt.Errorf("task is already running %d times, %d of them left running by ended runs: %s", n+len(l), len(l), strings.Join(l, ", "))
+			}
+			if len(l) > 0 {
+				t.Log().Warnf("%d left running by ended runs count as runs of the task: %s", len(l), strings.Join(l, ", "))
+			}
 		}
 		if err := runDir.Create([]byte(xsession.SessionID().String())); err != nil {
 			return err
@@ -457,7 +477,14 @@ func (t *BaseTask) ExitCodeToStatus(exitCode int) (status.T, error) {
 }
 
 func (t *BaseTask) Status(ctx context.Context) status.T {
+	return t.StatusCounting(ctx, 0)
+}
+
+// StatusCounting is Status for a driver whose runs may leave what they ran
+// running: left is how many did, counted as runs of the task.
+func (t *BaseTask) StatusCounting(ctx context.Context, left int) status.T {
 	n, err := t.RunDir().Count()
+	n += left
 	if err != nil {
 		t.StatusLog().Error("%s", err)
 	} else if n >= t.MaxParallel {

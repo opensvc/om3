@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -20,6 +22,7 @@ import (
 	"github.com/opensvc/om3/v3/drivers/restask"
 	"github.com/opensvc/om3/v3/drivers/shared/netwarden"
 	"github.com/opensvc/om3/v3/util/pg"
+	"github.com/opensvc/om3/v3/util/runfiles"
 	"github.com/opensvc/om3/v3/util/signalrelay"
 	"github.com/opensvc/om3/v3/util/ulimit"
 	"github.com/opensvc/om3/v3/util/xsession"
@@ -104,6 +107,7 @@ type (
 		ContainerInspectRefresh(context.Context) (rescontainerocibase.Inspecter, error)
 		Signal(context.Context, syscall.Signal) error
 		LabeledContainerNames(context.Context) ([]string, error)
+		RunningLabeledContainerNames(context.Context) ([]string, error)
 	}
 )
 
@@ -156,7 +160,93 @@ func (t *T) NetLiveIssue(ctx context.Context) error {
 }
 
 func (t *T) Run(ctx context.Context) error {
-	return t.RunIf(ctx, t.lockedRun)
+	return t.RunIfCounting(ctx, t.leftRunContainersCleaning, t.lockedRun)
+}
+
+// Status says the run containers the ended runs left running, which count
+// as runs of the task, beside the status of the base task.
+func (t *T) Status(ctx context.Context) status.T {
+	left, err := t.leftRunContainers(ctx)
+	if err != nil {
+		t.StatusLog().Info("list the run containers: %s", err)
+	} else if len(left) > 0 {
+		t.StatusLog().Warn("%d run containers left running by ended runs, stop the task to stop them: %s", len(left), strings.Join(left, ", "))
+	}
+	return t.BaseTask.StatusCounting(ctx, len(left))
+}
+
+// runContainersDir is where each run of a task running several at once
+// says the container it has, in a run file: the name of the container, kept
+// from before the container starts until the run removed it or returned.
+func (t *T) runContainersDir() runfiles.Dir {
+	return runfiles.Dir{
+		Path: filepath.Join(t.VarDir(), "run_containers"),
+		Log:  t.Log(),
+	}
+}
+
+// leftRunContainersCleaning is leftRunContainers for the run, which holds
+// the lock of the task: it drops the run files of the dead runs first.
+func (t *T) leftRunContainersCleaning(ctx context.Context) ([]string, error) {
+	if !t.parallelRuns() {
+		return nil, nil
+	}
+	if _, err := t.runContainersDir().CountAndClean(); err != nil {
+		return nil, err
+	}
+	return t.leftRunContainers(ctx)
+}
+
+// leftRunContainers returns the names of the run containers that run and
+// that no run in progress has: those of a run that timed out and could not
+// stop its container, or of a run that was killed. The max_parallel of the
+// task counts them, as no run file does. A task running one run at a time
+// has none: its container has a fixed name, which the run looks at.
+//
+// A run says its container before it starts it, and until it removed it, so
+// a container running is either said or left. One seen running then not
+// said may be one its run removed in between: the containers are listed
+// again, and the ones left are those still running.
+func (t *T) leftRunContainers(ctx context.Context) ([]string, error) {
+	if !t.parallelRuns() || t.containerDetachedGetter == nil {
+		return nil, nil
+	}
+	base := t.containerDetachedGetter.GetContainerDetached()
+	if base == nil {
+		return nil, nil
+	}
+	names, err := base.RunningLabeledContainerNames(ctx)
+	if err != nil || len(names) == 0 {
+		return nil, err
+	}
+	runs, err := t.runContainersDir().List()
+	if err != nil {
+		return nil, err
+	}
+	said := make(map[string]bool)
+	for _, run := range runs {
+		said[string(run.Content)] = true
+	}
+	notSaid := make(map[string]bool)
+	for _, name := range names {
+		if !said[name] {
+			notSaid[name] = true
+		}
+	}
+	if len(notSaid) == 0 {
+		return nil, nil
+	}
+	names, err = base.RunningLabeledContainerNames(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var left []string
+	for _, name := range names {
+		if notSaid[name] {
+			left = append(left, name)
+		}
+	}
+	return left, nil
 }
 
 // Stop stops the containers of the runs, then forgets the last run, as
@@ -248,6 +338,19 @@ func (t *T) lockedRun(ctx context.Context) (err error) {
 		return fmt.Errorf("the task is already running, in container %s", rescontainerocibase.ContainerNameOf(t.RunContainerName(), t.Path, t.ResourceID.String()))
 	}
 	if t.parallelRuns() {
+		// The run says its container, so the next runs do not count it
+		// as one left running, until its removal below was tried: a
+		// container it could not remove, as one still running, is one
+		// the run leaves, counted from then on.
+		runContainers := t.runContainersDir()
+		if err := runContainers.Create([]byte(t.runName)); err != nil {
+			return fmt.Errorf("say the run container %s: %w", t.runName, err)
+		}
+		defer func() {
+			if err := runContainers.Remove(); err != nil {
+				t.Log().Warnf("forget the run container %s: %s", t.runName, err)
+			}
+		}()
 		// The container of the run goes with it, whatever its end.
 		defer func() {
 			if err := container.RemoveContainer(ctx); err != nil {

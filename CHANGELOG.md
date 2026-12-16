@@ -122,6 +122,14 @@ says the actions an upgrade needs under **Upgrade**.
   one, as the node does and as 2.1 did. A private node keyword, as
   `node.prkey`, is still read in the node configuration alone.
 
+* **A docker or podman task counts the containers its runs left running in
+  its `max_parallel`.** A run that timed out and could not stop its
+  container, or a run that was killed, left a container running that no
+  later run counted when `max_parallel` is over 1: the task ran
+  `max_parallel` times beside it. Such a container now counts as a run: a
+  run that would exceed `max_parallel` is refused with an error naming it,
+  and the status of the task warns of it. The `stop` of the task stops it.
+
 * **A task run ends at the timeout of its task, and stops what it ran.**
   The `run` action had the deadline of the object, `DEFAULT.timeout`, 1h by
   default: the run of a task with a longer `timeout` or `run_timeout` was
