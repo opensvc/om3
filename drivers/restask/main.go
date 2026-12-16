@@ -428,11 +428,11 @@ func (t *BaseTask) RunIfCounting(ctx context.Context, left func(context.Context)
 		if err != nil {
 			return err
 		}
+		defer unlock()
 		n, err := runDir.CountAndClean()
 		if err != nil {
 			return err
 		}
-		defer unlock()
 		if n >= t.MaxParallel {
 			return fmt.Errorf("task is already running %d times", n)
 		}
