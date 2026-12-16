@@ -12,6 +12,7 @@ import (
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/resource"
 	"github.com/opensvc/om3/v3/core/status"
+	"github.com/opensvc/om3/v3/daemon/msgbus"
 )
 
 // newPlacedAtTestManager returns the manager of the node an object is placed
@@ -48,12 +49,133 @@ func TestAPlacementAMoveHandedOverIsReached(t *testing.T) {
 }
 
 // The source still holding the object up once it is done is a stop that did
-// not happen, and the placement ends on it.
+// not happen, and the placement ends on it, once the status of the source
+// had placedStatusGrace to come.
 func TestAPlacementTheSourceDidNotHandOverEnds(t *testing.T) {
 	m := newPlacedAtTestManager(status.Up, status.Down, status.Up)
 	m.orchestrateFailoverPlacedStartFromStopped()
+	require.Equal(t, instance.MonitorStateStopSuccess, m.state.State, "waits for the status of the source")
+	require.False(t, m.state.OrchestrationIsDone)
+
+	elapsePlacedStatusWait(&m.placedGiveUpWait)
+	m.orchestrateFailoverPlacedStartFromStopped()
 	require.Equal(t, instance.MonitorStateIdle, m.state.State)
 	require.True(t, m.state.OrchestrationIsDone)
+	require.True(t, m.placedGiveUpWait.since.IsZero(), "the wait ends with it")
+}
+
+// elapsePlacedStatusWait moves the start of the wait w placedStatusGrace in
+// the past.
+func elapsePlacedStatusWait(w *placedStatusWait) {
+	w.since = w.since.Add(-placedStatusGrace - time.Second)
+}
+
+// receiveInstanceStatus has the monitor receive the status of the instance
+// of node, the object avail objAvail with it, as the object monitor sends it.
+func receiveInstanceStatus(m *Manager, node string, avail, objAvail status.T) {
+	objStatus := m.objStatus
+	objStatus.Avail = objAvail
+	m.onMyObjectStatusUpdated(&msgbus.ObjectStatusUpdated{
+		Path:  m.path,
+		Node:  m.localhost,
+		Value: objStatus,
+		SrcEv: &msgbus.InstanceStatusUpdated{
+			Path:  m.path,
+			Node:  node,
+			Value: instance.Status{Avail: avail, UpdatedAt: time.Now()},
+		},
+	})
+}
+
+// The destination reads the source done before the status of its instance
+// stopped, as an older source says done as its stop ends: it waits for that
+// status, and starts on it.
+func TestADestinationWaitsForTheStatusOfTheSourceDone(t *testing.T) {
+	m := newPlacedAtTestManager(status.Up, status.Down, status.Up)
+	queued := make([]instance.MonitorState, 0)
+	testQueueAction = func(newState, _, _ instance.MonitorState) {
+		queued = append(queued, newState)
+	}
+	t.Cleanup(func() { testQueueAction = nil })
+
+	m.orchestrateFailoverPlacedStartFromStopped()
+	require.Equal(t, instance.MonitorStateStopSuccess, m.state.State, "does not end the placement")
+	require.False(t, m.state.OrchestrationIsDone)
+
+	receiveInstanceStatus(m, "node2", status.Down, status.Down)
+	m.orchestrateFailoverPlacedStartFromStopped()
+	require.Equal(t, []instance.MonitorState{instance.MonitorStateStartProgress}, queued, "started")
+	require.True(t, m.placedGiveUpWait.since.IsZero(), "the wait ends with the object down")
+}
+
+// newPlacedStopTestManager returns the manager of the source of a placement
+// whose stop succeeded, its instance status the one of before the stop.
+func newPlacedStopTestManager() (*Manager, *pubSpy) {
+	pub := &pubSpy{}
+	m := newTestManager(pub)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	m.ctx = ctx
+	m.outdatedTimer = stoppedTimer()
+	m.state.State = instance.MonitorStateStopSuccess
+	m.state.GlobalExpect = instance.MonitorGlobalExpectPlacedAt
+	m.state.OrchestrationID = uuid.New()
+	m.waitConvergedOrchestrationMsg = make(map[string]string)
+	m.instStatus[m.localhost] = instance.Status{Avail: status.Up}
+	return m, pub
+}
+
+// The source of a placement says done once its instance status says it
+// stopped, not as the stop ends: the destination, reading the done first,
+// found the object still up on the source, and ended the placement failed.
+func TestAPlacementSourceSaysDoneOnItsStoppedStatus(t *testing.T) {
+	m, _ := newPlacedStopTestManager()
+	m.orchestrateFailoverPlacedStop()
+	require.Equal(t, instance.MonitorStateStopSuccess, m.state.State)
+	require.False(t, m.state.OrchestrationIsDone, "not done on the status of before the stop")
+
+	receiveInstanceStatus(m, m.localhost, status.Down, status.Down)
+	m.orchestrateFailoverPlacedStop()
+	require.Equal(t, instance.MonitorStateIdle, m.state.State)
+	require.True(t, m.state.OrchestrationIsDone)
+	require.True(t, m.placedStopWait.since.IsZero(), "the wait ends with it")
+}
+
+// The status of the source not stopped after placedStatusGrace is
+// refreshed, for a post of the stop that did not reach the daemon, and
+// still not stopped after another is a stop that failed.
+func TestAPlacementSourceRefreshesThenFailsTheStop(t *testing.T) {
+	m, pub := newPlacedStopTestManager()
+	m.orchestrateFailoverPlacedStop()
+	require.Empty(t, pub.msgs, "no refresh at once: the status of the stop is likely on its way")
+
+	elapsePlacedStatusWait(&m.placedStopWait)
+	m.orchestrateFailoverPlacedStop()
+	require.Equal(t, instance.MonitorStateStopSuccess, m.state.State)
+	require.True(t, m.placedStopWait.refreshed)
+	require.Len(t, pub.msgs, 1, "the status refreshed")
+	require.IsType(t, &msgbus.InstanceStatusPost{}, pub.msgs[0])
+
+	m.orchestrateFailoverPlacedStop()
+	require.Equal(t, instance.MonitorStateStopSuccess, m.state.State, "the refresh has its grace")
+
+	elapsePlacedStatusWait(&m.placedStopWait)
+	m.orchestrateFailoverPlacedStop()
+	require.Equal(t, instance.MonitorStateStopFailure, m.state.State)
+	require.True(t, m.placedStopWait.since.IsZero())
+}
+
+// A wait left by an orchestration is not the one of the next: the next
+// waits its full grace.
+func TestAPlacedStatusWaitIsTheOneOfItsOrchestration(t *testing.T) {
+	m, _ := newPlacedStopTestManager()
+	m.orchestrateFailoverPlacedStop()
+	elapsePlacedStatusWait(&m.placedStopWait)
+	m.state.OrchestrationID = uuid.New()
+	m.orchestrateFailoverPlacedStop()
+	require.Equal(t, m.state.OrchestrationID, m.placedStopWait.orchestrationID, "a new wait")
+	require.False(t, m.placedStopWait.refreshed, "a new wait, not refreshed")
+	require.Equal(t, instance.MonitorStateStopSuccess, m.state.State)
 }
 
 // A system event is not worth a status refresh while an action of the object
