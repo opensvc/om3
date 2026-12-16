@@ -1043,7 +1043,7 @@ var (
 		Group:     nodeGroupAuthentication.ID,
 		Scopable:  true,
 		Section:   "listener",
-		Since:     "v3.0.1",
+		Since:     "v3.0.2",
 		Text:      keywords.NewText(fs, "text/kw/node/listener.ui"),
 	}
 	kwNodeListenerVsockPort = keywords.Keyword{
