@@ -192,6 +192,14 @@ func (t *T) lockedRun(ctx context.Context) (err error) {
 	// A command ended by a signal, as the one the run passes on, exits
 	// with 128 + the signal, as the shell reports it, not -1.
 	exitCode := cmd.NormalizedExitCode()
+	timedOut := errors.Is(err, context.DeadlineExceeded)
+	if timedOut {
+		// The run ended killed, as the one of a container task that
+		// timed out, whatever the command exited with on the SIGTERM of
+		// the timeout: one that handles it and exits 0 did not end its
+		// work.
+		exitCode = 128 + int(syscall.SIGKILL)
+	}
 	if err := t.WriteLastRun(exitCode); err != nil {
 		return err
 	}
@@ -202,6 +210,11 @@ func (t *T) lockedRun(ctx context.Context) (err error) {
 		if err := t.onError(ctx); err != nil {
 			t.Log().Warnf("on error: %s", err)
 		}
+	}
+	if timedOut {
+		// A run that timed out failed, whatever retcodes says of its
+		// exit code.
+		return fmt.Errorf("the command was ended on timeout: %w", err)
 	}
 	if s, err := t.BaseTask.ExitCodeToStatus(exitCode); err != nil {
 		return err

@@ -117,8 +117,9 @@ says the actions an upgrade needs under **Upgrade**.
   A run that times out no longer leaves what it ran running, untracked: the
   container of a docker or podman task is stopped, and the run recorded with
   the exit code 137, where it was recorded with 0 when its own timeout ended
-  it; the command of a host task runs in a process group of its own, killed
-  as a whole, where its children ran on. The start, stop, quiesce and resume
+  it; the command of a host task runs in a process group of its own, ended
+  as a whole, where its children ran on, and its run is recorded with 137
+  too, and fails, whatever the command exits with on its SIGTERM. The start, stop, quiesce and resume
   commands of the app resources end with their action the same way, where
   they ran on after it, and an action whose command ended after its deadline
   failed.
