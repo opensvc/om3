@@ -59,7 +59,9 @@ func TestWithTheRealPlakar(t *testing.T) {
 	om := filepath.Join(t.TempDir(), "om")
 	require.NoError(t, os.WriteFile(om, []byte("#!/bin/sh\necho "+passphrase+"\n"), 0755))
 	t.Setenv(executable.ExecutableKey, om)
-	var logs bytes.Buffer
+	// The logs are written by the backup the test runs in a goroutine while
+	// the test reads and resets them.
+	var logs lockedBuffer
 	e.store.SetLoggerForTest(plog.NewLogger(zerolog.New(&logs).Level(zerolog.InfoLevel)))
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -917,3 +919,27 @@ func TestWithTheRealPlakarOverS3(t *testing.T) {
 // s3RaceRounds is how many times the s3 test races its first writers, each
 // time at a new location.
 const s3RaceRounds = 6
+
+// lockedBuffer is a buffer of logs written and read by two goroutines.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (t *lockedBuffer) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.b.Write(p)
+}
+
+func (t *lockedBuffer) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.b.String()
+}
+
+func (t *lockedBuffer) Reset() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.b.Reset()
+}
