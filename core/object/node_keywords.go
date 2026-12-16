@@ -1036,6 +1036,16 @@ var (
 		Section:   "listener",
 		Text:      keywords.NewText(fs, "text/kw/node/listener.public_metrics"),
 	}
+	kwNodeListenerUI = keywords.Keyword{
+		Converter: converters.Bool,
+		Default:   "false",
+		Option:    "ui",
+		Group:     nodeGroupAuthentication.ID,
+		Scopable:  true,
+		Section:   "listener",
+		Since:     "v3.0.1",
+		Text:      keywords.NewText(fs, "text/kw/node/listener.ui"),
+	}
 	kwNodeListenerVsockPort = keywords.Keyword{
 		Converter: converters.Int,
 		Example:   "1215",
@@ -2576,6 +2586,7 @@ var (
 		&kwNodeListenerDNSUID,
 		&kwNodeListenerUXOwnerGroup,
 		&kwNodeListenerPublicMetrics,
+		&kwNodeListenerUI,
 		&kwNodeListenerVsockPort,
 		&kwNodeListenerAddr,
 		&kwNodeListenerPort,

@@ -154,6 +154,7 @@ func getClusterConfig() (*cluster.Config, error) {
 		keyListenerDNSNotifyPort  = key.New("listener", "dns_notify_port")
 		keyListenerUXOwnerGroup   = key.New("listener", "ux_owner_group")
 		keyListenerPublicMetrics  = key.New("listener", "public_metrics")
+		keyListenerUI             = key.New("listener", "ui")
 		keyListenerVsockPort      = key.New("listener", "vsock_port")
 
 		keyListenerThrottleRate    = key.New("listener", "throttle_rate")
@@ -206,6 +207,7 @@ func getClusterConfig() (*cluster.Config, error) {
 	cfg.Listener.DNSUID = c.GetInt(keyListenerDNSUID)
 	cfg.Listener.UXOwnerGroup = c.GetString(keyListenerUXOwnerGroup)
 	cfg.Listener.PublicMetrics = c.GetBool(keyListenerPublicMetrics)
+	cfg.Listener.UI = c.GetBool(keyListenerUI)
 	cfg.Listener.VsockPort = c.GetInt(keyListenerVsockPort)
 	cfg.UXGroups = make(map[string][]string)
 	for _, section := range c.SectionStrings() {

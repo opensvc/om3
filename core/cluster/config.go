@@ -116,6 +116,10 @@ type (
 		// detail pages, /metrics/<subsystem>, stay protected.
 		PublicMetrics bool `json:"public_metrics"`
 
+		// UI serves the webapp on /ui and the api documentation on
+		// /api/docs. False, they answer 403.
+		UI bool `json:"ui"`
+
 		// VsockPort is the vsock port the api is served on, for the
 		// hypervisor of the node, none when zero.
 		VsockPort int `json:"vsock_port"`

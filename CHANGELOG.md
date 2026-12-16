@@ -23,6 +23,17 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Changed
 
+* **The webapp is served only when `listener.ui` is true.** The listener
+  answers 404, as when the webapp is not installed, to the webapp, `/ui`, to
+  `/`, which no longer redirects to it, and to the api documentation,
+  `/api/docs`, unless `listener.ui` is true, whether the opensvc-webapp package
+  is installed or not; the api is served. It defaults to false, takes effect
+  with no daemon restart, and `listener.ui@<node>` sets it for one node.
+  **Upgrade:** 3.0.0 served the webapp as soon as the package was installed,
+  and 2.1 by default: set `listener.ui = true` in the cluster configuration to
+  keep it. A 2.1 cluster setting `listener.ui = false` kept the line, a keyword
+  3.0.0 did not know: it is honoured again.
+
 * **`listener.dns_port` defaults to 335, no longer 953.** The port the daemon
   serves the cluster zones on to the nameserver of its node stays below 1024,
   so no user of the node can take it while the daemon is down, and leaves the

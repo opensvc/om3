@@ -1,0 +1,12 @@
+Serve the webapp on `/ui`, and the api documentation on `/api/docs`, to
+browsers, and redirect `/` to `/ui/`.
+
+False, the default, they answer 404, whether the opensvc-webapp package is
+installed or not: the web admin is kept off the cluster, the packages
+unchanged. Set it to true to serve them, on every node, or on one node with
+`listener.ui@<node> = true`.
+
+The api itself, `/api/openapi` included, is served whatever this keyword
+says.
+
+Takes effect at once, with no daemon restart.
