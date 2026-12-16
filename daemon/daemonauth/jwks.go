@@ -29,9 +29,14 @@ type jwks struct {
 	uri    string
 	client *http.Client
 
+	// missInterval is how long the set is not fetched again for a key id
+	// it does not hold, after a fetch for one that did not bring it.
+	missInterval time.Duration
+
 	mu       sync.Mutex
 	keys     map[string]jwksKey
 	expireAt time.Time
+	missAt   time.Time
 }
 
 // jwksKey is one signing key, with the algorithm the provider says it is
@@ -55,13 +60,21 @@ const (
 	// jwksTimeout bounds one fetch. It happens on the path of a request
 	// being authenticated, so it cannot wait long.
 	jwksTimeout = 5 * time.Second
+
+	// jwksMissInterval is how long the key ids the set does not hold are
+	// refused with no fetch, once a fetch for one of them brought nothing.
+	// It is the longest a token signed with a key the provider has just
+	// published may be refused, when a token with an unknown key id was
+	// presented just before it.
+	jwksMissInterval = 10 * time.Second
 )
 
 func newJWKS(uri string) *jwks {
 	return &jwks{
-		uri:    uri,
-		client: &http.Client{Timeout: jwksTimeout},
-		keys:   make(map[string]jwksKey),
+		uri:          uri,
+		client:       &http.Client{Timeout: jwksTimeout},
+		missInterval: jwksMissInterval,
+		keys:         make(map[string]jwksKey),
 	}
 }
 
@@ -70,27 +83,40 @@ func newJWKS(uri string) *jwks {
 //
 // An unknown key id refetches once, whatever the expiry says: it is what
 // a rotation looks like from here, and refusing a token until the cached
-// set expires would be an outage of up to jwksDefaultInterval. The fetch
-// is guarded by the same lock as the rest, so a burst of tokens signed
-// with an unknown key makes one request, not one per request.
+// set expires would be an outage of up to jwksDefaultInterval.
+//
+// The key id is what the sender of the token wrote, the signature not
+// verified yet, and a fetch for each unknown one is a request to the
+// provider for each request of any client, one at a time under the lock.
+// So a fetch that did not bring the key asked for is not repeated for
+// missInterval, whatever the unknown key id, and a set fetched as stale is
+// not fetched a second time for the same token.
 func (j *jwks) get(ctx context.Context, kid string) (jwksKey, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 
+	fetched := false
 	if time.Now().After(j.expireAt) {
 		if err := j.load(ctx); err != nil {
 			return jwksKey{}, err
 		}
+		fetched = true
 	}
 	if key, ok := j.keys[kid]; ok {
 		return key, nil
 	}
-	if err := j.load(ctx); err != nil {
-		return jwksKey{}, err
+	if !fetched {
+		if time.Since(j.missAt) < j.missInterval {
+			return jwksKey{}, fmt.Errorf("no key %.64q in %s, fetched less than %s ago", kid, j.uri, j.missInterval)
+		}
+		if err := j.load(ctx); err != nil {
+			return jwksKey{}, err
+		}
 	}
 	key, ok := j.keys[kid]
 	if !ok {
-		return jwksKey{}, fmt.Errorf("no key %s in %s", kid, j.uri)
+		j.missAt = time.Now()
+		return jwksKey{}, fmt.Errorf("no key %.64q in %s", kid, j.uri)
 	}
 	return key, nil
 }

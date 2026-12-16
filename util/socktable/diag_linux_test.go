@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/unix"
 )
 
 // The kernel tells the owner of the one socket of a client: an established
@@ -79,4 +80,62 @@ func TestDiagOwner(t *testing.T) {
 	port := wildcard.LocalAddr().(*net.UDPAddr).AddrPort().Port()
 	_, err = diagOwner("udp", netip.AddrPortFrom(netip.MustParseAddr("10.255.255.1"), port), pc.LocalAddr().(*net.UDPAddr).AddrPort())
 	assert.ErrorIs(t, err, errNotFound, "a remote client on the port of a wildcard socket")
+}
+
+// A socket kept between lookups may hold the answer to a request it was
+// not read for: the next lookup reads past it, and answers the owner of the
+// socket it asked for, not the one of the answer left.
+func TestALookupReadsPastAnAnswerLeftInItsSocket(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = ln.Close() }()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, _ := ln.Accept()
+		accepted <- c
+	}()
+	client, err := net.Dial("tcp", ln.Addr().String())
+	require.NoError(t, err)
+	defer func() { _ = client.Close() }()
+	server := <-accepted
+	require.NotNil(t, server)
+	defer func() { _ = server.Close() }()
+	clientAddr := server.RemoteAddr().(*net.TCPAddr).AddrPort()
+	serverAddr := server.LocalAddr().(*net.TCPAddr).AddrPort()
+
+	s, err := getDiagSocket()
+	require.NoError(t, err)
+	defer func() { _ = unix.Close(s.fd) }()
+
+	// A request for a socket that exists, sent again, its answer left
+	// unread.
+	_, _, _, err = s.lookup(unix.IPPROTO_TCP, clientAddr, serverAddr)
+	require.NoError(t, err)
+	leftReq := append([]byte(nil), s.req...)
+	require.NoError(t, unix.Sendto(s.fd, leftReq, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}))
+
+	// The next lookup, of a socket that does not exist, is answered
+	// "not found", not with the owner of the answer left.
+	_, _, _, err = s.lookup(unix.IPPROTO_TCP, netip.MustParseAddrPort("10.255.255.1:40000"), serverAddr)
+	assert.ErrorIs(t, err, errNotFound)
+
+	// And the socket answers the lookup after it.
+	uid, _, _, err := s.lookup(unix.IPPROTO_TCP, clientAddr, serverAddr)
+	require.NoError(t, err)
+	assert.Equal(t, uint32(os.Getuid()), uid)
+}
+
+// The sockets of the lookups are kept, up to diagSocketsKept: a lookup
+// opens no socket when one is free.
+func TestTheLookupSocketsAreKept(t *testing.T) {
+	for len(diagSockets) > 0 {
+		_ = unix.Close((<-diagSockets).fd)
+	}
+	_, _, _, _ = lookup(unix.IPPROTO_TCP, netip.MustParseAddrPort("127.0.0.1:1"), netip.MustParseAddrPort("127.0.0.1:2"))
+	require.Len(t, diagSockets, 1)
+	s := <-diagSockets
+	diagSockets <- s
+	_, _, _, _ = lookup(unix.IPPROTO_TCP, netip.MustParseAddrPort("127.0.0.1:1"), netip.MustParseAddrPort("127.0.0.1:2"))
+	require.Len(t, diagSockets, 1)
+	assert.Same(t, s, <-diagSockets, "the socket kept is used again")
 }

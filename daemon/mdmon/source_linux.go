@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/opensvc/om3/v3/util/plog"
+	"github.com/opensvc/om3/v3/util/pollwake"
 )
 
 type (
@@ -24,8 +25,10 @@ type (
 		// path is the file signaling the md events, /proc/mdstat.
 		path string
 
-		// wait waits up to timeout for the file of fd to signal an event.
-		wait func(fd int, timeout time.Duration) (bool, error)
+		// wait waits up to timeout for the file of fd to signal an event,
+		// or for ctx to end. Nil is the poll of the file with a waker of
+		// ctx.
+		wait func(ctx context.Context, fd int, timeout time.Duration) (bool, error)
 
 		// read reads the file of fd from its start, which has the kernel
 		// take the events signaled so far as seen.
@@ -40,10 +43,6 @@ var (
 	// moduleCheckInterval is how often the source checks for the md
 	// module, loaded by the first array created on the node.
 	moduleCheckInterval = 5 * time.Second
-
-	// pollTimeout bounds each wait for an event, for the source to see
-	// its context end, as mntmon does.
-	pollTimeout = 300 * time.Millisecond
 
 	// aliveCheckInterval is how often, with no event, the source checks
 	// the file is still there: an md module unloaded removes it.
@@ -63,7 +62,7 @@ var (
 )
 
 func newSource(log *plog.Logger) *source {
-	return &source{log: log, path: procMdstat, wait: pollPri, read: readAll}
+	return &source{log: log, path: procMdstat, read: readAll}
 }
 
 // Name implements evwatch.Source.
@@ -101,8 +100,25 @@ func (t *source) Run(ctx context.Context, ready func(), emit func(string)) error
 		return fmt.Errorf("read %s: %w", t.path, err)
 	}
 	arrays := parseMdstat(b)
+	wait := t.wait
+	if wait == nil {
+		// The poll waits for an event, for the end of ctx, or for the
+		// time of the next alive check, with no timeout to see ctx end
+		// by: a timeout of 300ms woke the thread 3 times a second for
+		// nothing.
+		waker, err := pollwake.New(ctx)
+		if err != nil {
+			t.log.Warnf("poll %s with a %s timeout, as the end of the daemon can not wake it: %s", t.path, pollwake.Fallback, err)
+		}
+		defer waker.Close()
+		wait = func(_ context.Context, fd int, timeout time.Duration) (bool, error) {
+			fired, _, err := pollwake.PollPri(fd, waker, timeout)
+			return fired, err
+		}
+	}
 	t.log.Infof("watch the md events of %s", t.path)
 	ready()
+	aliveCheck := aliveCheckInterval
 	lastAliveCheck := time.Now()
 	windowStart := time.Now()
 	windowEvents := 0
@@ -110,7 +126,7 @@ func (t *source) Run(ctx context.Context, ready func(), emit func(string)) error
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		fired, err := t.wait(fd, pollTimeout)
+		fired, err := wait(ctx, fd, aliveCheck)
 		if err != nil {
 			return fmt.Errorf("poll %s: %w", t.path, err)
 		}
@@ -118,7 +134,7 @@ func (t *source) Run(ctx context.Context, ready func(), emit func(string)) error
 			return err
 		}
 		if !fired {
-			if time.Since(lastAliveCheck) >= aliveCheckInterval {
+			if time.Since(lastAliveCheck) >= aliveCheck {
 				lastAliveCheck = time.Now()
 				if _, err := os.Stat(t.path); err != nil {
 					return fmt.Errorf("the md module is unloaded: %w", err)
@@ -197,22 +213,4 @@ func readAll(fd int) ([]byte, error) {
 		}
 		content = append(content, buf[:n]...)
 	}
-}
-
-// pollPri waits up to timeout for the file of fd to signal an event, a
-// priority or an error condition: /proc/mdstat is always readable, so POLLIN
-// tells nothing.
-func pollPri(fd int, timeout time.Duration) (bool, error) {
-	pfd := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLPRI}}
-	n, err := unix.Poll(pfd, int(timeout.Milliseconds()))
-	if errors.Is(err, unix.EINTR) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if n == 0 {
-		return false, nil
-	}
-	return pfd[0].Revents&(unix.POLLPRI|unix.POLLERR) != 0, nil
 }

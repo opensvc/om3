@@ -619,3 +619,38 @@ func TestACgroupV1NodeReportsNoPGSeries(t *testing.T) {
 	assert.Empty(t, gather(hintCollector{m: m}))
 	assert.Empty(t, gather(detailCollector{m: m}))
 }
+
+// A device is stacked on when its holders directory, or the one of a
+// partition of it, has entries. The files, the links and the directories of
+// the kernel in the directory of the device are no partition.
+func TestIsStackedLooksAtThePartitionsOnly(t *testing.T) {
+	wasBlock := BlockRoot
+	BlockRoot = t.TempDir()
+	t.Cleanup(func() { BlockRoot = wasBlock })
+
+	// a sysfs device directory: files, links, kernel directories, and
+	// a partition, with holders or not
+	device := func(dev string, partHolders ...string) {
+		dir := filepath.Join(BlockRoot, dev)
+		for _, d := range []string{"holders", "integrity", "mq/0", "power", "queue", "slaves", "trace", "sdx1/holders"} {
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, d), 0755))
+		}
+		for _, f := range []string{"size", "stat", "ro", "uevent", "sdx1/partition"} {
+			require.NoError(t, os.WriteFile(filepath.Join(dir, f), []byte("1\n"), 0644))
+		}
+		require.NoError(t, os.Symlink(filepath.Join(dir, "queue"), filepath.Join(dir, "bdi")))
+		for _, h := range partHolders {
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "sdx1/holders", h), nil, 0644))
+		}
+	}
+	device("8:64", "dm-2")
+	device("8:80")
+	require.NoError(t, os.WriteFile(filepath.Join(BlockRoot, "8:80/holders/dm-3"), nil, 0644))
+	device("8:96")
+
+	e := &emitter{}
+	assert.True(t, e.isStacked([]byte("8:64")), "a partition has a holder")
+	assert.True(t, e.isStacked([]byte("8:80")), "the device has a holder")
+	assert.False(t, e.isStacked([]byte("8:96")), "no holder")
+	assert.False(t, e.isStacked([]byte("9:0")), "no such device")
+}

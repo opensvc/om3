@@ -103,6 +103,12 @@ type (
 		// job execution for the local node.
 		lastRunOnAllPeers timeMap
 
+		// lastRunOnFileAt stores the time of the last_run_on file of a
+		// resource, as written or read last: a peer says the same last
+		// run in each of its status updates, and the file was written
+		// again each time.
+		lastRunOnFileAt timeMap
+
 		// reqSatisfied stores which schedule entry has unsatisfied
 		// requirements, blocking its scheduling.
 		//
@@ -238,6 +244,7 @@ func New(subQS pubsub.QueueSizer, opts ...funcopt.O) *T {
 		localStatus:       make(map[naming.Path]instance.Status),
 		subQS:             subQS,
 		lastRunOnAllPeers: make(timeMap),
+		lastRunOnFileAt:   make(timeMap),
 		reqSatisfied:      make(errMap),
 		triggers:          make(triggerMap),
 
@@ -858,6 +865,11 @@ func (t *T) loop() {
 func (t *T) onInstanceStatusDeleted(c *msgbus.InstanceStatusDeleted) {
 	t.loggerWithPath(c.Path).Infof("unschedule all jobs (instance deleted)")
 	t.unschedule(c.Path)
+	// The delete of the instance removed its var dir, and the last_run_on
+	// files with it, while the object may live on its peers: the times
+	// kept are the ones of files that are no more, and the instance made
+	// again has its files written again.
+	t.lastRunOnFileAt.UnsetPath(c.Path)
 }
 
 func (t *T) onInstanceStatusUpdated(c *msgbus.InstanceStatusUpdated) bool {
@@ -1025,7 +1037,13 @@ func (t *T) readLastRunOnFile(path naming.Path, rid string) (time.Time, string, 
 	return tm, nodename, nil
 }
 
+// updateLastRunOnFile writes the last_run_on file of the resource rid when
+// tm is after the time it says. The time it says is kept: the file is not
+// looked at again for a time not after it.
 func (t *T) updateLastRunOnFile(path naming.Path, rid, nodename string, tm time.Time) error {
+	if known, ok := t.lastRunOnFileAt.Get(path, rid); ok && !tm.After(known) {
+		return nil
+	}
 	lastTm, err := t.lastRunOnFileModTime(path, rid)
 	if errors.Is(err, os.ErrNotExist) {
 		// The var dir of an instance deleted, as a purge removes it
@@ -1037,14 +1055,25 @@ func (t *T) updateLastRunOnFile(path naming.Path, rid, nodename string, tm time.
 		if err := os.Mkdir(filepath.Dir(t.lastRunOnFile(path, rid)), 0755); err != nil && !errors.Is(err, os.ErrExist) {
 			return err
 		}
-		return t.writeLastRunOnFile(path, rid, nodename, tm)
+		return t.writeLastRunOnFileAt(path, rid, nodename, tm)
 	} else if err != nil {
 		return err
 	}
-	if !lastTm.IsZero() && lastTm.After(tm) {
+	if !lastTm.IsZero() && !tm.After(lastTm) {
+		t.lastRunOnFileAt.Set(path, rid, lastTm)
 		return nil
 	}
-	return t.writeLastRunOnFile(path, rid, nodename, tm)
+	return t.writeLastRunOnFileAt(path, rid, nodename, tm)
+}
+
+// writeLastRunOnFileAt writes the last_run_on file, and keeps the time it
+// says once written.
+func (t *T) writeLastRunOnFileAt(path naming.Path, rid, nodename string, tm time.Time) error {
+	if err := t.writeLastRunOnFile(path, rid, nodename, tm); err != nil {
+		return err
+	}
+	t.lastRunOnFileAt.Set(path, rid, tm)
+	return nil
 }
 
 func (t *T) writeLastRunOnFile(path naming.Path, rid, nodename string, tm time.Time) error {
@@ -1121,6 +1150,7 @@ func collectorJoinable(localhost string, collectors map[string]daemonsubsystem.C
 
 func (t *T) onObjectStatusDeleted(c *msgbus.ObjectStatusDeleted) {
 	t.lastRunOnAllPeers.UnsetPath(c.Path)
+	t.lastRunOnFileAt.UnsetPath(c.Path)
 	t.reqSatisfied.UnsetPath(c.Path)
 	delete(t.provisioned, c.Path)
 	delete(t.failover, c.Path)

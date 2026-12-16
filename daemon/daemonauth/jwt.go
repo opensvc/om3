@@ -3,7 +3,9 @@ package daemonauth
 import (
 	"context"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"fmt"
 	"net/http"
@@ -66,7 +68,28 @@ const (
 
 	// TkUseProxy represents the token usage type for proxy tokens.
 	TkUseProxy = "proxy"
+
+	// keyIDPrefix starts the kid header of the tokens this cluster signs.
+	// No strategy has to try its keys to know whose a token is: one with
+	// this prefix is of a cluster ca, one with another kid is not.
+	keyIDPrefix = "osvc:"
 )
+
+// keyID returns the kid header of the tokens signed with the private key of
+// key: the prefix, then the sha256 of the key as a certificate holds it, the
+// DER SubjectPublicKeyInfo, in unpadded url base64. It is what
+//
+//	openssl x509 -in ca.crt -noout -pubkey | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | basenc --base64url
+//
+// prints, less the padding.
+func keyID(key *rsa.PublicKey) (string, error) {
+	b, err := x509.MarshalPKIXPublicKey(key)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(b)
+	return keyIDPrefix + base64.RawURLEncoding.EncodeToString(sum[:]), nil
+}
 
 // bearerToken returns the token of an Authorization: Bearer header.
 //
@@ -88,15 +111,59 @@ func bearerToken(r *http.Request) (string, error) {
 // of the verify file, and verified with the keys of the others too: a token
 // signed before a rotation of the key of the cluster ca stays valid until it
 // expires, while the cluster ca keyword lists the former one.
+//
+// A token names the key it is signed with in its kid header, see keyID, and
+// is verified with that one. A token of a node of a previous version names
+// none, and is verified with each.
 type jwtStrategy struct {
 	verifyKey *rsa.PublicKey
 
 	// otherKeys are the keys of the other authorities of the verify file.
 	otherKeys []*rsa.PublicKey
+
+	// keys are verifyKey and otherKeys, by the id a token names them with.
+	keys map[string]*rsa.PublicKey
 }
 
-// keyFunc returns the keys a token is verified with.
-func (t *jwtStrategy) keyFunc(*jwt.Token) (interface{}, error) {
+// newJWTStrategy returns the strategy verifying with the key of the cluster
+// ca and the keys of the other authorities. A key that has no id is still
+// tried on the tokens naming none.
+func newJWTStrategy(verifyKey *rsa.PublicKey, otherKeys []*rsa.PublicKey) *jwtStrategy {
+	t := &jwtStrategy{
+		verifyKey: verifyKey,
+		otherKeys: otherKeys,
+		keys:      make(map[string]*rsa.PublicKey),
+	}
+	for _, key := range append([]*rsa.PublicKey{verifyKey}, otherKeys...) {
+		if id, err := keyID(key); err == nil {
+			t.keys[id] = key
+		}
+	}
+	return t
+}
+
+// keyFunc returns the key a token is verified with, the one its kid header
+// names, or the keys when it has no kid header.
+//
+// The header is read before the signature is verified, so it is what the
+// sender chose: it chooses among the keys of the authorities, or a refusal.
+// A kid that is not of this cluster is the one of a token of the openid
+// provider, on its way to the next strategy: it is refused here with no
+// signature verified, which was one rsa verification per authority at each
+// request of an openid user. So is the id of a key that is not, or no
+// longer, of an authority.
+func (t *jwtStrategy) keyFunc(token *jwt.Token) (interface{}, error) {
+	if v, ok := token.Header["kid"]; ok {
+		kid, _ := v.(string)
+		if !strings.HasPrefix(kid, keyIDPrefix) {
+			return nil, fmt.Errorf("the token key id is not of a cluster key")
+		}
+		key, ok := t.keys[kid]
+		if !ok {
+			return nil, fmt.Errorf("the token key id %.64q is of no cluster authority", kid)
+		}
+		return key, nil
+	}
 	if len(t.otherKeys) == 0 {
 		return t.verifyKey, nil
 	}
@@ -158,13 +225,13 @@ func initJWT(_ context.Context, i interface{}) (string, Strategy, error) {
 		return name, nil, err
 	}
 	jwtSignKey.Store(signKey)
-	s := &jwtStrategy{verifyKey: verifyKey}
+	var otherKeys []*rsa.PublicKey
 	if f, ok := i.(JWTFiler); ok {
 		if b, err := os.ReadFile(f.VerifyKeyFile()); err == nil {
-			s.otherKeys = otherRSAPublicKeys(b, verifyKey)
+			otherKeys = otherRSAPublicKeys(b, verifyKey)
 		}
 	}
-	return name, s, nil
+	return name, newJWTStrategy(verifyKey, otherKeys), nil
 }
 
 // otherRSAPublicKeys returns the rsa public keys of the certificates of b,
@@ -235,6 +302,10 @@ func initAuthJWT(i interface{}) (*rsa.PublicKey, *rsa.PrivateKey, error) {
 // CreateToken implements CreateToken interface for `daemonapi.JWTCreater`.
 // It generates a JWT with the specified duration and custom claims,
 // returning the token, expiration time, and error if any.
+//
+// The kid header of the token is the id of the key it is signed with, for
+// the node verifying it to pick that key among the ones of the authorities,
+// and to tell the token from one of the openid provider.
 func (*JWTCreator) CreateToken(duration time.Duration, xClaims map[string]interface{}) (tk string, expiredAt time.Time, err error) {
 	signKey := jwtSignKey.Load()
 	if signKey == nil {
@@ -255,6 +326,10 @@ func (*JWTCreator) CreateToken(duration time.Duration, xClaims map[string]interf
 
 	// Create a new token with RS256 signing method and the claims
 	token := jwt.NewWithClaims(jwt.SigningMethodRS256, allClaims)
+	if token.Header["kid"], err = keyID(&signKey.PublicKey); err != nil {
+		err = fmt.Errorf("jwt sign key id: %w", err)
+		return
+	}
 
 	// Sign the token using the RSA private key
 	if tk, err = token.SignedString(signKey); err != nil {

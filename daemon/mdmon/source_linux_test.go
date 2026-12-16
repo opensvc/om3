@@ -43,7 +43,7 @@ func (t *fakeWait) read(fd int) ([]byte, error) {
 	}
 }
 
-func (t *fakeWait) wait(fd int, timeout time.Duration) (bool, error) {
+func (t *fakeWait) wait(ctx context.Context, fd int, timeout time.Duration) (bool, error) {
 	off, _ := unix.Seek(fd, 0, 1)
 	t.mu.Lock()
 	t.offsets = append(t.offsets, off)
@@ -51,6 +51,8 @@ func (t *fakeWait) wait(fd int, timeout time.Duration) (bool, error) {
 	select {
 	case err := <-t.fire:
 		return err == nil, err
+	case <-ctx.Done():
+		return false, nil
 	case <-time.After(timeout):
 		return false, nil
 	}
@@ -90,8 +92,17 @@ func run(t *testing.T, src *source, rec *recorder) (context.CancelFunc, chan err
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- src.Run(ctx, rec.ready, rec.emit) }()
-	t.Cleanup(cancel)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		done <- src.Run(ctx, rec.ready, rec.emit)
+	}()
+	// The source ends before the next test, which may change the
+	// intervals it reads.
+	t.Cleanup(func() {
+		cancel()
+		<-ended
+	})
 	return cancel, done
 }
 
@@ -152,7 +163,7 @@ func TestSourceEndsWhenTheModuleIsUnloaded(t *testing.T) {
 	aliveCheckInterval = 0
 	t.Cleanup(func() { aliveCheckInterval = saved })
 	p := mdstat(t)
-	src := &source{log: plog.NewDefaultLogger(), path: p, read: readAll, wait: func(int, time.Duration) (bool, error) {
+	src := &source{log: plog.NewDefaultLogger(), path: p, read: readAll, wait: func(context.Context, int, time.Duration) (bool, error) {
 		time.Sleep(10 * time.Millisecond)
 		return false, nil
 	}}
@@ -174,7 +185,7 @@ func TestSourceEndsOnASpinOrAWaitError(t *testing.T) {
 	settle := eventSettle
 	eventSettle = 0
 	t.Cleanup(func() { eventSettle = settle })
-	src := &source{log: plog.NewDefaultLogger(), path: mdstat(t), read: readAll, wait: func(int, time.Duration) (bool, error) { return true, nil }}
+	src := &source{log: plog.NewDefaultLogger(), path: mdstat(t), read: readAll, wait: func(context.Context, int, time.Duration) (bool, error) { return true, nil }}
 	rec := &recorder{}
 	_, done := run(t, src, rec)
 	select {
@@ -184,7 +195,7 @@ func TestSourceEndsOnASpinOrAWaitError(t *testing.T) {
 		t.Fatal("the source did not end")
 	}
 
-	src = &source{log: plog.NewDefaultLogger(), path: mdstat(t), read: readAll, wait: func(int, time.Duration) (bool, error) { return false, errors.New("bad fd") }}
+	src = &source{log: plog.NewDefaultLogger(), path: mdstat(t), read: readAll, wait: func(context.Context, int, time.Duration) (bool, error) { return false, errors.New("bad fd") }}
 	_, done = run(t, src, &recorder{})
 	select {
 	case err := <-done:
@@ -283,4 +294,22 @@ func TestSourceReadsTheEventsOfATransitionOnce(t *testing.T) {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
 	assert.Equal(t, []string{"md126"}, rec.names)
+}
+
+// The poll of the file waits up to the next alive check, and the end of the
+// context ends it at once: a regular file never signals POLLPRI.
+func TestSourceEndsAtOnceWithItsContext(t *testing.T) {
+	src := &source{log: plog.NewDefaultLogger(), path: mdstat(t), read: readAll}
+	rec := &recorder{}
+	cancel, done := run(t, src, rec)
+	require.Eventually(t, func() bool { r, _ := rec.counts(); return r == 1 }, 2*time.Second, 10*time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
+	begin := time.Now()
+	cancel()
+	select {
+	case <-done:
+		assert.Less(t, time.Since(begin), time.Second)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the source did not end with its context")
+	}
 }

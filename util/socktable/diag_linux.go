@@ -37,19 +37,86 @@ var (
 	errNotFound = errors.New("no such socket")
 )
 
+// diagSocket is a sock_diag netlink socket kept open between lookups, with
+// its request and answer buffers: a lookup opened a socket, set its timeout
+// and closed it, for a request and its answer, and allocated its buffers.
+type diagSocket struct {
+	fd  int
+	seq uint32
+	req []byte
+	buf []byte
+}
+
+// diagSocketsKept is the count of sockets kept open for the next lookups. A
+// lookup finding none free opens one, kept after it while fewer are kept.
+const diagSocketsKept = 4
+
+var diagSockets = make(chan *diagSocket, diagSocketsKept)
+
+// getDiagSocket returns a socket kept free, or a new one.
+func getDiagSocket() (*diagSocket, error) {
+	select {
+	case s := <-diagSockets:
+		return s, nil
+	default:
+	}
+	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, unix.NETLINK_SOCK_DIAG)
+	if err != nil {
+		return nil, err
+	}
+	tv := unix.Timeval{Sec: 1}
+	if err := unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv); err != nil {
+		_ = unix.Close(fd)
+		return nil, err
+	}
+	return &diagSocket{fd: fd, req: make([]byte, unix.NLMSG_HDRLEN+diagReqLen), buf: make([]byte, 4096)}, nil
+}
+
+// putDiagSocket keeps s for the next lookups, or closes it when enough are
+// kept.
+func putDiagSocket(s *diagSocket) {
+	select {
+	case diagSockets <- s:
+	default:
+		_ = unix.Close(s.fd)
+	}
+}
+
 // lookup returns the uid and the state of the socket of the node whose local
 // end is local and remote end is remote, for proto, unix.IPPROTO_TCP or
 // unix.IPPROTO_UDP, and its local port, as the kernel tells it.
+//
+// The socket of the lookup is kept for the next one when the kernel answered
+// it, closed on any other error: a timeout may leave the answer of the
+// request in it. The answer is the one of the sequence number of the
+// request, any other one is read past: the owner of another socket must not
+// be taken for the one asked for.
 func lookup(proto uint8, local, remote netip.AddrPort) (uid uint32, state uint8, localPort uint16, err error) {
+	s, err := getDiagSocket()
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	uid, state, localPort, err = s.lookup(proto, local, remote)
+	if err == nil || errors.Is(err, errNotFound) {
+		putDiagSocket(s)
+	} else {
+		_ = unix.Close(s.fd)
+	}
+	return uid, state, localPort, err
+}
+
+func (s *diagSocket) lookup(proto uint8, local, remote netip.AddrPort) (uid uint32, state uint8, localPort uint16, err error) {
 	family := uint8(unix.AF_INET)
 	if !local.Addr().Is4() || !remote.Addr().Is4() {
 		family = unix.AF_INET6
 	}
-	req := make([]byte, unix.NLMSG_HDRLEN+diagReqLen)
+	s.seq++
+	req := s.req
+	clear(req)
 	binary.NativeEndian.PutUint32(req[0:], uint32(len(req)))
 	binary.NativeEndian.PutUint16(req[4:], 20) // SOCK_DIAG_BY_FAMILY
 	binary.NativeEndian.PutUint16(req[6:], unix.NLM_F_REQUEST)
-	binary.NativeEndian.PutUint32(req[8:], 1)
+	binary.NativeEndian.PutUint32(req[8:], s.seq)
 	r := req[unix.NLMSG_HDRLEN:]
 	r[0] = family
 	r[1] = proto
@@ -62,52 +129,61 @@ func lookup(proto uint8, local, remote netip.AddrPort) (uid uint32, state uint8,
 	binary.NativeEndian.PutUint32(id[40:], diagNoCookie)
 	binary.NativeEndian.PutUint32(id[44:], diagNoCookie)
 
-	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, unix.NETLINK_SOCK_DIAG)
+	if err := unix.Sendto(s.fd, req, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
+		return 0, 0, 0, err
+	}
+	for {
+		n, _, err := unix.Recvfrom(s.fd, s.buf, 0)
+		if err != nil {
+			return 0, 0, 0, err
+		}
+		uid, state, localPort, ok, err := s.parse(s.buf[:n])
+		if ok {
+			return uid, state, localPort, err
+		}
+	}
+}
+
+// parse reads the answer to the request of sequence number s.seq in b. It
+// says ok false for an answer to another request, to read past.
+func (s *diagSocket) parse(b []byte) (uid uint32, state uint8, localPort uint16, ok bool, err error) {
+	msgs, err := syscall.ParseNetlinkMessage(b)
 	if err != nil {
-		return 0, 0, 0, err
-	}
-	defer unix.Close(fd)
-	tv := unix.Timeval{Sec: 1}
-	if err := unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv); err != nil {
-		return 0, 0, 0, err
-	}
-	if err := unix.Sendto(fd, req, 0, &unix.SockaddrNetlink{Family: unix.AF_NETLINK}); err != nil {
-		return 0, 0, 0, err
-	}
-	buf := make([]byte, 4096)
-	n, _, err := unix.Recvfrom(fd, buf, 0)
-	if err != nil {
-		return 0, 0, 0, err
-	}
-	msgs, err := syscall.ParseNetlinkMessage(buf[:n])
-	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, true, err
 	}
 	for _, m := range msgs {
+		if m.Header.Seq != s.seq {
+			continue
+		}
 		switch m.Header.Type {
 		case unix.NLMSG_ERROR:
 			if len(m.Data) < 4 {
-				return 0, 0, 0, fmt.Errorf("sock_diag: short error")
+				return 0, 0, 0, true, fmt.Errorf("sock_diag: short error")
 			}
 			errno := -int32(binary.NativeEndian.Uint32(m.Data))
 			if errno == 0 {
 				continue
 			}
 			if unix.Errno(errno) == unix.ENOENT {
-				return 0, 0, 0, errNotFound
+				return 0, 0, 0, true, errNotFound
 			}
-			return 0, 0, 0, fmt.Errorf("sock_diag: %w", unix.Errno(errno))
+			return 0, 0, 0, true, fmt.Errorf("sock_diag: %w", unix.Errno(errno))
 		case 20: // SOCK_DIAG_BY_FAMILY
 			if len(m.Data) < diagMsgLen {
-				return 0, 0, 0, fmt.Errorf("sock_diag: short answer")
+				return 0, 0, 0, true, fmt.Errorf("sock_diag: short answer")
 			}
 			return binary.NativeEndian.Uint32(m.Data[diagMsgUID:]),
 				m.Data[diagMsgState],
 				binary.BigEndian.Uint16(m.Data[diagMsgSport:]),
-				nil
+				true, nil
 		}
 	}
-	return 0, 0, 0, fmt.Errorf("sock_diag: no answer")
+	for _, m := range msgs {
+		if m.Header.Seq == s.seq {
+			return 0, 0, 0, true, fmt.Errorf("sock_diag: no answer")
+		}
+	}
+	return 0, 0, 0, false, nil
 }
 
 // putAddr writes the address in the 16 bytes of an address of struct
