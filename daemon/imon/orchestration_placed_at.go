@@ -298,10 +298,16 @@ func (t *Manager) orchestratePlacedStopFromStopFailure() {
 	}
 }
 
-// donePlacedStop ends the stop half of a placed orchestration. It says
+// donePlacedStop ends the stop half of a placed orchestration, once the
+// instance status says it stopped (see waitPlacedStopStatus). It says
 // nothing about the flag a stop the operator asked for raises: a placed
 // object is still wanted up, just somewhere else.
 func (t *Manager) donePlacedStop() {
+	if !t.isLocalStopped() {
+		t.waitPlacedStopStatus()
+		return
+	}
+	t.stopPlacedStatusWait(&t.placedStopWait)
 	t.doneAndIdle()
 	t.clearPending()
 }
@@ -342,6 +348,7 @@ func (t *Manager) orchestrateFailoverPlacedStartFromStopped() {
 	case status.NotApplicable, status.Undef:
 		t.startedClearIfReached()
 	case status.Down:
+		t.stopPlacedStatusWait(&t.placedGiveUpWait)
 		t.placedStart()
 	case status.Warn, status.Up, status.StandbyUp:
 		if !t.orchestrationIsDoneOnPeers() {
@@ -352,9 +359,14 @@ func (t *Manager) orchestrateFailoverPlacedStartFromStopped() {
 			// container here running, with no start, and the source
 			// stopped what it left behind. What is left to do is the
 			// local instance's to say.
+			t.stopPlacedStatusWait(&t.placedGiveUpWait)
 			t.placedStartAfterMove()
 			return
 		}
+		if t.waitPlacedGiveUp() {
+			return
+		}
+		t.stopPlacedStatusWait(&t.placedGiveUpWait)
 		t.loggerWithState().Warnf("orchestration %s start fails, set done and idle: all peer orchestrations are done but object avail is %s",
 			t.state.GlobalExpect, t.objStatus.Avail)
 		t.transitionTo(instance.MonitorStateIdle)

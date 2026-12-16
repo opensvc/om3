@@ -215,6 +215,16 @@ type (
 		waitAffinitySince    time.Time
 		waitAffinityFailedID uuid.UUID
 
+		// placedStatusTimer fires when a placement wait reaches
+		// placedStatusGrace. Two waits use it:
+		//   - placedStopWait: the source waits for its instance status
+		//     to say stopped, before it says done;
+		//   - placedGiveUpWait: the destination waits for the status of
+		//     the source, before it ends the placement failed.
+		placedStatusTimer *time.Timer
+		placedStopWait    placedStatusWait
+		placedGiveUpWait  placedStatusWait
+
 		// orchestrationEnding is the end of the orchestration this node
 		// accepted, held back from orchestrationEndingSince until every
 		// peer cleared the orchestration: the requester waiting for the
@@ -703,6 +713,8 @@ func (t *Manager) worker(initialNodes []string) {
 	t.waitVolumesTimer.Stop()
 	t.waitAffinityTimer = time.NewTimer(time.Hour)
 	t.waitAffinityTimer.Stop()
+	t.placedStatusTimer = time.NewTimer(time.Hour)
+	t.placedStatusTimer.Stop()
 	t.orchestrationClearTimer = time.NewTimer(time.Hour)
 	t.orchestrationClearTimer.Stop()
 	t.fetchHoldTimer = time.NewTimer(time.Hour)
@@ -869,6 +881,8 @@ func (t *Manager) worker(initialNodes []string) {
 			t.onChange()
 		case <-t.waitAffinityTimer.C:
 			t.onChange()
+		case <-t.placedStatusTimer.C:
+			t.onPlacedStatusTimer()
 		case <-t.orchestrationClearTimer.C:
 			t.onOrchestrationClearTimer()
 		case <-t.fetchHoldTimer.C:
