@@ -180,6 +180,10 @@ func (t *T) lockedRun(ctx context.Context) (err error) {
 		command.WithIgnoredExitCodes(),
 		// A signal the run receives is passed on to the command.
 		command.WithSignalRelay(ctx),
+		// The command runs in a process group of its own, killed as a
+		// whole when the run times out: the processes a script started
+		// do not run on, untracked, after a run reported as failed.
+		command.WithProcessGroup(),
 	)
 	cmd := command.New(opts...)
 	t.loggerWithCmd(cmd).Infof("run %s", cmd)

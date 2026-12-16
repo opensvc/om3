@@ -90,6 +90,26 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **A task run ends at the timeout of its task, and stops what it ran.**
+  The `run` action had the deadline of the object, `DEFAULT.timeout`, 1h by
+  default: the run of a task with a longer `timeout` or `run_timeout` was
+  ended at 1h, and a task whose command ended after that deadline failed with
+  `context deadline exceeded` although its command exited 0. The `run` action
+  has no deadline of its own now, as the sync actions and as in 2.1: each
+  task applies its own, and a task with none runs until its command exits.
+  A run that times out no longer leaves what it ran running, untracked: the
+  container of a docker or podman task is stopped, and the run recorded with
+  the exit code 137, where it was recorded with 0 when its own timeout ended
+  it; the command of a host task runs in a process group of its own, killed
+  as a whole, where its children ran on. The start, stop, quiesce and resume
+  commands of the app resources end with their action the same way, where
+  they ran on after it, and an action whose command ended after its deadline
+  failed.
+
+  **Upgrade:** a task whose run took longer than its `timeout` was stopped
+  by nothing, its run reported failed at 1h: it is now stopped at its
+  `timeout`. Set the `timeout` of such a task to the longest run it has.
+
 * **The cluster configuration takes `node.oci` and `switch#<name>.schedule`.**
   The nodes read both in their configuration merged over the cluster one, as
   a default a node overrides in its own, but `om cluster config validate`
