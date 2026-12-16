@@ -29,7 +29,8 @@ says the actions an upgrade needs under **Upgrade**.
   action or its timeout ends it, and SIGKILL 10 seconds later if a process
   of it still runs, as a container gets from `docker stop`. It got SIGKILL
   at once: a program holding a lock, as a backup or a maintenance, had no
-  time to release it, and the next run could fail on it.
+  time to release it, and the next run could fail on it. The command
+  returns once its group ended, or was killed at the end of the grace.
 
 * **`listener.dns_port` defaults to 335, no longer 953.** The port the daemon
   serves the cluster zones on to the nameserver of its node stays below 1024,
