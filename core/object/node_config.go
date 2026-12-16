@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/opensvc/om3/v3/core/keyop"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/core/xconfig"
 	"github.com/opensvc/om3/v3/util/hostname"
@@ -77,6 +78,22 @@ func (t *Node) Config() *xconfig.T {
 }
 
 func (t *Node) MergedConfig() *xconfig.T {
+	return t.mergedConfig
+}
+
+// ReferenceConfig is the configuration the {node.*} references of an object
+// read the key k in: the node configuration merged over the cluster one, as
+// the node reads its keywords, and as in v2. A private keyword is read in
+// the node configuration alone, as the node reads it: the cluster
+// configuration does not take it, and a prkey set there by mistake must not
+// become the reservation key of every node.
+func (t *Node) ReferenceConfig(k key.T) *xconfig.T {
+	if t.mergedConfig == nil {
+		return t.config
+	}
+	if keywordLookup(ccfgKeywordStore, k, naming.KindCcfg, "") == nil && keywordLookup(NodeKeywordStore, k, naming.KindInvalid, "") != nil {
+		return t.config
+	}
 	return t.mergedConfig
 }
 

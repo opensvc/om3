@@ -98,6 +98,14 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **The `{node.<keyword>}` references of an object read the cluster
+  configuration too.** They read the node configuration alone: a `node.env`
+  set for the whole cluster in the cluster configuration was `TST` in an
+  object referencing `{node.env}`, and a label or an env variable set there
+  was empty. They now read the node configuration merged over the cluster
+  one, as the node does and as 2.1 did. A private node keyword, as
+  `node.prkey`, is still read in the node configuration alone.
+
 * **A task run ends at the timeout of its task, and stops what it ran.**
   The `run` action had the deadline of the object, `DEFAULT.timeout`, 1h by
   default: the run of a task with a longer `timeout` or `run_timeout` was
