@@ -22,12 +22,19 @@ import (
 // So every signal to the group is sent with mu held and released unset, and
 // the wait sets released, with mu held, before the command is waited: no
 // signal follows.
+//
+// The command is waited once nothing is left to signal its group for: its
+// output is read to its end, or was waited for the wait delay, and a group
+// asked to end has ended.
 type processGroupState struct {
 	mu sync.Mutex
 
 	// released is set once the command is waited, or about to be: its
 	// pid no longer names its group.
 	released bool
+
+	// asked is closed once the group was asked to end.
+	asked chan struct{}
 
 	// cancelled is set once the group was asked to end, with killed,
 	// closed once the group was killed at the end of the stop grace, and
@@ -68,7 +75,8 @@ func (t *T) cancelGroup() error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.released {
-		// The command exited as its context ended, and is waited.
+		// The command exited, its output read, as its context ended,
+		// and is waited.
 		return os.ErrProcessDone
 	}
 	if t.stopGrace <= 0 {
@@ -80,6 +88,7 @@ func (t *T) cancelGroup() error {
 	t.cmd.WaitDelay = max(t.waitDelay, t.stopGrace)
 	err := syscall.Kill(-pgid, syscall.SIGTERM)
 	g.cancelled = true
+	close(g.asked)
 	g.killed = make(chan struct{})
 	g.done = make(chan struct{})
 	go t.killGroupAfterGrace(pgid)
@@ -118,22 +127,57 @@ func (t *T) releaseGroup() {
 	}
 }
 
+// waitOutputUnwaited returns once the output of the command, which exited
+// and is not waited, is read to its end, or the group is asked to end. It
+// says true if the wait delay ended first: something holds the output open.
+//
+// os/exec reads the output to its end too, for the wait delay, but only
+// once it waited the command: the group could no longer be signalled during
+// that time, the one a process the command left in its group holds its
+// output for.
+func (t *T) waitOutputUnwaited() bool {
+	var delay <-chan time.Time
+	if t.waitDelay > 0 {
+		timer := time.NewTimer(t.waitDelay)
+		defer timer.Stop()
+		delay = timer.C
+	}
+	for _, w := range []*lineWriter{t.stdoutWriter, t.stderrWriter} {
+		if w == nil {
+			continue
+		}
+		select {
+		case <-w.copied:
+		case <-t.pgroup.asked:
+			return false
+		case <-delay:
+			return true
+		}
+	}
+	return false
+}
+
 // waitInGroup waits the command run in a process group.
 //
-// The exit of the command is seen first, and the command left unwaited: a
-// group asked to end by the cancel is looked at until it has no other
-// process left, or is killed at the end of the stop grace, and the command
-// is waited then. The command is over when its group is, as the process
-// waiting may exit next, and the kill at the end of the grace with it.
+// The exit of the command is seen first, and the command left unwaited
+// while its output is read, for the wait delay at most: a process it left
+// in its group, holding its output, is one a cancel ends and a relayed
+// signal reaches, as before the exit. A group asked to end by the cancel is
+// then looked at until it has no other process left, or is killed at the
+// end of the stop grace, and the command is waited then. The command is
+// over when its group is, as the process waiting may exit next, and the
+// kill at the end of the grace with it.
 //
-// A command that exits with no cancel is waited at once, and the processes
-// it left in its group run on: nothing signals them later.
+// A command that exits with no cancel is waited once its output is read,
+// and the processes it left in its group run on: nothing signals them
+// later.
 func (t *T) waitInGroup() error {
 	g := &t.pgroup
 	pgid := t.cmd.Process.Pid
 	var (
 		waited  bool
 		waitErr error
+		held    bool
 	)
 	wait := func() error {
 		if !waited {
@@ -143,14 +187,25 @@ func (t *T) waitInGroup() error {
 		return waitErr
 	}
 	exitErr := waitExitUnreaped(pgid)
-	if errors.Is(exitErr, errors.ErrUnsupported) {
+	switch {
+	case errors.Is(exitErr, errors.ErrUnsupported):
 		// The exit can not be seen with the command left unwaited,
 		// here: the command is waited, and its group looked at by its
-		// id, which is its own as long as it has a process.
+		// id, which is its own as long as it has a process. No signal
+		// reaches the group while the output is read.
 		_ = wait()
+	case exitErr == nil:
+		held = t.waitOutputUnwaited()
 	}
 	g.mu.Lock()
 	if !g.cancelled || (exitErr != nil && !waited) {
+		if held {
+			// The output was waited for the whole delay: os/exec,
+			// which counts it from the wait of the command, is left
+			// none. The cancel reads the delay after it took the
+			// lock, to find the group released.
+			t.cmd.WaitDelay = time.Nanosecond
+		}
 		t.releaseGroup()
 		g.mu.Unlock()
 		return wait()

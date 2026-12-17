@@ -46,6 +46,10 @@ says the actions an upgrade needs under **Upgrade**.
   at once: a program holding a lock, as a backup or a maintenance, had no
   time to release it, and the next run could fail on it. The command
   returns once its group ended, or was killed at the end of the grace.
+  A process the command left in its group, holding its output, is ended
+  with it too: a timeout or a cancel coming while that output is read, after
+  the command exited, ends the group, and a forking app whose start timed
+  out then has its daemon stopped, where it ran on.
 
 * **`listener.dns_port` defaults to 335, no longer 953.** The port the daemon
   serves the cluster zones on to the nameserver of its node stays below 1024,

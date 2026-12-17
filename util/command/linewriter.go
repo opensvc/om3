@@ -2,6 +2,7 @@ package command
 
 import (
 	"bytes"
+	"io"
 	"sync"
 )
 
@@ -44,6 +45,39 @@ type lineWriter struct {
 	skip    bool
 	onLine  func(string)
 	collect *[]byte
+
+	// copied, when set, is closed once the copy of the output of the
+	// command into the writer ended, see ReadFrom, by copiedOnce.
+	copied     chan struct{}
+	copiedOnce sync.Once
+}
+
+// ReadFrom copies r into the writer until its end, and tells it ended.
+//
+// os/exec copies the pipe of the command into the writer with io.Copy, in a
+// goroutine of its own, and io.Copy hands the copy over to a writer that is
+// an io.ReaderFrom: this is that copy, the same, plus the word that it
+// ended, which Wait gives only once the command is waited. The wait of a
+// process group needs it before, see waitInGroup.
+func (t *lineWriter) ReadFrom(r io.Reader) (int64, error) {
+	if t.copied != nil {
+		defer t.copiedOnce.Do(func() { close(t.copied) })
+	}
+	var n int64
+	buf := make([]byte, 32*1024)
+	for {
+		nr, err := r.Read(buf)
+		if nr > 0 {
+			_, _ = t.Write(buf[:nr])
+			n += int64(nr)
+		}
+		if err == io.EOF {
+			return n, nil
+		}
+		if err != nil {
+			return n, err
+		}
+	}
 }
 
 func (t *lineWriter) Write(p []byte) (int, error) {

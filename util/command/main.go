@@ -202,6 +202,7 @@ func (t *T) Start() (err error) {
 
 	if t.stdoutLogLevel != zerolog.Disabled || t.bufferStdout || t.onStdoutLine != nil {
 		w := &lineWriter{
+			copied: make(chan struct{}),
 			onLine: func(s string) {
 				if t.log != nil && t.stdoutLogLevel != zerolog.Disabled {
 					cut := cutLine(s)
@@ -226,6 +227,7 @@ func (t *T) Start() (err error) {
 
 	if t.stderrLogLevel != zerolog.Disabled || t.bufferStderr || t.onStderrLine != nil || t.keepErrorReason {
 		w := &lineWriter{
+			copied: make(chan struct{}),
 			onLine: func(s string) {
 				if t.log != nil && t.stderrLogLevel != zerolog.Disabled {
 					cut := cutLine(s)
@@ -274,6 +276,7 @@ func (t *T) Start() (err error) {
 			t.cmd.SysProcAttr = &syscall.SysProcAttr{}
 		}
 		t.cmd.SysProcAttr.Setpgid = true
+		t.pgroup.asked = make(chan struct{})
 		t.cmd.Cancel = t.cancelGroup
 	}
 
