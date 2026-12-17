@@ -1117,9 +1117,9 @@ func (t T) instanceDo(ctx context.Context, resultQ chan actionrouter.Result, nod
 // asks again, is still told how its request went. An end event missed is
 // missed for good, which is what made this fail on a slow client.
 //
-// The node asked is the one that accepted the orchestration, which knows it
-// from the moment it hands the id out, while the others hear of it a
-// heartbeat later.
+// The node asked is the one that accepted the orchestration, whose verdict
+// it is, then the node the client talks to, which says it over from its own
+// data a heartbeat later: see actionrouter.WaitOrchestration.
 //
 // The verdict is the orchestration's own. The states the object reached are
 // not read back and judged here any more: the daemon knows what its instances

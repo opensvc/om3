@@ -114,6 +114,14 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **`--wait` returns once the node asked has seen the orchestration end
+  too.** An action asked of a node with no instance of the object is handed
+  to a node with one, and `--wait` asked that node only: it said a purge
+  over from its own data, while the node asked still knew the instance of
+  its peer for a heartbeat, and refused `om <path> create` run next as the
+  create of an object existing. The wait now asks the node asked too, once
+  the node that accepted the orchestration said how it went.
+
 * **The `{node.<keyword>}` references of an object read the cluster
   configuration too.** They read the node configuration alone: a `node.env`
   set for the whole cluster in the cluster configuration was `TST` in an
