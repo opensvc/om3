@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -43,6 +44,10 @@ type (
 		// pgroup is what the cancel and the wait of a command run in a
 		// process group share, see processGroupState.
 		pgroup processGroupState
+
+		// cancelSent is set once the cancel of the context signalled the
+		// command, or its process group: see endedByCancel.
+		cancelSent atomic.Bool
 
 		// relayCtx carries the signal relay the command is subscribed
 		// to, and relayDone ends the subscription once it is waited.
@@ -278,6 +283,8 @@ func (t *T) Start() (err error) {
 		t.cmd.SysProcAttr.Setpgid = true
 		t.pgroup.asked = make(chan struct{})
 		t.cmd.Cancel = t.cancelGroup
+	} else {
+		t.cmd.Cancel = t.cancelProcess
 	}
 
 	t.started = true
@@ -389,6 +396,44 @@ func (t *T) flushWriters() {
 	}
 }
 
+// cancelProcess is the cancel of a command run with no process group: the
+// command is killed, as os/exec does by default, and a kill sent is noted.
+func (t *T) cancelProcess() error {
+	err := t.cmd.Process.Kill()
+	if err == nil {
+		t.cancelSent.Store(true)
+	}
+	return err
+}
+
+// endedByCancel says if the cancel of the context ended the command, to
+// tell a command that timed out from one that exited as its context ended,
+// or before, its output or its wait outlasting the deadline: that one was
+// stopped by nothing, and says its own result.
+//
+// The process group of a command was ended by the cancel if it was
+// signalled: a command handling the SIGTERM and exiting 0 did not end its
+// work, and a signal is sent only to a group with a process left to end,
+// see cancelGroup. A command with no group is killed, which no process
+// handles: it was ended by the cancel if it ended on that signal, and
+// exited by itself, the kill reaching it not waited yet, if not.
+//
+// Meaningful once the command is waited: os/exec calls no cancel after.
+func (t *T) endedByCancel() bool {
+	if !t.cancelSent.Load() {
+		return false
+	}
+	if t.processGroup {
+		return true
+	}
+	ps := t.cmd.ProcessState
+	if ps == nil {
+		return false
+	}
+	ws, ok := ps.Sys().(syscall.WaitStatus)
+	return ok && ws.Signaled() && ws.Signal() == syscall.SIGKILL
+}
+
 func (t *T) Wait() error {
 	if t.waited {
 		return ErrAlreadyWaited
@@ -427,7 +472,17 @@ func (t *T) Wait() error {
 		}
 		err = nil
 	}
-	if t.ctx.Err() == context.DeadlineExceeded {
+	endedByCancel := t.endedByCancel()
+	if !endedByCancel && err != nil && err == t.ctx.Err() {
+		// os/exec says the error of the context for a command that
+		// exited 0 once the cancel was sent: the kill reached a command
+		// that had exited, and was not waited yet.
+		err = nil
+	}
+	if endedByCancel && t.ctx.Err() == context.DeadlineExceeded {
+		// The deadline ended the command, whatever it exited with on the
+		// signal. A command the cancel did not reach says its own result
+		// below, the context ended or not: it was not stopped.
 		if t.log != nil {
 			t.log.Attr("cmd", t.cmd.String()).Levelf(t.logLevel, "wait exec: %s", err)
 		}

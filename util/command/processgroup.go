@@ -42,6 +42,11 @@ type processGroupState struct {
 	cancelled bool
 	killed    chan struct{}
 	done      chan struct{}
+
+	// refused is set once a cancel found the command exited and its
+	// group empty, and signalled nothing: os/exec has read the wait delay
+	// since, and counts it from then.
+	refused bool
 }
 
 // groupPollInterval is how long after the exit of a cancelled command its
@@ -79,8 +84,15 @@ func (t *T) cancelGroup() error {
 		// and is waited.
 		return os.ErrProcessDone
 	}
+	if exitedUnreaped(pgid) && !groupHasOtherProcess(pgid) {
+		// The command exited by itself and left no process in its
+		// group: the cancel has nothing to end, and the command says
+		// its own result, not the end of its context.
+		g.refused = true
+		return os.ErrProcessDone
+	}
 	if t.stopGrace <= 0 {
-		return syscall.Kill(-pgid, syscall.SIGKILL)
+		return t.cancelSentTo(syscall.Kill(-pgid, syscall.SIGKILL))
 	}
 	// os/exec kills the command itself at the end of WaitDelay, which it
 	// reads after this cancel: the wait is the grace from now on, the
@@ -92,6 +104,20 @@ func (t *T) cancelGroup() error {
 	g.killed = make(chan struct{})
 	g.done = make(chan struct{})
 	go t.killGroupAfterGrace(pgid)
+	return t.cancelSentTo(err)
+}
+
+// cancelSentTo notes the signal of the cancel was sent to the process
+// group, err being what the kill returned, and returns what os/exec is
+// told: a group with no process left, out of Linux where the command is
+// waited first, is a command done.
+func (t *T) cancelSentTo(err error) error {
+	switch {
+	case err == nil:
+		t.cancelSent.Store(true)
+	case errors.Is(err, syscall.ESRCH):
+		return os.ErrProcessDone
+	}
 	return err
 }
 
@@ -199,11 +225,13 @@ func (t *T) waitInGroup() error {
 	}
 	g.mu.Lock()
 	if !g.cancelled || (exitErr != nil && !waited) {
-		if held {
+		if held && !g.refused {
 			// The output was waited for the whole delay: os/exec,
 			// which counts it from the wait of the command, is left
 			// none. The cancel reads the delay after it took the
-			// lock, to find the group released.
+			// lock, to find the group released. A cancel refused
+			// before read it already: os/exec then ends the wait
+			// for the output a wait delay after that cancel.
 			t.cmd.WaitDelay = time.Nanosecond
 		}
 		t.releaseGroup()

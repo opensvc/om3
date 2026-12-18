@@ -14,6 +14,11 @@ func waitExitUnreaped(pid int) error {
 	return errors.ErrUnsupported
 }
 
+// exitedUnreaped is not implemented: the command is waited as it exits.
+func exitedUnreaped(pid int) bool {
+	return false
+}
+
 // groupHasOtherProcess says if the process group pgid, its leader waited,
 // has a process left.
 func groupHasOtherProcess(pgid int) bool {

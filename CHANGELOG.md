@@ -118,6 +118,16 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **A command that exited before its timeout is not reported as timed
+  out.** A host task command, an app start, stop or check command, a
+  trigger or a plakar store command that exited by itself, its output
+  still held by a process it left out of its process group, or read
+  after the deadline, was reported as timed out when the deadline passed
+  meanwhile: the task run was recorded with the exit code 137 and
+  failed, the app action failed, and nothing was stopped. Such a command
+  now ends with its own exit code. A command its timeout ends is
+  reported as before, and a host task run recorded with 137.
+
 * **`--wait` returns once the node asked has seen the orchestration end
   too.** An action asked of a node with no instance of the object is handed
   to a node with one, and `--wait` asked that node only: it said a purge

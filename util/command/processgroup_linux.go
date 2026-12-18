@@ -24,6 +24,19 @@ func waitExitUnreaped(pid int) error {
 	}
 }
 
+// exitedUnreaped says if the child process pid exited and is not waited.
+func exitedUnreaped(pid int) bool {
+	for {
+		var info unix.Siginfo
+		err := unix.Waitid(unix.P_PID, pid, &info, unix.WEXITED|unix.WNOHANG|unix.WNOWAIT, nil)
+		if !errors.Is(err, unix.EINTR) {
+			// The kernel sets the signal only when it found the
+			// child exited.
+			return err == nil && info.Signo == int32(unix.SIGCHLD)
+		}
+	}
+}
+
 // groupHasOtherProcess says if the process group pgid has a process other
 // than its leader, an exited one not waited yet among them, as /proc shows
 // them.
