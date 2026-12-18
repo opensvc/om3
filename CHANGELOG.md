@@ -46,7 +46,9 @@ says the actions an upgrade needs under **Upgrade**.
   returns as the script exits, with its exit code, the lines it wrote
   logged, and nothing stops the processes it left. A script still running
   at the end of its timeout is stopped with what it started, and the start
-  fails as timed out, as before.
+  fails as timed out, as before. The start command runs with SIGPIPE
+  ignored, as a systemd service does: a process it left, writing later to
+  the outputs it inherited, has its write fail, where the signal ended it.
 
 * **A command that exited before its timeout is not reported as timed
   out.** A host task command, an app start, stop or check command, a

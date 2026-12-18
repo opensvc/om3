@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"runtime"
 	"slices"
 	"strconv"
@@ -69,6 +70,17 @@ type (
 		// execve: the unit, of type notify, is started then, and a
 		// failure before is a failure to start it.
 		SdNotify *bool
+
+		// IgnoreSIGPIPE runs the command with SIGPIPE ignored, as systemd
+		// runs a service by default: a write to a pipe with no reader
+		// left fails, and does not end the process. An ignored signal
+		// stays ignored through the execve and in the children of the
+		// command, until one of them sets it otherwise. It is for the
+		// command whose caller reads the output through a pipe and
+		// leaves processes holding that pipe once it returned: the
+		// daemon a start script puts in the background with no
+		// redirection of its outputs.
+		IgnoreSIGPIPE *bool
 
 		// NetFilter refuses to run the command unless a network filter
 		// is attached to the cgroup om exec runs in, and not to the one
@@ -170,6 +182,9 @@ func (t T) Argv() []string {
 	}
 	if t.SdNotify != nil && *t.SdNotify {
 		argv = append(argv, "--sd-notify")
+	}
+	if t.IgnoreSIGPIPE != nil && *t.IgnoreSIGPIPE {
+		argv = append(argv, "--ignore-sigpipe")
 	}
 	if t.NetFilter != nil && *t.NetFilter {
 		argv = append(argv, "--net-filter")
@@ -417,6 +432,7 @@ func (t *T) FlagSet(flags *pflag.FlagSet) {
 	t.Umask = flags.String("umask", "", "the umask of the command, in octal, as 022")
 	t.NoNewPrivileges = flags.Bool("no-new-privileges", false, "set the no_new_privs flag of the command, so it gains no privilege by executing a setuid, setgid or file capability program")
 	t.SdNotify = flags.Bool("sd-notify", false, "tell the systemd service unit om exec is the main process of that the command takes over, last before it is executed")
+	t.IgnoreSIGPIPE = flags.Bool("ignore-sigpipe", false, "run the command with SIGPIPE ignored, as systemd runs a service: a write to a pipe with no reader left fails, and does not end the process")
 	t.NetFilter = flags.Bool("net-filter", false, "refuse to run the command unless a network filter is attached to the cgroup om exec runs in, as the one of a systemd unit with IPAddressDeny set")
 	t.CapabilityBoundingSet = flags.String("capability-bounding-set", "", "the capabilities the command keeps in its bounding set, all others dropped, or, prefixed with ~, the ones dropped, as \"CAP_NET_BIND_SERVICE CAP_CHOWN\"")
 }
@@ -454,6 +470,14 @@ func (t T) demote() error {
 // level deeper: the caller learns the command runs, in its cgroup, with its
 // limits and its identity, without guessing a delay.
 const ReadyFDEnv = "OPENSVC_EXEC_READY_FD"
+
+// ignoreSIGPIPE has SIGPIPE ignored from now on, and through the execve, if
+// IgnoreSIGPIPE is set.
+func (t T) ignoreSIGPIPE() {
+	if t.IgnoreSIGPIPE != nil && *t.IgnoreSIGPIPE {
+		signal.Ignore(syscall.SIGPIPE)
+	}
+}
 
 // NotReady reports err on the descriptor ReadyFDEnv names, if any, to the
 // caller waiting for the command to take over: a refusal of the arguments
@@ -558,6 +582,7 @@ func (t T) Exec(args []string) {
 	if err := t.setNoNewPrivileges(); err != nil {
 		fail(err)
 	}
+	t.ignoreSIGPIPE()
 	env := os.Environ()
 	if t.SdNotify != nil && *t.SdNotify {
 		if err := sdNotifyReady(); err != nil {

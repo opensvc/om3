@@ -11,6 +11,7 @@ import (
 	"github.com/opensvc/om3/v3/core/resource"
 	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/drivers/resapp"
+	"github.com/opensvc/om3/v3/util/capexec"
 	"github.com/opensvc/om3/v3/util/command"
 	"github.com/opensvc/om3/v3/util/funcopt"
 	"github.com/opensvc/om3/v3/util/plog"
@@ -48,7 +49,14 @@ func (t *T) Start(ctx context.Context) (err error) {
 		return t.startUnit(ctx)
 	}
 	var opts []funcopt.O
-	if opts, err = t.GetFuncOpts(ctx, t.StartCmd, "start"); err != nil {
+	// The outputs of the command are pipes, closed once it returned: a
+	// process it left, writing to them later, has its write fail rather
+	// than be ended by a SIGPIPE, as a service of systemd.
+	ignoreSIGPIPE := func(x *capexec.T) {
+		yes := true
+		x.IgnoreSIGPIPE = &yes
+	}
+	if opts, err = t.GetFuncOpts(ctx, t.StartCmd, "start", ignoreSIGPIPE); err != nil {
 		return err
 	}
 	if len(opts) == 0 {

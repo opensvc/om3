@@ -22,6 +22,7 @@ import (
 	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/core/statusbus"
 	"github.com/opensvc/om3/v3/core/vpath"
+	"github.com/opensvc/om3/v3/util/capexec"
 	"github.com/opensvc/om3/v3/util/command"
 	"github.com/opensvc/om3/v3/util/converters"
 	"github.com/opensvc/om3/v3/util/executable"
@@ -339,8 +340,9 @@ func (t *T) replaceVolumeHead(ctx context.Context, s string) (string, error) {
 }
 
 // CmdArgs returns the command argv of an action, and the identity it is
-// to run as.
-func (t *T) CmdArgs(ctx context.Context, s string, action string) ([]string, execCredential, error) {
+// to run as. The execOpts set the om exec options the action needs beside
+// the ones of the resource.
+func (t *T) CmdArgs(ctx context.Context, s string, action string, execOpts ...func(*capexec.T)) ([]string, execCredential, error) {
 	var cred execCredential
 	if len(s) == 0 {
 		t.Log().Tracef("nothing to do for action '%v'", action)
@@ -370,6 +372,9 @@ func (t *T) CmdArgs(ctx context.Context, s string, action string) ([]string, exe
 		// other commands, in the namespaces of the unit, may not
 		// write the cgroups.
 		caps.PGID = nil
+	}
+	for _, o := range execOpts {
+		o(&caps)
 	}
 	args = append(args, caps.Argv()...)
 	args = append(args, "--")
@@ -403,8 +408,8 @@ func (t *T) EncapEnv(ctx context.Context) ([]string, error) {
 }
 
 // GetFuncOpts returns a list of functional options to use with command.New()
-func (t *T) GetFuncOpts(ctx context.Context, s string, action string) ([]funcopt.O, error) {
-	cmdArgs, cred, err := t.CmdArgs(ctx, s, action)
+func (t *T) GetFuncOpts(ctx context.Context, s string, action string, execOpts ...func(*capexec.T)) ([]funcopt.O, error) {
+	cmdArgs, cred, err := t.CmdArgs(ctx, s, action, execOpts...)
 	if err != nil || cmdArgs == nil {
 		return nil, err
 	}
