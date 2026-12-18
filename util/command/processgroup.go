@@ -96,6 +96,12 @@ func (t *T) cancelGroup() error {
 		g.refused = true
 		return os.ErrProcessDone
 	}
+	// The command may exit between the look above and the signal below,
+	// a system call apart: the signal then succeeds on a leader not
+	// waited, and the command is said ended by the cancel. Nothing tells
+	// that exit from the one of a command that handled the signal and
+	// exited at once, and a command its deadline ended is not to be said
+	// successful: the command that exited as its deadline passed timed out.
 	if t.stopGrace <= 0 {
 		return t.cancelSentTo(syscall.Kill(-pgid, syscall.SIGKILL))
 	}
