@@ -12,6 +12,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// exitSeenUnreaped says the exit of a command is seen with the command left
+// to be waited, see waitExitUnreaped.
+const exitSeenUnreaped = true
+
 // waitExitUnreaped returns once the child process pid exited, and leaves it
 // to be waited: it keeps its pid until then.
 func waitExitUnreaped(pid int) error {

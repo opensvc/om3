@@ -41,6 +41,10 @@ type (
 		stopGrace    time.Duration
 		processGroup bool
 
+		// groupReleasedAtExit has the process group released as soon as
+		// the command exits, see WithGroupReleasedAtExit.
+		groupReleasedAtExit bool
+
 		// pgroup is what the cancel and the wait of a command run in a
 		// process group share, see processGroupState.
 		pgroup processGroupState
@@ -110,6 +114,12 @@ const DefaultWaitDelay = 5 * time.Second
 // container to stop, by default. A program can release its locks and
 // remove its temporary files in it.
 const DefaultStopGrace = 10 * time.Second
+
+// ReleasedOutputDelay is how long the output of a command whose process
+// group is released at its exit, see WithGroupReleasedAtExit, is waited for
+// where the exit is seen only once the command is waited, out of Linux: the
+// time v2 waited for a line more after the exit of a command.
+const ReleasedOutputDelay = 200 * time.Millisecond
 
 func New(opts ...funcopt.O) *T {
 	t := &T{
@@ -271,6 +281,11 @@ func (t *T) Start() (err error) {
 	// hands those to a process that outlives it. The delay bounds that wait,
 	// and starts counting only once the process has exited, so it costs a
 	// well-behaved command nothing.
+	if t.processGroup && t.groupReleasedAtExit && !exitSeenUnreaped && (t.waitDelay <= 0 || t.waitDelay > ReleasedOutputDelay) {
+		// The exit of the command is seen once os/exec waited for its
+		// output too: that wait is kept short.
+		t.waitDelay = ReleasedOutputDelay
+	}
 	t.cmd.WaitDelay = t.waitDelay
 	if t.processGroup {
 		// The command runs in a process group of its own, and a cancel

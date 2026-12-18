@@ -66,6 +66,29 @@ func WithProcessGroup() funcopt.O {
 	})
 }
 
+// WithGroupReleasedAtExit releases the process group of the command, see
+// WithProcessGroup, as soon as the command exits: the processes it left in
+// its group run on, whatever they hold of its output and whatever ends its
+// context later, and the command says its own exit code. What it wrote
+// before it exited is read, and nothing is waited for after that.
+//
+// It is for the command whose job is to leave processes running, as the
+// start command of a forking application, whose script may put a daemon in
+// the background with no redirection of its outputs and no session of its
+// own. A cancel reaching the command while it runs ends its group as a
+// whole, as with no such option.
+//
+// Out of Linux, the exit of the command is seen only once os/exec waited
+// it, which calls no cancel from then on: its output is waited for
+// ReleasedOutputDelay, rather than read with no wait.
+func WithGroupReleasedAtExit() funcopt.O {
+	return funcopt.F(func(i interface{}) error {
+		t := i.(*T)
+		t.groupReleasedAtExit = true
+		return nil
+	})
+}
+
 // WithStopGrace sets how long the process group of a cancelled command is
 // given to end on SIGTERM before it is killed, DefaultStopGrace by default.
 // Zero kills it at once.

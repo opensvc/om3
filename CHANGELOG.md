@@ -48,8 +48,8 @@ says the actions an upgrade needs under **Upgrade**.
   returns once its group ended, or was killed at the end of the grace.
   A process the command left in its group, holding its output, is ended
   with it too: a timeout or a cancel coming while that output is read, after
-  the command exited, ends the group, and a forking app whose start timed
-  out then has its daemon stopped, where it ran on.
+  the command exited, ends the group. The start command of a forking app is
+  the exception: see **Fixed**.
 
 * **`listener.dns_port` defaults to 335, no longer 953.** The port the daemon
   serves the cluster zones on to the nameserver of its node stays below 1024,
@@ -117,6 +117,17 @@ says the actions an upgrade needs under **Upgrade**.
   collector requests is 10s by default, where it was 5s in 2.1.
 
 ### Fixed
+
+* **The start of a forking app leaves the processes of its start command
+  running, whatever they hold.** A start script putting its daemon in the
+  background with no redirection of its outputs and no `setsid`, as
+  `/usr/bin/sleep 1000 &`, had its start wait 5 seconds for the output
+  the daemon holds, and a timeout or the end of the action coming in that
+  time stopped the daemon and failed the start as timed out. The start now
+  returns as the script exits, with its exit code, the lines it wrote
+  logged, and nothing stops the processes it left. A script still running
+  at the end of its timeout is stopped with what it started, and the start
+  fails as timed out, as before.
 
 * **A command that exited before its timeout is not reported as timed
   out.** A host task command, an app start, stop or check command, a

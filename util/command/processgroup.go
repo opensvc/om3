@@ -66,6 +66,10 @@ func (t *T) signalGroup(pgid int, sig syscall.Signal) error {
 	if t.pgroup.released {
 		return os.ErrProcessDone
 	}
+	if t.groupReleasedAtExit && exitedUnreaped(pgid) {
+		// The group is about to be released: see cancelGroup.
+		return os.ErrProcessDone
+	}
 	return syscall.Kill(-pgid, sig)
 }
 
@@ -84,10 +88,11 @@ func (t *T) cancelGroup() error {
 		// and is waited.
 		return os.ErrProcessDone
 	}
-	if exitedUnreaped(pgid) && !groupHasOtherProcess(pgid) {
+	if exitedUnreaped(pgid) && (t.groupReleasedAtExit || !groupHasOtherProcess(pgid)) {
 		// The command exited by itself and left no process in its
-		// group: the cancel has nothing to end, and the command says
-		// its own result, not the end of its context.
+		// group, or its group is released at its exit, which the wait
+		// is about to do: the cancel has nothing to end, and the
+		// command says its own result, not the end of its context.
 		g.refused = true
 		return os.ErrProcessDone
 	}
@@ -153,6 +158,34 @@ func (t *T) releaseGroup() {
 	}
 }
 
+// releaseGroupAtExit releases the process group of the command, which
+// exited and is not waited, unless the cancel asked the group to end while
+// the command ran, and says if it did. The copy of the output is then told
+// to end with what the command wrote, see lineWriter.endCopy: the processes
+// left in the group hold the output open, and are no longer waited for.
+func (t *T) releaseGroupAtExit() bool {
+	g := &t.pgroup
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.cancelled {
+		return false
+	}
+	t.releaseGroup()
+	ended := true
+	for _, w := range []*lineWriter{t.stdoutWriter, t.stderrWriter} {
+		if w != nil && !w.endCopy() {
+			ended = false
+		}
+	}
+	if !ended && !g.refused {
+		// The copy can not be told to end: os/exec ends it, by closing
+		// the pipes, as soon as the command is waited. A cancel that
+		// found the command exited read the delay already.
+		t.cmd.WaitDelay = time.Nanosecond
+	}
+	return ended
+}
+
 // waitOutputUnwaited returns once the output of the command, which exited
 // and is not waited, is read to its end, or the group is asked to end. It
 // says true if the wait delay ended first: something holds the output open.
@@ -197,6 +230,11 @@ func (t *T) waitOutputUnwaited() bool {
 // A command that exits with no cancel is waited once its output is read,
 // and the processes it left in its group run on: nothing signals them
 // later.
+//
+// With WithGroupReleasedAtExit, the group is released as the exit of the
+// command is seen, and the output is not waited for: a cancel finding the
+// command exited is refused from the exit on, see cancelGroup, so the
+// processes left in the group are signalled by nothing.
 func (t *T) waitInGroup() error {
 	g := &t.pgroup
 	pgid := t.cmd.Process.Pid
@@ -220,6 +258,13 @@ func (t *T) waitInGroup() error {
 		// id, which is its own as long as it has a process. No signal
 		// reaches the group while the output is read.
 		_ = wait()
+	case exitErr == nil && t.groupReleasedAtExit:
+		// The group is released, or was asked to end: the output is
+		// waited for in neither case, but the time its copy takes to
+		// end with what the command wrote.
+		if t.releaseGroupAtExit() {
+			_ = t.waitOutputUnwaited()
+		}
 	case exitErr == nil:
 		held = t.waitOutputUnwaited()
 	}

@@ -63,9 +63,12 @@ func (t *T) Start(ctx context.Context) (err error) {
 		command.WithTimeout(t.GetTimeout("start")),
 		// The command ends with the action, killed with the processes it
 		// started, as the stop one does. The processes it leaves running
-		// once it returned are not concerned.
+		// once it returned are not concerned, even with no redirection
+		// of their outputs and no session of their own: the start does
+		// not wait for them, and nothing ends them later.
 		command.WithContext(ctx),
 		command.WithProcessGroup(),
+		command.WithGroupReleasedAtExit(),
 	)
 	cmd := command.New(opts...)
 

@@ -7,6 +7,10 @@ import (
 	"syscall"
 )
 
+// exitSeenUnreaped says the exit of a command is seen only once it is
+// waited.
+const exitSeenUnreaped = false
+
 // waitExitUnreaped is not implemented: the command is waited as it exits,
 // and its group looked at by its id, which a new group may have taken
 // since the last look, a poll interval before at most.
