@@ -7,6 +7,24 @@ operator sees. What 3.0 changes coming from 2.1 is in
 Each release lists its changes under Added, Changed, Fixed and Removed, and
 says the actions an upgrade needs under **Upgrade**.
 
+## 3.0.3
+
+### Fixed
+
+* **A drbd resource is taken down without a forced detach of its disk.**
+  The shutdown, the unprovision and the undo of a provision that failed
+  took a drbd resource down with a forced detach, which aborts the I/O in
+  flight on the device. A backing device completing that I/O later, as a
+  ZFS zvol does, made the kernel panic on purpose ("potential random
+  memory corruption caused by delayed completion of aborted local
+  request"): a probe of udev on a device just brought up, or any read on
+  the device, was enough. They now run a plain `drbdadm down`, as the stop
+  does, which waits for the I/O in flight. A down the kernel refuses
+  because a process holds the device open is tried again for 10 seconds,
+  then fails with the kernel message, which names the processes. A failed
+  unprovision keeps the metadata and the configuration of the resource,
+  for a next attempt once the device is released.
+
 ## 3.0.2
 
 ### Changed
