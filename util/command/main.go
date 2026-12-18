@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -40,10 +41,17 @@ type (
 		stopGrace    time.Duration
 		processGroup bool
 
-		// groupEnded is set by the cancel of a command run in a process
-		// group, and closed once the group ended, or was killed at the end
-		// of the stop grace, see endGroup.
-		groupEnded chan struct{}
+		// groupReleasedAtExit has the process group released as soon as
+		// the command exits, see WithGroupReleasedAtExit.
+		groupReleasedAtExit bool
+
+		// pgroup is what the cancel and the wait of a command run in a
+		// process group share, see processGroupState.
+		pgroup processGroupState
+
+		// cancelSent is set once the cancel of the context signalled the
+		// command, or its process group: see endedByCancel.
+		cancelSent atomic.Bool
 
 		// relayCtx carries the signal relay the command is subscribed
 		// to, and relayDone ends the subscription once it is waited.
@@ -106,6 +114,12 @@ const DefaultWaitDelay = 5 * time.Second
 // container to stop, by default. A program can release its locks and
 // remove its temporary files in it.
 const DefaultStopGrace = 10 * time.Second
+
+// ReleasedOutputDelay is how long the output of a command whose process
+// group is released at its exit, see WithGroupReleasedAtExit, is waited for
+// where the exit is seen only once the command is waited, out of Linux: the
+// time v2 waited for a line more after the exit of a command.
+const ReleasedOutputDelay = 200 * time.Millisecond
 
 func New(opts ...funcopt.O) *T {
 	t := &T{
@@ -203,6 +217,7 @@ func (t *T) Start() (err error) {
 
 	if t.stdoutLogLevel != zerolog.Disabled || t.bufferStdout || t.onStdoutLine != nil {
 		w := &lineWriter{
+			copied: make(chan struct{}),
 			onLine: func(s string) {
 				if t.log != nil && t.stdoutLogLevel != zerolog.Disabled {
 					cut := cutLine(s)
@@ -227,6 +242,7 @@ func (t *T) Start() (err error) {
 
 	if t.stderrLogLevel != zerolog.Disabled || t.bufferStderr || t.onStderrLine != nil || t.keepErrorReason {
 		w := &lineWriter{
+			copied: make(chan struct{}),
 			onLine: func(s string) {
 				if t.log != nil && t.stderrLogLevel != zerolog.Disabled {
 					cut := cutLine(s)
@@ -265,6 +281,11 @@ func (t *T) Start() (err error) {
 	// hands those to a process that outlives it. The delay bounds that wait,
 	// and starts counting only once the process has exited, so it costs a
 	// well-behaved command nothing.
+	if t.processGroup && t.groupReleasedAtExit && !exitSeenUnreaped && (t.waitDelay <= 0 || t.waitDelay > ReleasedOutputDelay) {
+		// The exit of the command is seen once os/exec waited for its
+		// output too: that wait is kept short.
+		t.waitDelay = ReleasedOutputDelay
+	}
 	t.cmd.WaitDelay = t.waitDelay
 	if t.processGroup {
 		// The command runs in a process group of its own, and a cancel
@@ -275,25 +296,10 @@ func (t *T) Start() (err error) {
 			t.cmd.SysProcAttr = &syscall.SysProcAttr{}
 		}
 		t.cmd.SysProcAttr.Setpgid = true
-		t.cmd.Cancel = func() error {
-			if t.cmd.Process == nil {
-				return nil
-			}
-			pgid := t.cmd.Process.Pid
-			if t.stopGrace <= 0 {
-				return syscall.Kill(-pgid, syscall.SIGKILL)
-			}
-			// The group is asked to end, and killed at the end of the
-			// grace. os/exec kills the command itself at the end of
-			// WaitDelay, which it reads after this cancel: the wait
-			// is the grace from now on, the one for the output of a
-			// command that exited by itself unchanged.
-			t.cmd.WaitDelay = max(t.waitDelay, t.stopGrace)
-			err := syscall.Kill(-pgid, syscall.SIGTERM)
-			t.groupEnded = make(chan struct{})
-			go t.endGroup(pgid, t.groupEnded)
-			return err
-		}
+		t.pgroup.asked = make(chan struct{})
+		t.cmd.Cancel = t.cancelGroup
+	} else {
+		t.cmd.Cancel = t.cancelProcess
 	}
 
 	t.started = true
@@ -308,40 +314,6 @@ func (t *T) Start() (err error) {
 	}
 	t.relaySignals()
 	return nil
-}
-
-// groupPollInterval is how often the process group of a cancelled command
-// is looked at, during the stop grace.
-const groupPollInterval = 50 * time.Millisecond
-
-// endGroup kills the process group pgid, asked to end, at the end of the
-// stop grace, and closes ended once the group has no process left, or is
-// killed.
-//
-// The kill is for the group seen with a process a poll interval before, at
-// most: the id of a group that ended can be given to a new process, and to
-// its group, which a kill sent at the end of the grace whatever happened
-// during it would end. A group keeps its id as long as it has a process, a
-// command that exited and is not waited yet among them.
-func (t *T) endGroup(pgid int, ended chan<- struct{}) {
-	defer close(ended)
-	grace := time.NewTimer(t.stopGrace)
-	defer grace.Stop()
-	poll := time.NewTicker(groupPollInterval)
-	defer poll.Stop()
-	for {
-		if errors.Is(syscall.Kill(-pgid, 0), syscall.ESRCH) {
-			return
-		}
-		select {
-		case <-grace.C:
-			if !errors.Is(syscall.Kill(-pgid, 0), syscall.ESRCH) {
-				_ = syscall.Kill(-pgid, syscall.SIGKILL)
-			}
-			return
-		case <-poll.C:
-		}
-	}
 }
 
 // startedPID is the pid of the running command, for the goroutines copying
@@ -369,9 +341,6 @@ func (t *T) relaySignals() {
 		return
 	}
 	pid := t.cmd.Process.Pid
-	if t.processGroup {
-		pid = -pid
-	}
 	done := make(chan struct{})
 	t.relayDone = done
 	go func() {
@@ -382,7 +351,14 @@ func (t *T) relaySignals() {
 				if t.log != nil {
 					t.log.Infof("pass the signal %s on to %s", s, t.cmd)
 				}
-				_ = syscall.Kill(pid, s)
+				if t.processGroup {
+					_ = t.signalGroup(pid, s)
+				} else {
+					// Through the process, not its pid: once the
+					// command is waited, its pid may be another
+					// process's, and the signal goes nowhere.
+					_ = t.cmd.Process.Signal(s)
+				}
 			}
 		case <-done:
 		}
@@ -435,6 +411,44 @@ func (t *T) flushWriters() {
 	}
 }
 
+// cancelProcess is the cancel of a command run with no process group: the
+// command is killed, as os/exec does by default, and a kill sent is noted.
+func (t *T) cancelProcess() error {
+	err := t.cmd.Process.Kill()
+	if err == nil {
+		t.cancelSent.Store(true)
+	}
+	return err
+}
+
+// endedByCancel says if the cancel of the context ended the command, to
+// tell a command that timed out from one that exited as its context ended,
+// or before, its output or its wait outlasting the deadline: that one was
+// stopped by nothing, and says its own result.
+//
+// The process group of a command was ended by the cancel if it was
+// signalled: a command handling the SIGTERM and exiting 0 did not end its
+// work, and a signal is sent only to a group with a process left to end,
+// see cancelGroup. A command with no group is killed, which no process
+// handles: it was ended by the cancel if it ended on that signal, and
+// exited by itself, the kill reaching it not waited yet, if not.
+//
+// Meaningful once the command is waited: os/exec calls no cancel after.
+func (t *T) endedByCancel() bool {
+	if !t.cancelSent.Load() {
+		return false
+	}
+	if t.processGroup {
+		return true
+	}
+	ps := t.cmd.ProcessState
+	if ps == nil {
+		return false
+	}
+	ws, ok := ps.Sys().(syscall.WaitStatus)
+	return ok && ws.Signaled() && ws.Signal() == syscall.SIGKILL
+}
+
 func (t *T) Wait() error {
 	if t.waited {
 		return ErrAlreadyWaited
@@ -452,13 +466,11 @@ func (t *T) Wait() error {
 	//
 	// Wait closes the pipes when the delay expires, which is what lets the
 	// readers finish at all.
-	err := t.cmd.Wait()
-	if t.groupEnded != nil {
-		// The cancel asked the process group to end: the command is
-		// over when the group is, ended or killed. The process waiting
-		// may exit next, and the kill at the end of the grace with it.
-		// The cancel, if any, is done when the wait of os/exec returns.
-		<-t.groupEnded
+	var err error
+	if t.processGroup {
+		err = t.waitInGroup()
+	} else {
+		err = t.cmd.Wait()
 	}
 	if t.relayDone != nil {
 		close(t.relayDone)
@@ -475,7 +487,17 @@ func (t *T) Wait() error {
 		}
 		err = nil
 	}
-	if t.ctx.Err() == context.DeadlineExceeded {
+	endedByCancel := t.endedByCancel()
+	if !endedByCancel && err != nil && err == t.ctx.Err() {
+		// os/exec says the error of the context for a command that
+		// exited 0 once the cancel was sent: the kill reached a command
+		// that had exited, and was not waited yet.
+		err = nil
+	}
+	if endedByCancel && t.ctx.Err() == context.DeadlineExceeded {
+		// The deadline ended the command, whatever it exited with on the
+		// signal. A command the cancel did not reach says its own result
+		// below, the context ended or not: it was not stopped.
 		if t.log != nil {
 			t.log.Attr("cmd", t.cmd.String()).Levelf(t.logLevel, "wait exec: %s", err)
 		}

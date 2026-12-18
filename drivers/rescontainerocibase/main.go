@@ -1118,6 +1118,18 @@ func (t *BT) LabeledContainerNames(ctx context.Context) ([]string, error) {
 	return l.NamesByLabel(ctx, "com.opensvc.id="+t.containerLabelID())
 }
 
+// RunningLabeledContainerNames returns the names of the containers labeled
+// as the ones of the resource that are running.
+func (t *BT) RunningLabeledContainerNames(ctx context.Context) ([]string, error) {
+	l, ok := t.executer.(interface {
+		RunningNamesByLabel(context.Context, string) ([]string, error)
+	})
+	if !ok {
+		return nil, fmt.Errorf("the executer lists no containers")
+	}
+	return l.RunningNamesByLabel(ctx, "com.opensvc.id="+t.containerLabelID())
+}
+
 // ContainerNameOf returns name, or the name the container of the resource rid
 // of the object at p has when name is empty.
 func ContainerNameOf(name string, p naming.Path, rid string) string {

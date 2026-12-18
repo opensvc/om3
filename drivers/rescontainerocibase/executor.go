@@ -525,7 +525,24 @@ func (e *Executor) log() *plog.Logger {
 // NamesByLabel returns the names of the containers, running or not, carrying
 // the label, a key=value pair.
 func (e *Executor) NamesByLabel(ctx context.Context, label string) ([]string, error) {
-	cmdArgs := e.getArgs("container", "ls", "--all", "--filter", "label="+label, "--format", "{{.Names}}")
+	return e.namesByFilters(ctx, "label="+label)
+}
+
+// RunningNamesByLabel returns the names of the containers carrying label
+// whose processes exist: the running ones, and the paused ones, which are
+// running for inspect too.
+func (e *Executor) RunningNamesByLabel(ctx context.Context, label string) ([]string, error) {
+	return e.namesByFilters(ctx, "label="+label, "status=running", "status=paused")
+}
+
+// namesByFilters returns the names of the containers matching filters:
+// those of a same key are alternatives, and those of different keys add up.
+func (e *Executor) namesByFilters(ctx context.Context, filters ...string) ([]string, error) {
+	a := []string{"container", "ls", "--all"}
+	for _, filter := range filters {
+		a = append(a, "--filter", filter)
+	}
+	cmdArgs := e.getArgs(append(a, "--format", "{{.Names}}")...)
 	opts, err := e.commandOpts(ctx, nil, cmdArgs)
 	if err != nil {
 		return nil, err

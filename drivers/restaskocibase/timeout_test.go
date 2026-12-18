@@ -65,6 +65,13 @@ type outlivingContainer struct {
 	// container is stopped, as on its removal.
 	stopErr          error
 	stopErrAfterStop error
+
+	// engine is the engine of a container of a task running several
+	// runs at once, which lists its containers, and name its name
+	// there. lists counts the listings asked to a container with none.
+	engine *fakeEngine
+	name   string
+	lists  int
 }
 
 func (c *outlivingContainer) Start(ctx context.Context) error {
@@ -124,6 +131,19 @@ func (c *outlivingContainer) ContainerInspectRefresh(ctx context.Context) (resco
 func (c *outlivingContainer) Signal(context.Context, syscall.Signal) error { return nil }
 
 func (c *outlivingContainer) LabeledContainerNames(context.Context) ([]string, error) {
+	if c.engine != nil {
+		return c.engine.names(false)
+	}
+	return nil, nil
+}
+
+func (c *outlivingContainer) RunningLabeledContainerNames(context.Context) ([]string, error) {
+	if c.engine != nil {
+		return c.engine.names(true)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.lists++
 	return nil, nil
 }
 

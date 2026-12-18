@@ -28,11 +28,23 @@ const maxHold = time.Hour
 // connection and asks again, is still told how its request went. An end event
 // missed is missed for good.
 //
-// The node asked is the one that accepted the orchestration, which records it
-// before handing its id out. The other nodes hear of it from the monitors
-// carrying its id, a heartbeat later: asked at once, they answer they do not
-// know it, which is the answer for an id they forgot. An empty node is the
+// The node asked first is the one that accepted the orchestration, which
+// records it before handing its id out, and is the one knowing how it ended,
+// aborted or refused included: the verdict is its own. An empty node is the
 // node the client talks to, for an answer that names none.
+//
+// The node the client talks to is asked next, when it is another: every node
+// says an orchestration over from its own data, which the heartbeats bring a
+// moment after the node that accepted it said so. A purge asked of a node
+// with no instance was said over while that node still knew the instance of
+// its peer, and the create of the object asked next was refused as one
+// existing. The wait returns once the node the next request goes to has
+// seen the end too. That node hears of the id from the monitors carrying it,
+// a heartbeat after the node that accepted it: one that has not yet answers
+// it does not know the id, and the verdict of the node that accepted the
+// orchestration then stands alone, as before. An orchestration taking more
+// than a heartbeat, as a purge going through the states of its instances,
+// is heard of before it ends.
 //
 // The daemon holds one request for an hour at most, so a longer wait is that
 // request asked again: the orchestration outlives it, and asking again
@@ -49,13 +61,29 @@ func WaitOrchestration(ctx context.Context, c *client.T, orchestrationID uuid.UU
 		node = api.AliasLocalhost
 	}
 	began := time.Now()
+	if _, err := waitOrchestrationOn(ctx, c, orchestrationID, node, began); err != nil {
+		return err
+	}
+	if node == api.AliasLocalhost {
+		return nil
+	}
+	known, err := waitOrchestrationOn(ctx, c, orchestrationID, api.AliasLocalhost, began)
+	if !known || err == nil {
+		return nil
+	}
+	return fmt.Errorf("orchestration %s succeeded on %s, its end not seen by the daemon asked: %w", orchestrationID, node, err)
+}
+
+// waitOrchestrationOn waits for the orchestration to end on a node, and says
+// how it went there, and whether the node knows it.
+func waitOrchestrationOn(ctx context.Context, c *client.T, orchestrationID uuid.UUID, node string, began time.Time) (bool, error) {
 	for {
 		hold := holdDuration(ctx)
 		holdS := hold.String()
 		params := api.GetDaemonOrchestrationParams{Wait: &holdS}
 		resp, err := c.GetDaemonOrchestrationWithResponse(ctx, node, orchestrationID.String(), &params)
 		if err != nil {
-			return err
+			return true, err
 		}
 		switch resp.StatusCode() {
 		case http.StatusOK:
@@ -64,20 +92,20 @@ func WaitOrchestration(ctx context.Context, c *client.T, orchestrationID uuid.UU
 				// The hold expired, not the wait: ask again.
 				continue
 			}
-			return fmt.Errorf("orchestration %s has not ended after %s", orchestrationID, time.Since(began).Round(time.Second))
+			return true, fmt.Errorf("orchestration %s has not ended after %s", orchestrationID, time.Since(began).Round(time.Second))
 		case http.StatusGone:
-			return fmt.Errorf("%s no longer knows orchestration %s", nodeOrDaemon(node), orchestrationID)
+			return false, fmt.Errorf("%s no longer knows orchestration %s", nodeOrDaemon(node), orchestrationID)
 		default:
-			return fmt.Errorf("orchestration %s: %s", orchestrationID, resp.Status())
+			return true, fmt.Errorf("orchestration %s: %s", orchestrationID, resp.Status())
 		}
 		item := *resp.JSON200
 		if item.State == string(session.StateSucceeded) {
-			return nil
+			return true, nil
 		}
 		if item.Error != nil && *item.Error != "" {
-			return fmt.Errorf("orchestration %s: %s", item.State, *item.Error)
+			return true, fmt.Errorf("orchestration %s: %s", item.State, *item.Error)
 		}
-		return fmt.Errorf("orchestration %s", item.State)
+		return true, fmt.Errorf("orchestration %s", item.State)
 	}
 }
 

@@ -22,6 +22,100 @@ says the actions an upgrade needs under **Upgrade**.
   configuration to keep it. A 2.1 cluster setting `listener.ui = false` kept
   the line, a keyword 3.0.0 and 3.0.1 did not know: it is honoured again.
 
+* **A command that times out in a process group of its own gets SIGTERM
+  first.** The group of a host task run, of an app start, stop, quiesce or
+  resume, of a trigger or of a plakar store command gets SIGTERM when its
+  action or its timeout ends it, and SIGKILL 10 seconds later if a process
+  of it still runs, as a container gets from `docker stop`. It got SIGKILL
+  at once: a program holding a lock, as a backup or a maintenance, had no
+  time to release it, and the next run could fail on it. The command
+  returns once its group ended, or was killed at the end of the grace.
+  A process the command left in its group, holding its output, is ended
+  with it too: a timeout or a cancel coming while that output is read, after
+  the command exited, ends the group. The start command of a forking app is
+  the exception: see **Fixed**.
+
+### Fixed
+
+* **The start of a forking app leaves the processes of its start command
+  running, whatever they hold.** A start script putting its daemon in the
+  background with no redirection of its outputs and no `setsid`, as
+  `/usr/bin/sleep 1000 &`, had its start wait 5 seconds for the output
+  the daemon holds, and a timeout or the end of the action coming in that
+  time stopped the daemon and failed the start as timed out. The start now
+  returns as the script exits, with its exit code, the lines it wrote
+  logged, and nothing stops the processes it left. A script still running
+  at the end of its timeout is stopped with what it started, and the start
+  fails as timed out, as before. The start command runs with SIGPIPE
+  ignored, as a systemd service does: a process it left, writing later to
+  the outputs it inherited, has its write fail, where the signal ended it.
+
+* **A command that exited before its timeout is not reported as timed
+  out.** A host task command, an app start, stop or check command, a
+  trigger or a plakar store command that exited by itself, its output
+  still held by a process it left out of its process group, or read
+  after the deadline, was reported as timed out when the deadline passed
+  meanwhile: the task run was recorded with the exit code 137 and
+  failed, the app action failed, and nothing was stopped. Such a command
+  now ends with its own exit code. A command its timeout ends is
+  reported as before, and a host task run recorded with 137.
+
+* **`--wait` returns once the node asked has seen the orchestration end
+  too.** An action asked of a node with no instance of the object is handed
+  to a node with one, and `--wait` asked that node only: it said a purge
+  over from its own data, while the node asked still knew the instance of
+  its peer for a heartbeat, and refused `om <path> create` run next as the
+  create of an object existing. The wait now asks the node asked too, once
+  the node that accepted the orchestration said how it went.
+
+* **The `{node.<keyword>}` references of an object read the cluster
+  configuration too.** They read the node configuration alone: a `node.env`
+  set for the whole cluster in the cluster configuration was `TST` in an
+  object referencing `{node.env}`, and a label or an env variable set there
+  was empty. They now read the node configuration merged over the cluster
+  one, as the node does and as 2.1 did. A private node keyword, as
+  `node.prkey`, is still read in the node configuration alone.
+
+* **A docker or podman task counts the containers its runs left running in
+  its `max_parallel`.** A run that timed out and could not stop its
+  container, or a run that was killed, left a container running that no
+  later run counted when `max_parallel` is over 1: the task ran
+  `max_parallel` times beside it. Such a container now counts as a run: a
+  run that would exceed `max_parallel` is refused with an error naming it,
+  and the status of the task warns of it. The `stop` of the task stops it.
+
+* **A task run ends at the timeout of its task, and stops what it ran.**
+  The `run` action had the deadline of the object, `DEFAULT.timeout`, 1h by
+  default: the run of a task with a longer `timeout` or `run_timeout` was
+  ended at 1h, and a task whose command ended after that deadline failed with
+  `context deadline exceeded` although its command exited 0. The `run` action
+  has no deadline of its own now, as the sync actions and as in 2.1: each
+  task applies its own, and a task with none runs until its command exits.
+  A run that times out no longer leaves what it ran running, untracked: the
+  container of a docker or podman task is stopped, and the run recorded with
+  the exit code 137, where it was recorded with 0 when its own timeout ended
+  it; the command of a host task runs in a process group of its own, ended
+  as a whole, where its children ran on, and its run is recorded with 137
+  too, and fails, whatever the command exits with on its SIGTERM. The start, stop, quiesce and resume
+  commands of the app resources end with their action the same way, where
+  they ran on after it, and an action whose command ended after its deadline
+  failed.
+
+  **Upgrade:** a task whose run took longer than its `timeout` was stopped
+  by nothing, its run reported failed at 1h: it is now stopped at its
+  `timeout`. Set the `timeout` of such a task to the longest run it has.
+
+* **The cluster configuration takes `node.oci` and `switch#<name>.schedule`.**
+  The nodes read both in their configuration merged over the cluster one, as
+  a default a node overrides in its own, but `om cluster config validate`
+  warned about them as unknown keywords, `om cluster config doc` did not
+  know them, and a wrong `node.oci` value set in the cluster configuration,
+  as `dokcer`, was taken with no error and ignored by the nodes. The 2.1 to
+  3 migration writes `switch#<name>.schedule` in the cluster configuration
+  too. `node.cpu_cores`, the core count the asset push sends, was in no
+  keyword store: the node configuration validation warned about it and
+  `om node config eval --kw node.cpu_cores` failed.
+
 ## 3.0.1
 
 ### Added
@@ -37,15 +131,6 @@ says the actions an upgrade needs under **Upgrade**.
   /api/node/name/{nodename}/metrics/pg` takes the same parameters.
 
 ### Changed
-
-* **A command that times out in a process group of its own gets SIGTERM
-  first.** The group of a host task run, of an app start, stop, quiesce or
-  resume, of a trigger or of a plakar store command gets SIGTERM when its
-  action or its timeout ends it, and SIGKILL 10 seconds later if a process
-  of it still runs, as a container gets from `docker stop`. It got SIGKILL
-  at once: a program holding a lock, as a backup or a maintenance, had no
-  time to release it, and the next run could fail on it. The command
-  returns once its group ended, or was killed at the end of the grace.
 
 * **`listener.dns_port` defaults to 335, no longer 953.** The port the daemon
   serves the cluster zones on to the nameserver of its node stays below 1024,
@@ -113,46 +198,6 @@ says the actions an upgrade needs under **Upgrade**.
   collector requests is 10s by default, where it was 5s in 2.1.
 
 ### Fixed
-
-* **The `{node.<keyword>}` references of an object read the cluster
-  configuration too.** They read the node configuration alone: a `node.env`
-  set for the whole cluster in the cluster configuration was `TST` in an
-  object referencing `{node.env}`, and a label or an env variable set there
-  was empty. They now read the node configuration merged over the cluster
-  one, as the node does and as 2.1 did. A private node keyword, as
-  `node.prkey`, is still read in the node configuration alone.
-
-* **A task run ends at the timeout of its task, and stops what it ran.**
-  The `run` action had the deadline of the object, `DEFAULT.timeout`, 1h by
-  default: the run of a task with a longer `timeout` or `run_timeout` was
-  ended at 1h, and a task whose command ended after that deadline failed with
-  `context deadline exceeded` although its command exited 0. The `run` action
-  has no deadline of its own now, as the sync actions and as in 2.1: each
-  task applies its own, and a task with none runs until its command exits.
-  A run that times out no longer leaves what it ran running, untracked: the
-  container of a docker or podman task is stopped, and the run recorded with
-  the exit code 137, where it was recorded with 0 when its own timeout ended
-  it; the command of a host task runs in a process group of its own, ended
-  as a whole, where its children ran on, and its run is recorded with 137
-  too, and fails, whatever the command exits with on its SIGTERM. The start, stop, quiesce and resume
-  commands of the app resources end with their action the same way, where
-  they ran on after it, and an action whose command ended after its deadline
-  failed.
-
-  **Upgrade:** a task whose run took longer than its `timeout` was stopped
-  by nothing, its run reported failed at 1h: it is now stopped at its
-  `timeout`. Set the `timeout` of such a task to the longest run it has.
-
-* **The cluster configuration takes `node.oci` and `switch#<name>.schedule`.**
-  The nodes read both in their configuration merged over the cluster one, as
-  a default a node overrides in its own, but `om cluster config validate`
-  warned about them as unknown keywords, `om cluster config doc` did not
-  know them, and a wrong `node.oci` value set in the cluster configuration,
-  as `dokcer`, was taken with no error and ignored by the nodes. The 2.1 to
-  3 migration writes `switch#<name>.schedule` in the cluster configuration
-  too. `node.cpu_cores`, the core count the asset push sends, was in no
-  keyword store: the node configuration validation warned about it and
-  `om node config eval --kw node.cpu_cores` failed.
 
 * **The collector receives the drp nodes of the svc and vol objects.** The
   object configuration posted to the collector sets `drpnodes`, the nodes of
