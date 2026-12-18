@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -126,6 +128,11 @@ func TestTheKillAtTheEndOfTheGraceSparesANewGroupWithTheSameID(t *testing.T) {
 		require.NoError(t, err)
 		return
 	}
+	// The id freed by the group is the next pid the namespace hands out,
+	// and a thread the runtime starts in the meantime takes it as well as
+	// a process: the threads the test needs are started beforehand, and
+	// left idle for the runtime to reuse.
+	preStartThreads(32)
 	const grace = 2 * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
@@ -163,6 +170,9 @@ func TestTheKillAtTheEndOfTheGraceSparesANewGroupWithTheSameID(t *testing.T) {
 		_ = c.Process.Kill()
 		_ = c.Wait()
 	}
+	if other == nil && heldByThisProcess(pgid) {
+		t.Skipf("a thread of the test took the id %d before a new process group", pgid)
+	}
 	require.NotNil(t, other, "a new process group has the id %d", pgid)
 	ended := make(chan error, 1)
 	go func() { ended <- other.Wait() }()
@@ -179,4 +189,40 @@ func TestTheKillAtTheEndOfTheGraceSparesANewGroupWithTheSameID(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the wait of the command did not return")
 	}
+}
+
+// preStartThreads has the runtime start n threads, all locked at once, then
+// releases them to its pool of idle threads.
+func preStartThreads(n int) {
+	var locked, done sync.WaitGroup
+	release := make(chan struct{})
+	locked.Add(n)
+	done.Add(n)
+	for i := 0; i < n; i++ {
+		go func() {
+			defer done.Done()
+			runtime.LockOSThread()
+			locked.Done()
+			<-release
+			runtime.UnlockOSThread()
+		}()
+	}
+	locked.Wait()
+	close(release)
+	done.Wait()
+}
+
+// heldByThisProcess tells whether the id is the one of a thread of the test
+// process.
+func heldByThisProcess(id int) bool {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", id))
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(line, "Tgid:"); ok {
+			return strings.TrimSpace(v) == strconv.Itoa(os.Getpid())
+		}
+	}
+	return false
 }
