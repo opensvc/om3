@@ -22,22 +22,6 @@ says the actions an upgrade needs under **Upgrade**.
   configuration to keep it. A 2.1 cluster setting `listener.ui = false` kept
   the line, a keyword 3.0.0 and 3.0.1 did not know: it is honoured again.
 
-## 3.0.1
-
-### Added
-
-* **`/metrics/pg` takes `collect[]` and `exclude[]` query parameters.** A
-  scrape picks the collectors whose series it gets, as for the node
-  exporter: `cpu`, `cpu_stat`, `io`, `memory`, `memory_stat`, `tasks`.
-  The series of all the collectors are served by default, as before;
-  `cgroup_exists` and `collected_at_seconds` are always served. Asking for
-  both parameters, or for a collector not known, is refused with a 400.
-  `cpu_stat` and `memory_stat` are most of the series: a scrape wanting
-  the usage only leaves them out. `GET
-  /api/node/name/{nodename}/metrics/pg` takes the same parameters.
-
-### Changed
-
 * **A command that times out in a process group of its own gets SIGTERM
   first.** The group of a host task run, of an app start, stop, quiesce or
   resume, of a trigger or of a plakar store command gets SIGTERM when its
@@ -50,71 +34,6 @@ says the actions an upgrade needs under **Upgrade**.
   with it too: a timeout or a cancel coming while that output is read, after
   the command exited, ends the group. The start command of a forking app is
   the exception: see **Fixed**.
-
-* **`listener.dns_port` defaults to 335, no longer 953.** The port the daemon
-  serves the cluster zones on to the nameserver of its node stays below 1024,
-  so no user of the node can take it while the daemon is down, and leaves the
-  range the RPC programs bind privileged ports in at random: rpc.statd, by
-  bindresvport, takes one of 512 to 1023 at boot, and the NFS client of the
-  kernel one of 665 to 1023. One of them holding 953 left the zones unserved,
-  the nameserver of the node answering SERVFAIL for the cluster names. 953 is
-  also the port IANA assigns to rndc, the control of BIND; 335 is assigned to
-  no service. A node setting `listener.dns_port` keeps its value.
-
-  **Upgrade:** the nameserver of each node keeps transferring the zones from
-  953 until the dns service restarts, which reads the port again through the
-  `{dnsport}` reference: it serves its copy meanwhile, until the expiry of the
-  zones, `cluster.dns_expire`. Restart the dns service of each node after its
-  upgrade, `om system/svc/dns restart`, or set `listener.dns_port = 953` to
-  keep the former port.
-
-* **The daemon serves the cluster zones only in a cluster with nameservers.**
-  With `cluster.dns` empty, as with `listener.dns_port` negative, which a node
-  running no nameserver of the cluster sets, no port is bound. The
-  `primary_error` of the dns subsystem status says why the zones are not
-  served.
-
-* **The zone server drops the udp datagrams of other users unparsed.** A
-  datagram of a user other than root and `listener.dns_uid` is dropped as it
-  is read, answered nothing, as a tcp connection of such a user is closed as
-  it is accepted. A query of a type the zone server does not serve was
-  answered REFUSED to any user of the node.
-
-* **The actions of the collector are refused unless allowed.** A node runs the
-  service, node and cluster actions the collector queues for it, as root, only
-  when `collector.actions = true`, a keyword new in this release. Not set or
-  `false`, it takes them and sends the result of each without running it, a
-  failure whose error says the node refused it, and logs each refusal as a
-  warning. `om cluster config migrate` and `om node config migrate` report a
-  configuration naming a collector, by `collector.url`, `collector.feeder`,
-  `collector.server` or their deprecated `node.collector*` forms, and not
-  setting `collector.actions`.
-
-  **Upgrade:** set `collector.actions = true` in the cluster configuration to
-  keep running them on every node, as 3.0.0 and 2.1 did.
-
-* **The configuration migration writes the collector section.** `om cluster
-  config migrate` and `om node config migrate` move the deprecated
-  `node.collector`, `node.collector_feeder`, `node.collector_server`,
-  `node.collector_timeout`, `node.collector_ping_interval` and
-  `node.collector_status_delay`, and the 2.1 `node.db_min_ping_interval` and
-  `node.db_min_update_interval`, to `collector.url`, `collector.feeder`,
-  `collector.server`, `collector.timeout`, `collector.ping_interval` and
-  `collector.status_delay`: they wrote the 2.1 names under the deprecated ones,
-  which the validation warns about. A keyword om does not read is dropped: one
-  beside the one it reads, and one set for a node, as none of these keywords is
-  scopable. `om node config migrate` reads the node configuration with the
-  cluster one, as om merges them: a keyword the collector section of the
-  cluster configuration shadows is dropped, not moved where it would override
-  it. Migrate the node configurations setting `node.collector*` keywords before
-  the cluster one, which can not see them. Both commands also drop
-  `node.dblogcron`, as om reports no action the scheduler starts,
-  `node.db_update_interval` and the `patches` section, which om no longer
-  reads.
-
-* **The default of `node.collector_timeout` is 10s,** as the one of
-  `collector.timeout`, which om reads when neither is set: the timeout of the
-  collector requests is 10s by default, where it was 5s in 2.1.
 
 ### Fixed
 
@@ -194,6 +113,89 @@ says the actions an upgrade needs under **Upgrade**.
   too. `node.cpu_cores`, the core count the asset push sends, was in no
   keyword store: the node configuration validation warned about it and
   `om node config eval --kw node.cpu_cores` failed.
+
+## 3.0.1
+
+### Added
+
+* **`/metrics/pg` takes `collect[]` and `exclude[]` query parameters.** A
+  scrape picks the collectors whose series it gets, as for the node
+  exporter: `cpu`, `cpu_stat`, `io`, `memory`, `memory_stat`, `tasks`.
+  The series of all the collectors are served by default, as before;
+  `cgroup_exists` and `collected_at_seconds` are always served. Asking for
+  both parameters, or for a collector not known, is refused with a 400.
+  `cpu_stat` and `memory_stat` are most of the series: a scrape wanting
+  the usage only leaves them out. `GET
+  /api/node/name/{nodename}/metrics/pg` takes the same parameters.
+
+### Changed
+
+* **`listener.dns_port` defaults to 335, no longer 953.** The port the daemon
+  serves the cluster zones on to the nameserver of its node stays below 1024,
+  so no user of the node can take it while the daemon is down, and leaves the
+  range the RPC programs bind privileged ports in at random: rpc.statd, by
+  bindresvport, takes one of 512 to 1023 at boot, and the NFS client of the
+  kernel one of 665 to 1023. One of them holding 953 left the zones unserved,
+  the nameserver of the node answering SERVFAIL for the cluster names. 953 is
+  also the port IANA assigns to rndc, the control of BIND; 335 is assigned to
+  no service. A node setting `listener.dns_port` keeps its value.
+
+  **Upgrade:** the nameserver of each node keeps transferring the zones from
+  953 until the dns service restarts, which reads the port again through the
+  `{dnsport}` reference: it serves its copy meanwhile, until the expiry of the
+  zones, `cluster.dns_expire`. Restart the dns service of each node after its
+  upgrade, `om system/svc/dns restart`, or set `listener.dns_port = 953` to
+  keep the former port.
+
+* **The daemon serves the cluster zones only in a cluster with nameservers.**
+  With `cluster.dns` empty, as with `listener.dns_port` negative, which a node
+  running no nameserver of the cluster sets, no port is bound. The
+  `primary_error` of the dns subsystem status says why the zones are not
+  served.
+
+* **The zone server drops the udp datagrams of other users unparsed.** A
+  datagram of a user other than root and `listener.dns_uid` is dropped as it
+  is read, answered nothing, as a tcp connection of such a user is closed as
+  it is accepted. A query of a type the zone server does not serve was
+  answered REFUSED to any user of the node.
+
+* **The actions of the collector are refused unless allowed.** A node runs the
+  service, node and cluster actions the collector queues for it, as root, only
+  when `collector.actions = true`, a keyword new in this release. Not set or
+  `false`, it takes them and sends the result of each without running it, a
+  failure whose error says the node refused it, and logs each refusal as a
+  warning. `om cluster config migrate` and `om node config migrate` report a
+  configuration naming a collector, by `collector.url`, `collector.feeder`,
+  `collector.server` or their deprecated `node.collector*` forms, and not
+  setting `collector.actions`.
+
+  **Upgrade:** set `collector.actions = true` in the cluster configuration to
+  keep running them on every node, as 3.0.0 and 2.1 did.
+
+* **The configuration migration writes the collector section.** `om cluster
+  config migrate` and `om node config migrate` move the deprecated
+  `node.collector`, `node.collector_feeder`, `node.collector_server`,
+  `node.collector_timeout`, `node.collector_ping_interval` and
+  `node.collector_status_delay`, and the 2.1 `node.db_min_ping_interval` and
+  `node.db_min_update_interval`, to `collector.url`, `collector.feeder`,
+  `collector.server`, `collector.timeout`, `collector.ping_interval` and
+  `collector.status_delay`: they wrote the 2.1 names under the deprecated ones,
+  which the validation warns about. A keyword om does not read is dropped: one
+  beside the one it reads, and one set for a node, as none of these keywords is
+  scopable. `om node config migrate` reads the node configuration with the
+  cluster one, as om merges them: a keyword the collector section of the
+  cluster configuration shadows is dropped, not moved where it would override
+  it. Migrate the node configurations setting `node.collector*` keywords before
+  the cluster one, which can not see them. Both commands also drop
+  `node.dblogcron`, as om reports no action the scheduler starts,
+  `node.db_update_interval` and the `patches` section, which om no longer
+  reads.
+
+* **The default of `node.collector_timeout` is 10s,** as the one of
+  `collector.timeout`, which om reads when neither is set: the timeout of the
+  collector requests is 10s by default, where it was 5s in 2.1.
+
+### Fixed
 
 * **The collector receives the drp nodes of the svc and vol objects.** The
   object configuration posted to the collector sets `drpnodes`, the nodes of
