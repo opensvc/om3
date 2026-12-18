@@ -332,8 +332,12 @@ func TestWatchRendersOnceForABurst(t *testing.T) {
 	wt.streams.send(t, "ObjectStatusUpdated", objectStatusUpdated("prod/svc/web", status.Up, now))
 	wt.streams.send(t, "ObjectStatusUpdated", objectStatusUpdated("prod/svc/web", status.Down, now))
 	wt.eventually(func() bool { return wt.content() == "down" }, "render of the burst")
+	// The watcher runs the reload command after it writes the file, so
+	// wait for the reload too. A fixed wait was too short on a slow
+	// runner: the reload command had not finished.
+	wt.eventually(func() bool { return wt.reloadCount() == 2 }, "reload of the burst")
 	time.Sleep(200 * time.Millisecond)
-	assert.Equal(t, 2, wt.reloadCount())
+	assert.Equal(t, 2, wt.reloadCount(), "one reload for the burst")
 }
 
 func TestWatchKeepsTheFileOnAStrictReadFailure(t *testing.T) {
