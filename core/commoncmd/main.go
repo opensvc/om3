@@ -425,6 +425,13 @@ func refreshInstanceStatus(ctx context.Context, c *client.T, nodename string, p 
 		return fmt.Errorf("%s@%s: post status refresh: %w", p, nodename, err)
 	}
 	if response.StatusCode() != http.StatusOK {
+		// Add the problem that the daemon answered, when there is one. The
+		// http status alone does not say why the refresh failed; the problem
+		// does, for example when the node could not reach the peer to relay
+		// the request.
+		if problem := problemString(response.Body); problem != "" {
+			return fmt.Errorf("%s@%s: post status refresh: %s: %s", p, nodename, response.Status(), problem)
+		}
 		return fmt.Errorf("%s@%s: post status refresh: %s", p, nodename, response.Status())
 	}
 	return <-errC
