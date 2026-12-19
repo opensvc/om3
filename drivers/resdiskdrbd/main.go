@@ -61,7 +61,6 @@ type (
 		ConnStates(context.Context) (drbd.CStateM, error)
 		ConnState(context.Context, string) (string, error)
 		CreateMD(context.Context, int) error
-		DetachForce(context.Context) error
 		Disconnect(context.Context) error
 		DiskStates(context.Context) ([]string, error)
 		Down(context.Context) error
@@ -176,22 +175,6 @@ func (t *T) Info(_ context.Context) (resource.InfoKeys, error) {
 
 func (t *T) Connect(ctx context.Context, nodeID string) error {
 	return t.drbd(ctx).Connect(ctx, nodeID)
-}
-
-// DownForce is called by the unprovisioner. Dataloss is not an issue there,
-// so forced detach can be tried.
-func (t *T) DownForce(ctx context.Context) error {
-	dev := t.drbd(ctx)
-	if err := dev.Disconnect(ctx); err != nil {
-		return err
-	}
-	if err := dev.DetachForce(ctx); err != nil {
-		return err
-	}
-	if err := dev.Down(ctx); err != nil {
-		return err
-	}
-	return nil
 }
 
 func (t *T) Down(ctx context.Context) error {
@@ -425,7 +408,10 @@ func (t *T) Shutdown(ctx context.Context) error {
 		t.Log().Infof("skip: resource not defined (for this host)")
 		return nil
 	}
-	return t.DownForce(ctx)
+	// Take the resource down without a forced detach, as the stop does. A
+	// forced detach aborts the I/O in flight, and the kernel panicked when
+	// the backing device completed that I/O later (see drbd.T.Down).
+	return t.Down(ctx)
 }
 
 func (t *T) removeHolders(ctx context.Context) error {
@@ -1455,7 +1441,13 @@ func (t *T) unprovisionCommon(ctx context.Context) error {
 		return err
 	}
 	if isDefined {
-		if err := t.DownForce(ctx); err != nil {
+		// Take the resource down without a forced detach. While a process
+		// holds the device, the kernel refuses the down and the unprovision
+		// fails: it keeps the metadata and the configuration, so a next
+		// unprovision can try again. A forced detach made the kernel panic
+		// when a udev probe still read a device that an undone provision
+		// had just brought up (see drbd.T.Down).
+		if err := t.Down(ctx); err != nil {
 			return err
 		}
 		if err := dev.WaitIsDefined(ctx, 5*time.Second, false); err != nil {

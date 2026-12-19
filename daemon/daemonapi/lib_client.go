@@ -1,8 +1,10 @@
 package daemonapi
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/labstack/echo/v4"
@@ -14,6 +16,19 @@ import (
 	"github.com/opensvc/om3/v3/daemon/daemonsubsystem"
 	"github.com/opensvc/om3/v3/util/funcopt"
 )
+
+// peerErrCause returns the error of a request to a peer without its URL.
+// The client of the peer returns a *url.Error, whose text holds the URL
+// with its query string, and a query string can hold a secret: a value of
+// the env or set parameters. peerErrCause keeps the method and the cause,
+// for example a refused connection, no route to the host, or a timeout.
+func peerErrCause(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return fmt.Errorf("%s: %w", urlErr.Op, urlErr.Err)
+	}
+	return err
+}
 
 func (a *DaemonAPI) proxy(ctx echo.Context, nodename string, fn func(*client.T) (*http.Response, error)) error {
 	return a.proxyOr(ctx, nodename, fn, nil)
@@ -53,6 +68,11 @@ func (a *DaemonAPI) proxyWith(ctx echo.Context, nodename string, fn func(*client
 	if resp, err := fn(c); err != nil && onErr != nil {
 		return onErr(err)
 	} else if err != nil {
+		// Log why the request to the peer failed. The client of the request
+		// gets only the problem in the answer: without this log, the journal
+		// of this node keeps no trace of the failure, for example when the
+		// peer is unreachable for a moment while its network comes back.
+		GetLogger(ctx).Warnf("request peer %s: %s", nodename, peerErrCause(err))
 		return JSONProblemf(ctx, http.StatusInternalServerError, "Request peer", "%s: %s", nodename, err)
 	} else {
 		for key, values := range resp.Header {

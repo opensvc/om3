@@ -166,6 +166,12 @@ var (
 
 	ExitCodeDeviceInUse = 11
 
+	// ExitCodeNoUpToDateDisk is the exit code of a state change the kernel
+	// refused with "Need access to UpToDate data". A detach gets it while
+	// a process holds the device open and the local disk is the only
+	// UpToDate one, as when udev still probes a device just brought up.
+	ExitCodeNoUpToDateDisk = 17
+
 	isModProbed = false
 
 	// MaxDRBD defines the maximum number of allowable DRBD resources within the system.
@@ -311,7 +317,7 @@ func (t *T) Primary(ctx context.Context) error {
 			command.WithContext(ctx),
 		)
 	}
-	return retry(newCmd)
+	return retry(ctx, newCmd)
 }
 
 func (t *T) PrimaryForce(ctx context.Context) error {
@@ -327,7 +333,7 @@ func (t *T) PrimaryForce(ctx context.Context) error {
 			command.WithContext(ctx),
 		)
 	}
-	return retry(newCmd)
+	return retry(ctx, newCmd)
 }
 
 func (t *T) Secondary(ctx context.Context) error {
@@ -343,7 +349,7 @@ func (t *T) Secondary(ctx context.Context) error {
 			command.WithContext(ctx),
 		)
 	}
-	return retry(newCmd)
+	return retry(ctx, newCmd)
 }
 
 func (t *T) Adjust(ctx context.Context) error {
@@ -359,7 +365,7 @@ func (t *T) Adjust(ctx context.Context) error {
 			command.WithContext(ctx),
 		)
 	}
-	return retry(newCmd)
+	return retry(ctx, newCmd)
 }
 
 // Resize makes the drbd resource use the current size of the device behind
@@ -380,7 +386,7 @@ func (t *T) Resize(ctx context.Context) error {
 			command.WithContext(ctx),
 		)
 	}
-	return retry(newCmd)
+	return retry(ctx, newCmd)
 }
 
 func (t *T) Connect(ctx context.Context, nodeID string) error {
@@ -403,7 +409,7 @@ func (t *T) connect(ctx context.Context, nodeID string) error {
 			command.WithContext(ctx),
 		)
 	}
-	return retry(newCmd)
+	return retry(ctx, newCmd)
 }
 
 func (t *T) Disconnect(ctx context.Context) error {
@@ -419,7 +425,7 @@ func (t *T) Disconnect(ctx context.Context) error {
 			command.WithContext(ctx),
 		)
 	}
-	return retry(newCmd)
+	return retry(ctx, newCmd)
 }
 
 func (t *T) Attach(ctx context.Context) error {
@@ -435,39 +441,66 @@ func (t *T) Attach(ctx context.Context) error {
 			command.WithContext(ctx),
 		)
 	}
-	return retry(newCmd)
+	return retry(ctx, newCmd)
 }
 
-func (t *T) DetachForce(ctx context.Context) error {
-	args := []string{"detach", t.res, "--force"}
-	newCmd := func() *command.T {
-		return command.New(
-			command.WithName(drbdadm),
-			command.WithArgs(args),
-			command.WithLogger(t.log),
-			command.WithCommandLogLevel(zerolog.InfoLevel),
-			command.WithStdoutLogLevel(zerolog.InfoLevel),
-			command.WithStderrLogLevel(zerolog.ErrorLevel),
-			command.WithContext(ctx),
-		)
-	}
-	return retry(newCmd)
-}
-
+// Down takes the resource down. The kernel demotes the resource,
+// disconnects and deletes its connections, detaches its disks, then
+// deletes it.
+//
+// The detach is not forced: the kernel waits for the I/O in flight. A
+// forced detach aborts that I/O at once, and a backing device completing
+// it later, as a ZFS zvol does from its task queue, makes the kernel panic
+// on purpose ("potential random memory corruption caused by delayed
+// completion of aborted local request").
+//
+// The kernel refuses the down while a process holds the device open. The
+// detach then fails with the exit code 17, and the demote of a device
+// open for write fails with the exit code 11. Down runs the command again
+// on both codes, until RetryTimeout: this covers a short hold, as a udev
+// probe of a device just brought up. When the refusal lasts, the error
+// gives what the kernel said, with the processes that hold the device.
 func (t *T) Down(ctx context.Context) error {
 	args := []string{"down", t.res}
+	var stderr []string
 	newCmd := func() *command.T {
+		stderr = stderr[:0]
 		return command.New(
 			command.WithName(drbdadm),
 			command.WithArgs(args),
 			command.WithLogger(t.log),
 			command.WithCommandLogLevel(zerolog.InfoLevel),
 			command.WithStdoutLogLevel(zerolog.InfoLevel),
-			command.WithStderrLogLevel(zerolog.ErrorLevel),
+			command.WithStderrLogLevel(zerolog.InfoLevel),
+			command.WithOnStderrLine(func(s string) {
+				if s = strings.TrimSpace(s); s != "" {
+					stderr = append(stderr, s)
+				}
+			}),
 			command.WithContext(ctx),
 		)
 	}
-	return retry(newCmd)
+	return t.down(ctx, newCmd, &stderr)
+}
+
+// down runs the down command that newCmd makes, with the retries that Down
+// describes. stderr holds the stderr lines of the last attempt: when the
+// down fails, down adds them to its error.
+func (t *T) down(ctx context.Context, newCmd func() *command.T, stderr *[]string) error {
+	onRetry := func(exitCode int) {
+		if t.log != nil {
+			t.log.Infof("drbd %s: down refused (exit code %d), the device may be held open: retry in %s", t.res, exitCode, RetryDelay)
+		}
+	}
+	err := retryOn(ctx, newCmd, onRetry, ExitCodeDeviceInUse, ExitCodeNoUpToDateDisk)
+	switch {
+	case err == nil:
+		return nil
+	case len(*stderr) > 0:
+		return fmt.Errorf("drbd %s: down: %w: %s", t.res, err, strings.Join(*stderr, "; "))
+	default:
+		return fmt.Errorf("drbd %s: down: %w", t.res, err)
+	}
 }
 
 func (t *T) Up(ctx context.Context) error {
@@ -487,7 +520,7 @@ func (t *T) up(ctx context.Context) error {
 			command.WithContext(ctx),
 		)
 	}
-	return retry(newCmd)
+	return retry(ctx, newCmd)
 }
 
 func (t *T) CreateMD(ctx context.Context, maxPeers int) error {
@@ -740,7 +773,7 @@ func (t *T) ConfigurePeerMultiPrimary(ctx context.Context, peer string, enabled 
 			command.WithContext(ctx),
 		)
 	}
-	return retry(newCmd)
+	return retry(ctx, newCmd)
 }
 
 func (t *T) validateName() error {
@@ -908,10 +941,30 @@ func (t *T) ConnectAndWaitConnectingOrConnected(ctx context.Context, nodeID stri
 }
 
 // retry runs the command newCmd makes until it does not fail on a device in
-// use, for RetryTimeout. Each attempt runs a new command: a command runs
-// once, and running it again failed with "command: already started",
-// hiding the error of the first attempt.
-func retry(newCmd func() *command.T) error {
+// use, for RetryTimeout (see retryOn).
+func retry(ctx context.Context, newCmd func() *command.T) error {
+	return retryOn(ctx, newCmd, nil, ExitCodeDeviceInUse)
+}
+
+// retryOn runs the command that newCmd makes, and runs it again while it
+// fails with one of exitCodes, waiting RetryDelay between two attempts,
+// until RetryTimeout. It returns the error of the last attempt. When
+// onRetry is set, retryOn calls it with the exit code before each new
+// attempt.
+//
+// When ctx is done during the wait, retryOn returns at once. It does not
+// run a new attempt: that attempt would fail only on the canceled
+// context, and its error would hide what the command said.
+//
+// Each attempt runs a new command, because a command runs only once: a
+// second Run fails with "command: already started", and that error
+// would hide the error of the first attempt.
+func retryOn(ctx context.Context, newCmd func() *command.T, onRetry func(exitCode int), exitCodes ...int) error {
+	if ctx == nil {
+		// A nil ctx would make the wait between two attempts panic on
+		// ctx.Done(): take it for context.Background(), as util/command does.
+		ctx = context.Background()
+	}
 	limit := time.Now().Add(RetryTimeout)
 	for {
 		cmd := newCmd()
@@ -919,13 +972,21 @@ func retry(newCmd func() *command.T) error {
 		if err == nil {
 			return nil
 		}
-		if cmd.ExitCode() != ExitCodeDeviceInUse {
+		exitCode := cmd.ExitCode()
+		if !slices.Contains(exitCodes, exitCode) {
 			return err
 		}
 		if time.Now().Add(RetryDelay).After(limit) {
 			return err
 		}
-		time.Sleep(RetryDelay)
+		if onRetry != nil {
+			onRetry(exitCode)
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(RetryDelay):
+		}
 	}
 }
 

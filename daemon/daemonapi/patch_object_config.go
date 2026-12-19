@@ -146,7 +146,7 @@ func (a *DaemonAPI) PatchObjectConfig(ctx echo.Context, namespace string, kind n
 			return JSONProblemf(ctx, http.StatusInternalServerError, "New client", "%s: %s", nodename, err)
 		}
 		if resp, err := c.PatchObjectConfigWithResponse(ctx.Request().Context(), namespace, kind, name, &params); err != nil {
-			log.Warnf("request proxy %s@%s: %s", p, nodename, err)
+			log.Warnf("request proxy %s@%s: %s", p, nodename, peerErrCause(err))
 			return JSONProblemf(ctx, http.StatusInternalServerError, "Request peer", "%s: %s", nodename, err)
 		} else {
 			log.Tracef("request proxy to %s for %s status: %s", nodename, p, resp.Status())
