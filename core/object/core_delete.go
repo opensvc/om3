@@ -3,6 +3,7 @@ package object
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -42,6 +43,7 @@ func (t *core) Delete(ctx context.Context) error {
 
 func (t *core) deleteInstance() error {
 	if err := t.deleteInstanceFiles(); err != nil {
+		t.log.Errorf("%s", err)
 		return err
 	}
 	if err := t.deleteInstanceLogs(); err != nil {
@@ -77,30 +79,34 @@ func (t *core) deleteInstanceFiles() error {
 	if editCopy := file.EditCopy(t.ConfigFile()); file.Exists(editCopy) {
 		t.tryDeleteInstanceFile(editCopy)
 	}
-	t.tryDeleteConfigFile()
-	return nil
+	return t.deleteConfigFile()
 }
 
-// tryDeleteConfigFile removes the configuration file, under the lock its
+// deleteConfigFile removes the configuration file, under the lock its
 // writers take: a command that loaded the configuration before the delete
 // writes it only while the file is still there, and the removal lands
 // before its check or after its write, not between the two, where the write
 // would bring the object back.
-func (t *core) tryDeleteConfigFile() bool {
+//
+// A file that is not removed fails the delete: the instance is the file,
+// which the daemon finds and still serves, and an action reported done
+// would have its orchestration find the file as if written back. The other
+// removals of a delete are not the instance: the logs and the var directory,
+// where the daemon may write while they go, and a pending edit copy are
+// removed at best, a warning logged for what stays.
+func (t *core) deleteConfigFile() error {
 	fpath := t.ConfigFile()
 	if file.IsProtected(fpath) {
-		t.log.Attr("path", fpath).Warnf("block attempt to remove the protected file %s", fpath)
-		return false
+		return fmt.Errorf("the configuration file %s is not removed: the file is protected", fpath)
 	}
 	if !file.Exists(fpath) {
-		return true
+		return nil
 	}
 	if err := xconfig.RemoveFile(fpath); err != nil {
-		t.log.Attr("path", fpath).Warnf("removing %s: %s", fpath, err)
-		return false
+		return fmt.Errorf("the configuration file %s is not removed: %w", fpath, err)
 	}
 	t.log.Attr("path", fpath).Infof("removed %s", fpath)
-	return true
+	return nil
 }
 
 func (t *core) tryDeleteInstanceFile(fpath string) bool {

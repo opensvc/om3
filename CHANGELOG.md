@@ -86,6 +86,15 @@ says the actions an upgrade needs under **Upgrade**.
   what they did, as a provision its sizes. With no daemon the write is
   made, as before.
 
+* **An instance delete that does not remove the configuration file
+  fails.** `instance delete` logged the error of the removal, as the one
+  of a file made immutable, and exited 0. The daemon took the instance for
+  deleted, found the file, deleted again, and ended the orchestration with
+  the reason of a file written back, which it was not. The action now
+  fails with the error of the removal, and the orchestration ends failed
+  on the `delete failed` of the instance. The logs, the var directory and
+  a pending edit copy are still removed at best, with a warning.
+
 ## 3.0.2
 
 ### Changed

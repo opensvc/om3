@@ -3,6 +3,7 @@ package object
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -115,4 +116,42 @@ func TestAnEditDoesNotBringADeletedObjectBack(t *testing.T) {
 	b, err := os.ReadFile(file.EditCopy(cf))
 	require.NoError(t, err, "the changes are kept")
 	assert.Contains(t, string(b), "a = b")
+}
+
+// A delete that does not remove the configuration file fails, with the
+// error of the removal: the instance is the file, which the daemon still
+// finds. Reported done, it had the daemon see the file as written back,
+// delete again, and end with a reason that was not the one (card 361).
+func TestADeleteFailsWhenTheConfigFileIsNotRemoved(t *testing.T) {
+	p := configDeletedEnv(t)
+	o, err := NewCfg(p)
+	require.NoError(t, err)
+	// A file that is not removed, whoever asks: a directory with a file
+	// in, as root removes a file of a read only directory.
+	cf := p.ConfigFile()
+	require.NoError(t, os.Remove(cf))
+	require.NoError(t, os.MkdirAll(cf, 0700))
+	require.NoError(t, os.WriteFile(filepath.Join(cf, "held"), nil, 0600))
+	// What else the delete removes is removed all the same.
+	editCopy := file.EditCopy(cf)
+	require.NoError(t, os.WriteFile(editCopy, nil, 0600))
+
+	err = o.Delete(context.Background())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "the configuration file "+cf+" is not removed")
+	assert.DirExists(t, cf)
+	assert.NoFileExists(t, editCopy)
+
+	require.NoError(t, os.RemoveAll(cf))
+	require.NoError(t, o.Delete(context.Background()), "the delete of an instance with no configuration file is done")
+}
+
+// A delete removes the configuration file, and is done when the var
+// directory or the edit copy is not there to remove.
+func TestADeleteRemovesTheConfigFile(t *testing.T) {
+	p := configDeletedEnv(t)
+	o, err := NewCfg(p)
+	require.NoError(t, err)
+	require.NoError(t, o.Delete(context.Background()))
+	assert.NoFileExists(t, p.ConfigFile())
 }
