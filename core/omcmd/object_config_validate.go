@@ -6,13 +6,14 @@ import (
 	"sync"
 
 	"github.com/opensvc/om3/v3/core/actioncontext"
+	"github.com/opensvc/om3/v3/core/client"
 	"github.com/opensvc/om3/v3/core/commoncmd"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/objectaction"
-	"github.com/opensvc/om3/v3/core/output"
-	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/core/xconfig"
+	"github.com/opensvc/om3/v3/daemon/api"
+	"github.com/opensvc/om3/v3/util/hostname"
 )
 
 type (
@@ -33,8 +34,12 @@ func (t *CmdObjectConfigValidate) Run(kind string) error {
 		return commoncmd.ValidateDraftConfig(context.Background(), t.ObjectSelector, t.Config, t.Output, t.Sort, t.Color)
 	}
 	mergedSelector := commoncmd.MergeSelector("", t.ObjectSelector, kind, "")
-	alerts := make(xconfig.Alerts, 0)
-	alertsQ := make(chan xconfig.Alerts)
+	// The alerts are listed as the api answers them, naming their node:
+	// the ones of the objects of this node, validated here with or
+	// without the daemon, and the ones of the objects with no instance
+	// on this node, as the nodes holding them answer them.
+	alerts := make(api.ConfigAlertItems, 0)
+	alertsQ := make(chan api.ConfigAlertItems)
 	done := make(chan bool)
 	go func() {
 		for {
@@ -53,6 +58,26 @@ func (t *CmdObjectConfigValidate) Run(kind string) error {
 		objectaction.WithColor(t.Color),
 		objectaction.WithIgnoreNotFound(t.IgnoreNotFound),
 		objectaction.WithObjectSelector(mergedSelector),
+		// An object with no instance on this node is validated by
+		// the nodes holding it: the checks of the drivers are theirs.
+		objectaction.WithPeerFunc(func(ctx context.Context, c *client.T, p naming.Path) (any, error) {
+			wg.Add(1)
+			defer wg.Done()
+			nodes, err := commoncmd.InstanceNodes(ctx, c, p)
+			if err != nil {
+				return nil, err
+			}
+			l := make(api.ConfigAlertItems, 0)
+			for _, node := range nodes {
+				items, err := commoncmd.InstanceConfigValidate(ctx, c, p, node)
+				if err != nil {
+					return nil, err
+				}
+				l = append(l, items...)
+			}
+			alertsQ <- l
+			return nil, nil
+		}),
 		objectaction.WithLocalFunc(func(ctx context.Context, p naming.Path) (interface{}, error) {
 			wg.Add(1)
 			defer wg.Done()
@@ -74,7 +99,7 @@ func (t *CmdObjectConfigValidate) Run(kind string) error {
 				if v, ok := o.(interface{ ValidateResources() xconfig.Alerts }); ok {
 					moreAlerts = append(moreAlerts, v.ValidateResources()...)
 				}
-				alertsQ <- moreAlerts
+				alertsQ <- localConfigAlertItems(moreAlerts)
 			}
 			return nil, nil
 		}),
@@ -87,17 +112,36 @@ func (t *CmdObjectConfigValidate) Run(kind string) error {
 	wg.Wait()
 	done <- true
 
-	if err := (output.Renderer{
-		DefaultOutput: "tab=LEVEL:icon,PATH:path,DRIVER:driver,KEY:key,KIND:kind,COMMENT:comment",
-		Output:        t.Output,
-		Sort:          t.Sort,
-		Color:         t.Color,
-		Data:          alerts,
-		Colorize:      rawconfig.Colorize,
-	}.Print()); err != nil {
+	commoncmd.SortConfigAlerts(alerts)
+	if err := commoncmd.PrintConfigAlerts(alerts, t.Output, t.Sort, t.Color); err != nil {
 		return err
 	}
-	return errorsOf(alerts)
+	return commoncmd.ConfigAlertErrors(alerts)
+}
+
+// localConfigAlertItems returns the alerts of a validation run on this node,
+// as the api answers them.
+func localConfigAlertItems(alerts xconfig.Alerts) api.ConfigAlertItems {
+	l := make(api.ConfigAlertItems, 0, len(alerts))
+	for _, e := range alerts {
+		path, drv := "", ""
+		if !e.Path.IsZero() {
+			path = e.Path.String()
+		}
+		if !e.Driver.IsZero() {
+			drv = e.Driver.String()
+		}
+		l = append(l, api.ConfigAlert{
+			Node:    hostname.Hostname(),
+			Path:    path,
+			Level:   api.ConfigAlertLevel(e.Level.String()),
+			Kind:    e.Kind.String(),
+			Key:     e.Key.String(),
+			Driver:  drv,
+			Comment: e.Comment,
+		})
+	}
+	return l
 }
 
 // errorsOf returns an error when alerts has errors, so the validation exits

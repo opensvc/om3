@@ -25,13 +25,17 @@ type (
 
 func (t *CmdObjectKeyRemove) Run(kind string) error {
 	mergedSelector := commoncmd.MergeSelector("", t.ObjectSelector, kind, "")
-	if t.Wait {
-		// Waiting for the configuration to reach the peers needs the
-		// daemon, which is what propagates it: the write goes through it.
+	patch := func() (api.PatchDataKeys, error) {
 		data := make(api.PatchDataKeys, len(t.Names))
 		for i, name := range t.Names {
 			data[i] = api.PatchDataKey{Action: api.Remove, Name: name}
 		}
+		return data, nil
+	}
+	if t.Wait {
+		// Waiting for the configuration to reach the peers needs the
+		// daemon, which is what propagates it: the write goes through it.
+		data, _ := patch()
 		return commoncmd.RunObjectDataPatch(mergedSelector, data, t.Wait, t.Time)
 	}
 	return objectaction.New(
@@ -40,6 +44,7 @@ func (t *CmdObjectKeyRemove) Run(kind string) error {
 		objectaction.WithOutput(t.Output),
 		objectaction.WithSort(t.Sort),
 		objectaction.WithObjectSelector(mergedSelector),
+		objectaction.WithPeerFunc(commoncmd.ObjectDataPatchPeer(patch)),
 		objectaction.WithLocalFunc(func(ctx context.Context, p naming.Path) (interface{}, error) {
 			store, err := object.NewDataStore(p)
 			if err != nil {
