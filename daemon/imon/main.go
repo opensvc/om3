@@ -321,6 +321,12 @@ type (
 		// until then says the orchestration failed.
 		idleAfterOrchestration bool
 
+		// deletedAgain says the instance was deleted a second time, its
+		// config file back after the first delete of the orchestration
+		// deletedAgainID, see deletedFromDeleted.
+		deletedAgain   bool
+		deletedAgainID uuid.UUID
+
 		// endWithDeletion holds the end of the orchestration back until the
 		// instance monitor is deleted, as a purge that deleted the instance
 		// asks, see purgedFromDeleted.

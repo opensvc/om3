@@ -53,6 +53,15 @@ says the actions an upgrade needs under **Upgrade**.
   answer 409, as the writes of the configuration do, and 404 when the
   configuration is gone already.
 
+* **An instance whose configuration file comes back after its delete is
+  deleted again.** A file written back by anything that had read it before
+  the delete, as a copy or a client of an older version, left the instance
+  monitor waiting for an end that did not come, and its delete
+  orchestration running for good. The monitor now deletes the instance a
+  second time, as 2.1 did, and the orchestration ends. A file back after
+  the second delete ends the orchestration failed, the instance `delete
+  failed`.
+
 ## 3.0.2
 
 ### Changed

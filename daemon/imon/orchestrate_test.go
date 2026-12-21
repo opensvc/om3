@@ -38,6 +38,10 @@ type (
 		iStatus *instance.Status
 		events  []pubsub.Messager
 		err     error
+
+		// do is run before the events are published: what the action
+		// does on the node, as the delete removing the config file.
+		do func()
 	}
 
 	crm struct {
@@ -753,6 +757,11 @@ func orchestrateTestFunc(t *testing.T, c tCase) {
 
 	if c.expectedDeleteSuccess {
 		c.sideEffects["delete"] = sideEffect{
+			// A delete that succeeds removes the config file: left
+			// there, the monitor reads it as written back after the
+			// delete, and deletes the instance again, when it looks
+			// before the instance config deletion ends it.
+			do:     func() { _ = os.Remove(p.ConfigFile()) },
 			events: []pubsub.Messager{&msgbus.InstanceConfigDeleted{Path: p, Node: hostname.Hostname()}},
 			err:    nil,
 		}
@@ -939,6 +948,9 @@ func crmBuilder(t *testing.T, setup *daemontesthelper.D, p naming.Path, sideEffe
 			t.Logf("--- crmAction %s %v SetInstanceStatus %s avail:%s overall:%s provisioned:%s updated:%s frozen:%s stopped:%s", title, cmdArgs, p, v.Avail, v.Overall, v.Provisioned, v.UpdatedAt, v.FrozenAt, v.StoppedAt)
 		}
 
+		if se.do != nil {
+			se.do()
+		}
 		for _, e := range se.events {
 			t.Logf("--- crmAction %s %v publish session_id effect %s %v", title, cmdArgs, reflect.TypeOf(e), e)
 			pub.Pub(e,
