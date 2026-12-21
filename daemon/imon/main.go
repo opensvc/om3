@@ -321,6 +321,13 @@ type (
 		// until then says the orchestration failed.
 		idleAfterOrchestration bool
 
+		// deleteTried says the monitor ran the delete of the delete
+		// orchestration deleteTriedID: a delete failed is its failure,
+		// which ends it, and not the one of an orchestration before,
+		// see deletedFromDeleteFailed.
+		deleteTried   bool
+		deleteTriedID uuid.UUID
+
 		// deletedAgain says the instance was deleted a second time, its
 		// config file back after the first delete of the orchestration
 		// deletedAgainID, see deletedFromDeleted.

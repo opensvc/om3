@@ -18,8 +18,11 @@ func (t *Manager) orchestrateDeleted() {
 		instance.MonitorStateEvicted,
 		instance.MonitorStateStopFailure,
 		instance.MonitorStateUnfreezeFailure,
-		instance.MonitorStateUnprovisionFailure:
+		instance.MonitorStateUnprovisionFailure,
+		instance.MonitorStatePurgeFailed:
 		t.deletedFromIdle()
+	case instance.MonitorStateDeleteFailure:
+		t.deletedFromDeleteFailed()
 	case instance.MonitorStateWaitChildren:
 		t.deletedFromWaitChildren()
 	case instance.MonitorStateDeleteProgress:
@@ -32,6 +35,7 @@ func (t *Manager) deletedFromIdle() {
 	if t.setWaitChildren() || t.waitPeersStarting() {
 		return
 	}
+	t.deleteTried, t.deleteTriedID = true, t.state.OrchestrationID
 	t.queueAction(t.crmDelete, instance.MonitorStateDeleteProgress, instance.MonitorStateDeleteSuccess, instance.MonitorStateDeleteFailure)
 	return
 }
@@ -71,6 +75,7 @@ func (t *Manager) deletedFromDeleted() {
 		return
 	}
 	t.deletedAgain, t.deletedAgainID = true, id
+	t.deleteTried, t.deleteTriedID = true, id
 	t.log.Warnf("the config file %s is back after the delete, written by a command that read it before: delete again", t.path.ConfigFile())
 	t.queueAction(t.crmDelete, instance.MonitorStateDeleteProgress, instance.MonitorStateDeleteSuccess, instance.MonitorStateDeleteFailure)
 }
@@ -79,6 +84,43 @@ func (t *Manager) deletedFromWaitChildren() {
 	if t.setWaitChildren() {
 		return
 	}
+	t.deleteTried, t.deleteTriedID = true, t.state.OrchestrationID
 	t.queueAction(t.crmDelete, instance.MonitorStateDeleteProgress, instance.MonitorStateDeleteSuccess, instance.MonitorStateDeleteFailure)
 	return
+}
+
+// deletedFromDeleteFailed ends the orchestration on the local instance when
+// its delete failed, and runs the delete an operator asks again.
+//
+// A failed action is not tried again: nothing was left to run the delete,
+// and nothing said the orchestration done. The monitor held the global
+// expect and the orchestration id for good, the orchestration listed
+// running, and every later request was refused as already in progress. The
+// orchestration is now done here, as a purge is on a purge failed and as v2
+// aborted a delete on a delete failed: it ends failed, the failure left in
+// the state for the operator to read.
+//
+// A delete that failed and removed the config file all the same reached
+// what was asked: the monitor goes with the instance config, as from the
+// deleted state, and the orchestration ends with it.
+//
+// A delete failed found by another orchestration is the failure of one that
+// ended: the operator asks for the delete again, knowing it failed, and it
+// is run, as from the other failures a delete has nothing to keep of.
+func (t *Manager) deletedFromDeleteFailed() {
+	if !t.deleteTried || t.deleteTriedID != t.state.OrchestrationID {
+		t.log.Infof("the delete failed before this orchestration: delete again, as asked")
+		t.transitionTo(instance.MonitorStateIdle)
+		t.deletedFromIdle()
+		return
+	}
+	if !file.Exists(t.path.ConfigFile()) {
+		t.log.Infof("the delete failed with the config file removed: the instance goes with it")
+		return
+	}
+	if t.state.OrchestrationIsDone {
+		return
+	}
+	t.loggerWithState().Infof("local instance delete failed -> set done")
+	t.done()
 }

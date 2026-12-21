@@ -863,6 +863,40 @@ func orchestrateTestFunc(t *testing.T, c tCase) {
 			expectedCalls := [][]string{[]string{"obj", "instance", "delete"}}
 			assert.Equalf(t, expectedCalls, calls,
 				"expected calls %v, found %v", expectedCalls, calls)
+
+			if !c.expectedDeleteFailed {
+				return
+			}
+			// A delete failed is not tried again: the orchestration
+			// ends on it, its global expect and its id cleared, the
+			// failure left in the state. It held them for good, and
+			// every later request was refused as already in progress.
+			require.Eventuallyf(t, func() bool {
+				mon := instance.MonitorData.GetByPathAndNode(p, hostname.Hostname())
+				return mon != nil &&
+					mon.State == instance.MonitorStateDeleteFailure &&
+					mon.GlobalExpect == instance.MonitorGlobalExpectNone &&
+					mon.OrchestrationID == uuid.Nil
+			}, 2*time.Second, 10*time.Millisecond, "the delete orchestration did not end on the delete failed: %+v",
+				instance.MonitorData.GetByPathAndNode(p, hostname.Hostname()))
+			assert.Empty(t, crm.getCalls(), "the delete failed is not tried again by the orchestration")
+
+			// The delete asked again is accepted, and run.
+			ctx2, cancel2 := context.WithTimeout(context.Background(), time.Second)
+			defer cancel2()
+			value2 := instance.MonitorUpdate{
+				GlobalExpect:             &g,
+				CandidateOrchestrationID: uuid.New(),
+			}
+			msg2, setImonErr2 := msgbus.NewSetInstanceMonitorWithErr(ctx2, p, hostname.Hostname(), value2)
+			pub.Pub(msg2, pubsub.Label{"namespace", p.Namespace}, pubsub.Label{"path", p.String()}, pubsub.Label{"origin", "api"})
+			require.NoError(t, setImonErr2.Receive(), "a new delete is refused after a delete failed")
+			var again [][]string
+			require.Eventually(t, func() bool {
+				again = append(again, crm.getCalls()...)
+				return len(again) > 0
+			}, 2*time.Second, 10*time.Millisecond, "the delete asked again after a delete failed is not run")
+			assert.Equal(t, expectedCalls, again)
 		})
 	}
 

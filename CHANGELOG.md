@@ -62,6 +62,17 @@ says the actions an upgrade needs under **Upgrade**.
   the second delete ends the orchestration failed, the instance `delete
   failed`.
 
+* **A delete that fails ends its orchestration.** The instance monitor of
+  an instance whose delete failed logged "orchestrateDeleted has no
+  solution from state delete failed", and kept the global expect and the
+  orchestration id: the orchestration stayed running, and every later
+  request was refused, "orchestration ... already in progress". The
+  orchestration now ends failed, the instance left `delete failed`, as a
+  purge ends on a `purge failed` and as 2.1 aborted the delete. A delete
+  asked again of an instance `delete failed` or `purge failed` is run, and
+  so is a purge of an instance `delete failed`: they were left with no
+  solution too.
+
 ## 3.0.2
 
 ### Changed
