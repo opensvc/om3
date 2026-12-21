@@ -99,7 +99,9 @@ func (t *core) deleteConfigFile() error {
 	if file.IsProtected(fpath) {
 		return fmt.Errorf("the configuration file %s is not removed: the file is protected", fpath)
 	}
-	if !file.Exists(fpath) {
+	// A link whose target is gone is a file to remove too: tested as the
+	// file is, it stayed behind a delete done.
+	if _, err := os.Lstat(fpath); errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err := xconfig.RemoveFile(fpath); err != nil {

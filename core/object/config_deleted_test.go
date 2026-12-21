@@ -155,3 +155,19 @@ func TestADeleteRemovesTheConfigFile(t *testing.T) {
 	require.NoError(t, o.Delete(context.Background()))
 	assert.NoFileExists(t, p.ConfigFile())
 }
+
+// A delete removes a configuration file that is a link whose target is
+// gone: tested as the file it leads to, the link stayed behind a delete
+// reported done.
+func TestADeleteRemovesAConfigFileThatIsADanglingLink(t *testing.T) {
+	p := configDeletedEnv(t)
+	o, err := NewCfg(p)
+	require.NoError(t, err)
+	cf := p.ConfigFile()
+	require.NoError(t, os.Remove(cf))
+	require.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "gone"), cf))
+
+	require.NoError(t, o.Delete(context.Background()))
+	_, err = os.Lstat(cf)
+	require.ErrorIs(t, err, os.ErrNotExist, "the link is removed")
+}
