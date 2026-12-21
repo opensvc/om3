@@ -37,8 +37,9 @@ func (t *Manager) orchestratePurged() {
 		t.purgedFromUnprovisioned()
 	case instance.MonitorStateWaitNonLeader:
 		t.purgedFromWaitNonLeader()
-	case instance.MonitorStatePurgeFailed:
-		t.done()
+	case instance.MonitorStatePurgeFailed,
+		instance.MonitorStateUnprovisionFailure:
+		t.purgedFromFailed()
 	case instance.MonitorStateUnprovisionProgress,
 		instance.MonitorStateDeleteProgress,
 		instance.MonitorStateRunning:
@@ -83,7 +84,42 @@ func (t *Manager) purgedFromDeleted() {
 	t.doneAndIdle()
 }
 
+// purgeTries records the purge orchestration the monitor acts for, or gives
+// up for: a failure found after is its failure, see purgedFromFailed.
+func (t *Manager) purgeTries() {
+	t.purgeTried, t.purgeTriedID = true, t.state.OrchestrationID
+}
+
+// purgedFromFailed ends the purge on the local instance when its purge
+// failed, and purges again an instance an orchestration that ended left
+// purge failed or unprovision failed.
+//
+// A failed action is not tried again by its orchestration, which is done
+// here to end failed, the failure left in the state. A failure found by
+// another orchestration is the one of a purge, or of an unprovision, that
+// ended: the operator asks for the purge knowing it, and it is run, as a
+// delete asked again of an instance delete failed is. The purge had no
+// solution from unprovision failed, held the global expect and the
+// orchestration id for good, every later request refused as already in
+// progress; from purge failed it ended failed again with nothing tried.
+//
+// A stop failed still ends the purge, as in v2: the unprovision would stop
+// what would not stop.
+func (t *Manager) purgedFromFailed() {
+	if t.purgeTried && t.purgeTriedID == t.state.OrchestrationID {
+		if !t.state.OrchestrationIsDone {
+			t.loggerWithState().Infof("local instance purge failed -> set done")
+			t.done()
+		}
+		return
+	}
+	t.log.Infof("the %s is from before this orchestration: purge again, as asked", t.state.State)
+	t.transitionTo(instance.MonitorStateIdle)
+	t.purgedFromIdle()
+}
+
 func (t *Manager) purgedFromUnprovisioned() {
+	t.purgeTries()
 	t.queueAction(t.crmDelete, instance.MonitorStateDeleteProgress, instance.MonitorStateDeleteSuccess, instance.MonitorStatePurgeFailed)
 }
 
@@ -93,6 +129,7 @@ func (t *Manager) purgedFromIdleProvisioned() {
 		t.purgedFromWaitNonLeader()
 		return
 	}
+	t.purgeTries()
 	t.queueAction(t.crmUnprovisionNonLeader, instance.MonitorStateUnprovisionProgress, instance.MonitorStateUnprovisionSuccess, instance.MonitorStatePurgeFailed)
 }
 
@@ -115,10 +152,12 @@ func (t *Manager) purgedFromWaitNonLeader() {
 		// non-leaders share, which one of them still holds.
 		if node, ok := t.nonLeaderProvisionedWithState(instance.MonitorStatePurgeFailed); ok {
 			t.log.Warnf("the purge failed on %s, still provisioned there: the leader does not unprovision", node)
+			t.purgeTries()
 			t.transitionTo(instance.MonitorStatePurgeFailed)
 		}
 		return
 	}
+	t.purgeTries()
 	t.queueAction(t.crmUnprovisionLeader, instance.MonitorStateUnprovisionProgress, instance.MonitorStateUnprovisionSuccess, instance.MonitorStatePurgeFailed)
 }
 
@@ -135,7 +174,10 @@ func (t *Manager) nonLeaderProvisionedWithState(states ...instance.MonitorState)
 		if !instStatus.Provisioned.IsOneOf(provisioned.True, provisioned.Mixed) {
 			continue
 		}
-		if t.instMonitor[node].State.IsOneOf(states...) {
+		// A failure said done is the one of this orchestration: one left
+		// by an orchestration that ended is not, and the non-leader
+		// purges again, as asked, see purgedFromFailed.
+		if mon := t.instMonitor[node]; mon.State.IsOneOf(states...) && mon.OrchestrationIsDone {
 			return node, true
 		}
 	}

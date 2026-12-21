@@ -95,6 +95,15 @@ says the actions an upgrade needs under **Upgrade**.
   on the `delete failed` of the instance. The logs, the var directory and
   a pending edit copy are still removed at best, with a warning.
 
+* **A purge asked of an instance `unprovision failed` or `purge failed`
+  is run.** From `unprovision failed`, the instance monitor logged
+  "orchestratePurged has no solution" and kept the global expect and the
+  orchestration id: the purge stayed running, and every later request was
+  refused. From a `purge failed` left by a purge that ended, the new purge
+  ended failed with nothing tried. The purge is now run again, as a delete
+  asked again is, and a purge that fails still ends on its own failure. A
+  `stop failed` still ends the purge.
+
 ## 3.0.2
 
 ### Changed

@@ -121,6 +121,9 @@ func (t *Manager) deletedFromDeleteFailed() {
 	if t.state.OrchestrationIsDone {
 		return
 	}
+	if t.state.StateReason == "" {
+		t.state.StateReason = "the delete left the config file: see the log of the instance"
+	}
 	t.loggerWithState().Infof("local instance delete failed -> set done")
 	t.done()
 }

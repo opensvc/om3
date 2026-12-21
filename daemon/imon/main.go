@@ -328,6 +328,12 @@ type (
 		deleteTried   bool
 		deleteTriedID uuid.UUID
 
+		// purgeTried says the monitor acted for the purge orchestration
+		// purgeTriedID: a purge failed is its failure, which ends it,
+		// see purgedFromFailed.
+		purgeTried   bool
+		purgeTriedID uuid.UUID
+
 		// deletedAgain says the instance was deleted a second time, its
 		// config file back after the first delete of the orchestration
 		// deletedAgainID, see deletedFromDeleted.
