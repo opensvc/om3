@@ -55,6 +55,10 @@ type (
 		// base, when set, is the file the next write must land over.
 		base *Base
 
+		// writeGuard, when set, is run before the file is written, and
+		// refuses the write with its error, see SetWriteGuard.
+		writeGuard func() error
+
 		// fileExisted says the configuration was loaded from its file,
 		// or written to it since: a write never creates the file again
 		// once it is gone, see SetFileExisted.
@@ -977,6 +981,13 @@ func (t *T) writeBase() *Base {
 // object being created, is written as before.
 func (t *T) SetFileExisted(v bool) {
 	t.fileExisted = v
+}
+
+// SetWriteGuard has fn run before each write of the configuration file,
+// once the configuration is validated: its error refuses the write. A write
+// given a base is not asked: who gave the base judges it as it lands.
+func (t *T) SetWriteGuard(fn func() error) {
+	t.writeGuard = fn
 }
 
 // FileExisted says whether the configuration was loaded from its file, or
@@ -1994,6 +2005,11 @@ func (t *T) rawCommit(configData rawconfig.T, configPath string, validate bool) 
 		}
 	}
 	if t.Referrer != nil && !t.Referrer.IsVolatile() {
+		if t.writeGuard != nil && t.base == nil {
+			if err := t.writeGuard(); err != nil {
+				return err
+			}
+		}
 		if !t.changed {
 			if err := t.writeReferrerConfigData(); err != nil {
 				return err

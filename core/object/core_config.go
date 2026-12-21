@@ -72,6 +72,7 @@ func (t *core) loadConfig(referrer xconfig.Referrer) error {
 	t.config.Path = t.path
 	t.config.Referrer = referrer
 	t.config.SetFileExisted(fileExisted)
+	t.config.SetWriteGuard(t.configWriteGuard)
 	t.config.SetNodeReferrer(func() (xconfig.Referrer, error) {
 		n, err := t.Node()
 		if err != nil {

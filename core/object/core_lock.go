@@ -26,6 +26,11 @@ func (t *core) lockPath(group string) (path string) {
 func (t *core) lockAction(ctx context.Context) (func(), error) {
 	unlock := func() {}
 	props := actioncontext.Props(ctx)
+	if props.Target != "" {
+		// An action with a target state, as a provision: not a write
+		// asked of the configuration.
+		t.actionWrites = true
+	}
 	if !props.MustLock {
 		return unlock, nil
 	}

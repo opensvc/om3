@@ -73,6 +73,19 @@ says the actions an upgrade needs under **Upgrade**.
   so is a purge of an instance `delete failed`: they were left with no
   solution too.
 
+* **A configuration write of an object being deleted or purged is
+  refused.** Between the request of a delete or a purge and the removal of
+  the configuration, a write was accepted, then lost with the object. The
+  api now answers 409, "<path> is being deleted" or "is being purged", to
+  the writes of the configuration and of the keys of such an object, as
+  they land. The local commands, `config update`, `config edit`, `key
+  add`, `key change`, `key remove` and the others, ask the daemon of the
+  node, when it runs, before they write, and fail with the same message;
+  `config edit` asks as it starts too, before the editor runs. The
+  commands the daemon runs are not asked, nor are the actions recording
+  what they did, as a provision its sizes. With no daemon the write is
+  made, as before.
+
 ## 3.0.2
 
 ### Changed

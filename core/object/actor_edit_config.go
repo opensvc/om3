@@ -15,9 +15,9 @@ func (t *actor) RecoverAndEditConfig() error {
 	ctx, stop := statusbus.WithContext(ctx, t.path)
 	defer stop()
 	defer t.postActionStatusEval(ctx)
-	return file.EditInstall(t.ConfigFile(), file.EditModeRecover, func(dst string) error {
+	return t.editConfig(file.EditModeRecover, func(dst string) error {
 		return t.validateEdit(dst)
-	}, xconfig.InstallEdit)
+	})
 }
 
 func (t *actor) DiscardAndEditConfig() error {
@@ -26,9 +26,9 @@ func (t *actor) DiscardAndEditConfig() error {
 	ctx, stop := statusbus.WithContext(ctx, t.path)
 	defer stop()
 	defer t.postActionStatusEval(ctx)
-	return file.EditInstall(t.ConfigFile(), file.EditModeDiscard, func(dst string) error {
+	return t.editConfig(file.EditModeDiscard, func(dst string) error {
 		return t.validateEdit(dst)
-	}, xconfig.InstallEdit)
+	})
 }
 
 func (t *actor) EditConfig() error {
@@ -37,9 +37,9 @@ func (t *actor) EditConfig() error {
 	ctx, stop := statusbus.WithContext(ctx, t.path)
 	defer stop()
 	defer t.postActionStatusEval(ctx)
-	return file.EditInstall(t.ConfigFile(), file.EditModeNormal, func(dst string) error {
+	return t.editConfig(file.EditModeNormal, func(dst string) error {
 		return t.validateEdit(dst)
-	}, xconfig.InstallEdit)
+	})
 }
 
 // SetEditForce has the next edits of the configuration written even when a
