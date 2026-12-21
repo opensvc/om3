@@ -72,13 +72,9 @@ func (a *DaemonAPI) PatchObjectData(ctx echo.Context, namespace string, kind nam
 		if v, err := assertUsrKeyWrite(ctx, p); !v {
 			return err
 		}
-		ks, err := object.NewDataStore(p)
-
-		switch {
-		case errors.Is(err, object.ErrWrongType):
-			return JSONProblemf(ctx, http.StatusBadRequest, "NewDataStore", "%s", err)
-		case err != nil:
-			return JSONProblemf(ctx, http.StatusInternalServerError, "NewDataStore", "%s", err)
+		ks, base, ok, err := keyWriteStore(ctx, p)
+		if !ok {
+			return err
 		}
 
 		var sub *pubsub.Subscription
@@ -131,7 +127,9 @@ func (a *DaemonAPI) PatchObjectData(ctx echo.Context, namespace string, kind nam
 
 		changed := ks.Config().Changed()
 		warnings, err := object.ConsumersInstallWarnings(ks.Config().CommitInvalid())
-		if err != nil {
+		if errors.Is(err, ErrConfigChanged) {
+			return JSONProblemf(ctx, http.StatusConflict, "Commit", "%s", base.explain(err))
+		} else if err != nil {
 			return JSONProblemf(ctx, http.StatusInternalServerError, "Commit", "%s", err)
 		}
 		a.announceConfigFileWritten(p)

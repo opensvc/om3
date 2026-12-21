@@ -35,16 +35,12 @@ func (a *DaemonAPI) PostObjectDataKey(ctx echo.Context, namespace string, kind n
 		if v, err := assertUsrKeyWrite(ctx, p); !v {
 			return err
 		}
-		ks, err := object.NewDataStore(p)
-
-		switch {
-		case errors.Is(err, object.ErrWrongType):
-			return JSONProblemf(ctx, http.StatusBadRequest, "NewDataStore", "%s", err)
-		case err != nil:
-			return JSONProblemf(ctx, http.StatusInternalServerError, "NewDataStore", "%s", err)
+		ks, base, ok, err := keyWriteStore(ctx, p)
+		if !ok {
+			return err
 		}
 
-		ok, err := a.CheckDataSize(ctx)
+		ok, err = a.CheckDataSize(ctx)
 		if err != nil {
 			return err
 		}
@@ -61,6 +57,8 @@ func (a *DaemonAPI) PostObjectDataKey(ctx echo.Context, namespace string, kind n
 		}
 		warnings, err := object.ConsumersInstallWarnings(err)
 		switch {
+		case errors.Is(err, ErrConfigChanged):
+			return JSONProblemf(ctx, http.StatusConflict, "AddKey", "%s: %s", params.Name, base.explain(err))
 		case errors.Is(err, object.ErrKeyExist):
 			return JSONProblemf(ctx, http.StatusConflict, "AddKey", "%s: %s. consider using the PUT method.", params.Name, err)
 		case errors.Is(err, object.ErrKeyEmpty):

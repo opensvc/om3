@@ -31,17 +31,15 @@ func (a *DaemonAPI) DeleteObjectDataKey(ctx echo.Context, namespace string, kind
 		if v, err := assertUsrKeyWrite(ctx, p); !v {
 			return err
 		}
-		ks, err := object.NewDataStore(p)
-
-		switch {
-		case errors.Is(err, object.ErrWrongType):
-			return JSONProblemf(ctx, http.StatusBadRequest, "NewDataStore", "%s", err)
-		case err != nil:
-			return JSONProblemf(ctx, http.StatusInternalServerError, "NewDataStore", "%s", err)
+		ks, base, ok, err := keyWriteStore(ctx, p)
+		if !ok {
+			return err
 		}
 
 		err = ks.RemoveKey(params.Name)
 		switch {
+		case errors.Is(err, ErrConfigChanged):
+			return JSONProblemf(ctx, http.StatusConflict, "RemoveKey", "%s: %s", params.Name, base.explain(err))
 		case errors.Is(err, object.ErrKeyNotExist):
 			return ctx.NoContent(http.StatusNoContent)
 		case errors.Is(err, object.ErrKeyEmpty):

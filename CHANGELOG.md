@@ -44,6 +44,15 @@ says the actions an upgrade needs under **Upgrade**.
   as before, and so does the first write of a new object. The delete
   removes the configuration file under the lock its writers take.
 
+* **The key writes of the api are refused over a configuration removed or
+  written meanwhile.** `PATCH /api/object/path/{namespace}/{kind}/{name}/data`
+  and the `POST`, `PUT` and `DELETE` of
+  `/api/object/path/{namespace}/{kind}/{name}/data/key` wrote the whole
+  configuration they had loaded: an object deleted while the value was
+  received came back, and a write landing meanwhile was lost. They now
+  answer 409, as the writes of the configuration do, and 404 when the
+  configuration is gone already.
+
 ## 3.0.2
 
 ### Changed

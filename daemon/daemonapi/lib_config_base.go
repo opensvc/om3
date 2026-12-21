@@ -57,7 +57,12 @@ func (t configBase) landing(fn func() (done func(landed bool), err error)) confi
 // commit runs the write of cfg, landing only over the base.
 func (t configBase) commit(cfg *xconfig.T, write func() error) error {
 	cfg.SetBase(t.base)
-	err := write()
+	return t.explain(write())
+}
+
+// explain says of a write refused with ErrConfigChanged what the caller is
+// to do. Any other error is returned as it is.
+func (t configBase) explain(err error) error {
 	if errors.Is(err, ErrConfigChanged) {
 		return fmt.Errorf("%w: the configuration of %s was written by someone else meanwhile, ask again", ErrConfigChanged, t.p)
 	}
