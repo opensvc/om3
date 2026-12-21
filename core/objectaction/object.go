@@ -49,6 +49,11 @@ type (
 		LocalFunc  func(context.Context, naming.Path) (any, error)
 		RemoteFunc func(context.Context, naming.Path, string) (any, error)
 
+		// PeerFunc does through the api what LocalFunc does on the
+		// files of this node, for an object selected that has no
+		// instance here: the daemon relays to a node holding it.
+		PeerFunc func(context.Context, *client.T, naming.Path) (any, error)
+
 		// defaultOutputSet says the command chose its default output, an
 		// empty one included: the listing of the execs started is then not
 		// the default of an action submitted to nodes.
@@ -311,6 +316,17 @@ func WithLocalFunc(f func(context.Context, naming.Path) (any, error)) funcopt.O 
 	})
 }
 
+// WithPeerFunc sets the function a local action runs, through the api, for
+// an object selected that has no instance on this node. Without one, a local
+// action selecting only such objects fails, naming them.
+func WithPeerFunc(f func(context.Context, *client.T, naming.Path) (any, error)) funcopt.O {
+	return funcopt.F(func(i any) error {
+		t := i.(*T)
+		t.PeerFunc = f
+		return nil
+	})
+}
+
 // WithRemoteFunc sets a function to run if the action is local
 func WithRemoteFunc(f func(context.Context, naming.Path, string) (any, error)) funcopt.O {
 	return funcopt.F(func(i any) error {
@@ -400,23 +416,12 @@ func (t T) DoLocal() error {
 		Str("format", t.Output).
 		Str("selector", t.ObjectSelector).
 		Msgf("do local object selection action")
-	sel := objectselector.New(
-		t.ObjectSelector,
-		objectselector.WithLocal(true),
-	)
-	paths, err := sel.MustExpand()
+	paths, peerPaths, c, err := t.localSelection()
 	if err != nil {
-		if t.IgnoreNotFound && errors.Is(err, xerrors.ObjectNotFound) {
+		if t.IgnoreNotFound && (errors.Is(err, xerrors.ObjectNotFound) || errors.Is(err, xerrors.InstanceNotFound)) {
 			return nil
 		}
 		return err
-	}
-	paths = paths.Existing()
-	if len(paths) == 0 {
-		if t.IgnoreNotFound {
-			return nil
-		}
-		return fmt.Errorf("%w: %s", xerrors.InstanceNotFound, t.ObjectSelector)
 	}
 
 	if t.Digest && isatty.IsTerminal(os.Stdin.Fd()) && (zerolog.GlobalLevel() != zerolog.DebugLevel) {
@@ -426,7 +431,7 @@ func (t T) DoLocal() error {
 	results := make([]actionrouter.Result, 0)
 	resultQ := make(chan actionrouter.Result)
 	done := 0
-	todo := len(paths)
+	todo := len(paths) + len(peerPaths)
 	if todo == 0 {
 		return nil
 	}
@@ -445,6 +450,12 @@ func (t T) DoLocal() error {
 				return v, fmt.Errorf("%s: %w", p, err)
 			}
 			return v, nil
+		})
+	}
+	for _, path := range peerPaths {
+		// No node is named: the daemon chooses the node it relays to.
+		t.instanceDo(ctx, resultQ, "", path, func(ctx context.Context, n string, p naming.Path) (any, error) {
+			return t.PeerFunc(ctx, c, p)
 		})
 	}
 	for {
@@ -468,6 +479,79 @@ func (t T) DoLocal() error {
 		Colorize:      rawconfig.Colorize,
 	}.Print())
 	return errs
+}
+
+// ErrNoLocalInstance is the error of a local action on objects the cluster
+// knows, none of which has an instance on this node. It is an
+// xerrors.InstanceNotFound, where an object no node knows is an
+// xerrors.ObjectNotFound.
+type ErrNoLocalInstance struct {
+	Paths naming.Paths
+}
+
+func (t ErrNoLocalInstance) Error() string {
+	return fmt.Sprintf("%s: no instance on this node", t.Paths)
+}
+
+func (t ErrNoLocalInstance) Unwrap() error {
+	return xerrors.InstanceNotFound
+}
+
+// localSelection returns the objects a local action is for: the ones of the
+// selection with an instance on this node, which the action does on their
+// files, and, for an action that has a PeerFunc, the ones the daemon knows
+// with no instance here, with the client to reach them.
+//
+// The daemon is asked only when its answer matters: for an action with a
+// PeerFunc, and to say of a selection matching nothing here whether the
+// cluster knows the objects. A daemon that does not answer leaves the
+// selection to the files of this node, so a local action still works with
+// the daemon down.
+func (t T) localSelection() (naming.Paths, naming.Paths, *client.T, error) {
+	local, err := objectselector.New(t.ObjectSelector, objectselector.WithLocal(true)).MustExpand()
+	switch {
+	case errors.Is(err, xerrors.ObjectNotFound):
+		local = nil
+	case err != nil:
+		return nil, nil, nil, err
+	}
+	local = local.Existing()
+	if t.PeerFunc == nil && len(local) > 0 {
+		return local, nil, nil, nil
+	}
+	var (
+		c     *client.T
+		peers naming.Paths
+	)
+	if cli, known, err := t.clusterSelection(); err == nil {
+		c = cli
+		for _, p := range known {
+			if !p.Exists() {
+				peers = append(peers, p)
+			}
+		}
+	}
+	switch {
+	case len(local) == 0 && len(peers) == 0:
+		return nil, nil, nil, fmt.Errorf("%s: %w", t.ObjectSelector, xerrors.ObjectNotFound)
+	case t.PeerFunc == nil:
+		return nil, nil, nil, ErrNoLocalInstance{Paths: peers}
+	}
+	return local, peers, c, nil
+}
+
+// clusterSelection returns the objects of the selection the daemon knows,
+// and the client that asked.
+func (t T) clusterSelection() (*client.T, naming.Paths, error) {
+	c, err := client.New()
+	if err != nil {
+		return nil, nil, err
+	}
+	paths, err := objectselector.New(t.ObjectSelector, objectselector.WithClient(c)).DaemonExpand()
+	if err != nil {
+		return nil, nil, err
+	}
+	return c, paths, nil
 }
 
 // doPostObjectAction makes the appropriate API call based on target and handles the response.
