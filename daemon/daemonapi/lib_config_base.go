@@ -3,7 +3,9 @@ package daemonapi
 import (
 	"errors"
 	"fmt"
+	"sort"
 
+	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/xconfig"
 )
@@ -38,7 +40,60 @@ func readConfigBase(p naming.Path) (configBase, error) {
 	if err != nil {
 		return configBase{}, err
 	}
+	// Judged as the write lands, under the lock of the file the delete
+	// takes to remove it: a write landing before the global expect is
+	// known here lands before the delete of this node, which removes
+	// it, and one landing after is refused.
+	base = base.Landing(func() (func(bool), error) {
+		return nil, objectBeingDeleted(p)
+	})
 	return configBase{p: p, base: base}, nil
+}
+
+// ErrBeingDeleted is a configuration write refused because a delete or a
+// purge of the object is in progress: the write would be lost with the
+// object, or bring it back once deleted.
+var ErrBeingDeleted = errors.New("the object is being deleted")
+
+// beingDeletedError is the refusal of a write of the configuration of an
+// object being deleted or purged. It is an ErrConfigChanged too, for the
+// write to be answered as the others refused as they land, a conflict.
+type beingDeletedError struct {
+	p      naming.Path
+	node   string
+	expect instance.MonitorGlobalExpect
+}
+
+func (e *beingDeletedError) Error() string {
+	return fmt.Sprintf("%s is being %s (orchestration seen on node %s): its configuration is not written", e.p, e.expect, e.node)
+}
+
+func (e *beingDeletedError) Is(target error) bool {
+	return target == ErrBeingDeleted || target == ErrConfigChanged
+}
+
+// objectBeingDeleted returns the refusal of a write of the configuration of
+// the object p when the instance monitor of a node carries the global
+// expect of a delete or a purge: the orchestration is in progress, on a peer
+// first when this node has not taken it on yet.
+func objectBeingDeleted(p naming.Path) error {
+	monitors := instance.MonitorData.GetByPath(p)
+	nodes := make([]string, 0, len(monitors))
+	for node := range monitors {
+		nodes = append(nodes, node)
+	}
+	sort.Strings(nodes)
+	for _, node := range nodes {
+		mon := monitors[node]
+		if mon == nil {
+			continue
+		}
+		switch mon.GlobalExpect {
+		case instance.MonitorGlobalExpectDeleted, instance.MonitorGlobalExpectPurged:
+			return &beingDeletedError{p: p, node: node, expect: mon.GlobalExpect}
+		}
+	}
+	return nil
 }
 
 // exists says whether the configuration file existed when the base was
@@ -63,6 +118,10 @@ func (t configBase) commit(cfg *xconfig.T, write func() error) error {
 // explain says of a write refused with ErrConfigChanged what the caller is
 // to do. Any other error is returned as it is.
 func (t configBase) explain(err error) error {
+	if errors.Is(err, ErrBeingDeleted) {
+		// Asked again, it is refused again: said as it is.
+		return err
+	}
 	if errors.Is(err, ErrConfigChanged) {
 		return fmt.Errorf("%w: the configuration of %s was written by someone else meanwhile, ask again", ErrConfigChanged, t.p)
 	}

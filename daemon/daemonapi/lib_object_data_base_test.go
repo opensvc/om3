@@ -115,6 +115,23 @@ func TestKeyWritesLandOnlyOverTheConfigLoaded(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, other, string(b))
 			})
+			t.Run("is refused while the object is being deleted", func(t *testing.T) {
+				for _, expect := range []instance.MonitorGlobalExpect{instance.MonitorGlobalExpectDeleted, instance.MonitorGlobalExpectPurged} {
+					reset()
+					keyWriteLoaded = nil
+					before, err := os.ReadFile(cf)
+					require.NoError(t, err)
+					// The orchestration is known of a peer first.
+					instance.MonitorData.Set(p, "node2", &instance.Monitor{GlobalExpect: expect})
+					rec := write()
+					instance.MonitorData.Unset(p, "node2")
+					assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+					assert.Contains(t, rec.Body.String(), "test/cfg/store is being "+expect.String())
+					after, err := os.ReadFile(cf)
+					require.NoError(t, err)
+					assert.Equal(t, string(before), string(after))
+				}
+			})
 			t.Run("finds no object once the config is gone", func(t *testing.T) {
 				reset()
 				keyWriteLoaded = nil
