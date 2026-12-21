@@ -8,6 +8,7 @@ import (
 	"syscall"
 
 	"github.com/opensvc/om3/v3/core/actioncontext"
+	"github.com/opensvc/om3/v3/core/xconfig"
 	"github.com/opensvc/om3/v3/util/file"
 )
 
@@ -76,8 +77,30 @@ func (t *core) deleteInstanceFiles() error {
 	if editCopy := file.EditCopy(t.ConfigFile()); file.Exists(editCopy) {
 		t.tryDeleteInstanceFile(editCopy)
 	}
-	t.tryDeleteInstanceFile(t.ConfigFile())
+	t.tryDeleteConfigFile()
 	return nil
+}
+
+// tryDeleteConfigFile removes the configuration file, under the lock its
+// writers take: a command that loaded the configuration before the delete
+// writes it only while the file is still there, and the removal lands
+// before its check or after its write, not between the two, where the write
+// would bring the object back.
+func (t *core) tryDeleteConfigFile() bool {
+	fpath := t.ConfigFile()
+	if file.IsProtected(fpath) {
+		t.log.Attr("path", fpath).Warnf("block attempt to remove the protected file %s", fpath)
+		return false
+	}
+	if !file.Exists(fpath) {
+		return true
+	}
+	if err := xconfig.RemoveFile(fpath); err != nil {
+		t.log.Attr("path", fpath).Warnf("removing %s: %s", fpath, err)
+		return false
+	}
+	t.log.Attr("path", fpath).Infof("removed %s", fpath)
+	return true
 }
 
 func (t *core) tryDeleteInstanceFile(fpath string) bool {

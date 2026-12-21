@@ -30,6 +30,11 @@ type (
 
 		// landing is run as the write lands, see Landing.
 		landing func() (done func(landed bool), err error)
+
+		// kept makes the base one the file is only to be kept against:
+		// the write lands over the file whatever it holds, and is
+		// refused with ErrConfigDeleted when the file is gone.
+		kept bool
 	}
 )
 
@@ -37,6 +42,11 @@ var (
 	// ErrConfigChanged is a write refused because the configuration file
 	// is no longer the Base it was checked against.
 	ErrConfigChanged = errors.New("the configuration changed while the write was checked")
+
+	// ErrConfigDeleted is a write refused because the configuration file
+	// it was loaded from is gone: the object was deleted meanwhile, and
+	// the write would create it again.
+	ErrConfigDeleted = errors.New("the configuration was deleted while the command ran, as by a delete of the object")
 
 	// installLockTimeout bounds the wait for the lock of a configuration
 	// file, which its holders keep for a rename and a sync.
@@ -138,7 +148,13 @@ func installSync(src, dst string, base *Base, syncDst bool) error {
 		return err
 	}
 	defer unlock()
-	if base != nil {
+	if base != nil && base.kept {
+		if _, err := os.Stat(dst); errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("%w: %s is not written", ErrConfigDeleted, dst)
+		} else if err != nil {
+			return err
+		}
+	} else if base != nil {
 		current, err := ReadBase(dst)
 		if err != nil {
 			return err
@@ -187,4 +203,54 @@ func InstallFile(src, dst string) error {
 // config managers of every object.
 func InstallSyncedFile(src, dst string) error {
 	return installSync(src, dst, nil, false)
+}
+
+// keptBase is the base of a write of a configuration loaded from its file:
+// the write lands whatever the file holds now, but not once it is gone.
+//
+// A command loads the configuration, works, and writes the whole file. A
+// delete of the object landing in between removed the file, and the write
+// created it again, with the id of the object deleted: an object back on
+// this node alone when the daemon was still deleting it, on every node
+// otherwise.
+func keptBase() *Base {
+	return &Base{exists: true, kept: true}
+}
+
+// RemoveFile removes the configuration file at p, under the lock every
+// writer of p takes: a write checking that the file is still there, to land
+// over it, and the removal are then one after the other, never the removal
+// between the check and the write. A file already gone is no error.
+func RemoveFile(p string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), installLockTimeout)
+	defer cancel()
+	unlock, err := lock.Exclusive(ctx, installLockPath(p))
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// InstallEdit copies the edited copy src of the configuration file dst over
+// it, under the lock every writer of dst takes, and only while dst is still
+// there: an edit starts from the file, so a file gone since is an object
+// deleted during the edit, refused with ErrConfigDeleted.
+func InstallEdit(src, dst string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), installLockTimeout)
+	defer cancel()
+	unlock, err := lock.Exclusive(ctx, installLockPath(dst))
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if _, err := os.Stat(dst); errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%w: %s is not written", ErrConfigDeleted, dst)
+	} else if err != nil {
+		return err
+	}
+	return file.Copy(src, dst)
 }

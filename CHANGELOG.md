@@ -25,6 +25,25 @@ says the actions an upgrade needs under **Upgrade**.
   unprovision keeps the metadata and the configuration of the resource,
   for a next attempt once the device is released.
 
+* **A configuration write no longer brings back an object deleted while
+  the command ran.** A command writing the configuration of an object
+  loads it, works, and writes the whole file: `om <path> key add <key>
+  --from <url>` fetches its value in between. A delete of the object
+  landing meanwhile removed the file, and the write created it again, with
+  the id of the object deleted. Written within 200 ms of the removal, the
+  object came back on that node alone: its instance monitor stayed
+  `deleted`, logging "have been deleted, we should die soon", the other
+  nodes refused its configuration, and a new delete was refused,
+  "orchestration ... already in progress", until an `om <path> delete
+  --local` on the node. Written later, the object came back on every node.
+  The local writes, `key add`, `key change`, `key remove`, `config update`,
+  `config edit` and the others, now fail when the configuration file they
+  loaded is gone, "the configuration was deleted while the command ran",
+  and create nothing; `config edit` keeps its changes in its edit copy, and
+  says where. A write over a configuration another command changed lands
+  as before, and so does the first write of a new object. The delete
+  removes the configuration file under the lock its writers take.
+
 ## 3.0.2
 
 ### Changed

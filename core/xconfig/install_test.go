@@ -1,15 +1,18 @@
 package xconfig
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/opensvc/om3/v3/core/rawconfig"
+	"github.com/opensvc/om3/v3/util/lock"
 )
 
 // A write given a base lands only over it: a file written, created or
@@ -174,4 +177,77 @@ func TestInstallSyncedFile(t *testing.T) {
 	require.Equal(t, "[DEFAULT]\nnew = 1\n", string(b))
 	_, err = os.Stat(src)
 	require.True(t, os.IsNotExist(err))
+}
+
+// A write of a configuration loaded from its file lands over the file
+// whatever it holds now, and never once the file is gone: the object was
+// deleted meanwhile, and the write would create it again.
+func TestInstallOverAFileKept(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "foo.conf")
+	newSrc := func() string {
+		src := filepath.Join(dir, ".foo.conf.tmp")
+		require.NoError(t, os.WriteFile(src, []byte("[DEFAULT]\nwritten = true\n"), 0600))
+		return src
+	}
+
+	require.NoError(t, os.WriteFile(dst, []byte("[DEFAULT]\nother = 1\n"), 0600))
+	require.NoError(t, install(newSrc(), dst, keptBase()), "a file changed meanwhile is written over, as before")
+	b, err := os.ReadFile(dst)
+	require.NoError(t, err)
+	assert.Equal(t, "[DEFAULT]\nwritten = true\n", string(b))
+
+	require.NoError(t, RemoveFile(dst))
+	err = install(newSrc(), dst, keptBase())
+	assert.ErrorIs(t, err, ErrConfigDeleted)
+	assert.NoFileExists(t, dst, "the file removed is not created again")
+
+	require.NoError(t, install(newSrc(), dst, nil), "a write with no base creates the file, as the one of a new object")
+	assert.FileExists(t, dst)
+}
+
+// The removal of a configuration file waits for the lock its writers take,
+// and a file already gone is no error.
+func TestRemoveFile(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "foo.conf")
+	require.NoError(t, os.WriteFile(dst, []byte("[DEFAULT]\n"), 0600))
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	unlock, err := lock.Exclusive(ctx, installLockPath(dst))
+	require.NoError(t, err)
+	done := make(chan error, 1)
+	go func() { done <- RemoveFile(dst) }()
+	select {
+	case err := <-done:
+		unlock()
+		t.Fatalf("the removal did not wait for the lock of the file: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	assert.FileExists(t, dst)
+	unlock()
+	require.NoError(t, <-done)
+	assert.NoFileExists(t, dst)
+
+	require.NoError(t, RemoveFile(dst), "a file already gone")
+}
+
+// The copy of an edit is installed over the file edited only while that
+// file is there.
+func TestInstallEdit(t *testing.T) {
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "foo.conf")
+	src := dst + ".tmp"
+	require.NoError(t, os.WriteFile(dst, []byte("[DEFAULT]\n"), 0600))
+	require.NoError(t, os.WriteFile(src, []byte("[DEFAULT]\nedited = true\n"), 0600))
+	require.NoError(t, InstallEdit(src, dst))
+	b, err := os.ReadFile(dst)
+	require.NoError(t, err)
+	assert.Equal(t, "[DEFAULT]\nedited = true\n", string(b))
+
+	require.NoError(t, RemoveFile(dst))
+	assert.ErrorIs(t, InstallEdit(src, dst), ErrConfigDeleted)
+	assert.NoFileExists(t, dst)
+	assert.FileExists(t, src, "the copy edited is left to its caller")
 }
