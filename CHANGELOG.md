@@ -25,6 +25,14 @@ says the actions an upgrade needs under **Upgrade**.
   unprovision keeps the metadata and the configuration of the resource,
   for a next attempt once the device is released.
 
+* **A parent `n/a` no longer holds its children.** A child waits for its
+  parents before its start or its provision, and went on only for a parent
+  `up`. A parent whose avail is `n/a`, as one whose only resource is tagged
+  `noaction`, a cluster vip on the node address of a single-node cluster,
+  held its children for ever: "wait parents because ... avail status is
+  n/a", the provision or the start never ending. A parent `n/a` now counts
+  as started, as in 2.1.
+
 * **The installed keys of a volume of a drbd pool are checked.** A `volume`
   resource checks the keys it installs at each status: the mode and the
   owner of the volume root, the stores and keys missing. Since 3.0.0 these

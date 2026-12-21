@@ -371,7 +371,7 @@ func (t *Manager) provisioningLeader() string {
 	return leader
 }
 
-// areParentsUp says the parents of the instance of node are up, or of an
+// areParentsUp says the parents of the instance of node are up, n/a, or of an
 // undefined status, as the wait for the parents tells. A peer whose parents
 // are not known yet, as one publishing none while the object has parents,
 // is not counted up.
@@ -388,7 +388,7 @@ func (t *Manager) areParentsUp(node string) bool {
 		return false
 	}
 	for _, availStatus := range parents {
-		if !availStatus.Is(status.Up, status.Undef) {
+		if !isParentAvailable(availStatus) {
 			return false
 		}
 	}
