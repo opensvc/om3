@@ -61,8 +61,13 @@ func (a *DaemonAPI) DeleteObjectDataKey(ctx echo.Context, namespace string, kind
 			return JSONProblemf(ctx, http.StatusInternalServerError, "Request peer", "%s: %s", nodename, err)
 		} else if len(resp.Body) > 0 {
 			return ctx.JSONBlob(resp.StatusCode(), resp.Body)
+		} else {
+			// The key is removed there: a 204, which has no body.
+			return ctx.NoContent(resp.StatusCode())
 		}
 	}
 
-	return nil
+	// No node holds the object: say so rather than answering a 200 status
+	// with an empty body, which reads as a key removed.
+	return JSONProblemf(ctx, http.StatusNotFound, "Not found", "object not found: %s", p)
 }

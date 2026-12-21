@@ -85,8 +85,12 @@ func (a *DaemonAPI) PutObjectDataKey(ctx echo.Context, namespace string, kind na
 			return JSONProblemf(ctx, http.StatusInternalServerError, "Request peer", "%s: %s", nodename, err)
 		} else if len(resp.Body) > 0 {
 			return ctx.JSONBlob(resp.StatusCode(), resp.Body)
+		} else {
+			return ctx.NoContent(resp.StatusCode())
 		}
 	}
 
-	return nil
+	// No node holds the object: say so rather than answering a 200 status
+	// with an empty body, which reads as a key written.
+	return JSONProblemf(ctx, http.StatusNotFound, "Not found", "object not found: %s", p)
 }

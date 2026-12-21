@@ -69,7 +69,9 @@ says the actions an upgrade needs under **Upgrade**.
   configuration they had loaded: an object deleted while the value was
   received came back, and a write landing meanwhile was lost. They now
   answer 409, as the writes of the configuration do, and 404 when the
-  configuration is gone already.
+  configuration is gone already. The `POST`, `PUT` and `DELETE` of a key of
+  an object no node holds answer 404, where they answered a 200 status with
+  an empty body, and a `DELETE` served by a peer answers its 204.
 
 * **An instance whose configuration file comes back after its delete is
   deleted again.** A file written back by anything that had read it before

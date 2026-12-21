@@ -80,10 +80,14 @@ func (a *DaemonAPI) PostObjectDataKey(ctx echo.Context, namespace string, kind n
 			return JSONProblemf(ctx, http.StatusInternalServerError, "Request peer", "%s: %s", nodename, err)
 		} else if len(resp.Body) > 0 {
 			return ctx.JSONBlob(resp.StatusCode(), resp.Body)
+		} else {
+			return ctx.NoContent(resp.StatusCode())
 		}
 	}
 
-	return nil
+	// No node holds the object: say so rather than answering a 200 status
+	// with an empty body, which reads as a key written.
+	return JSONProblemf(ctx, http.StatusNotFound, "Not found", "object not found: %s", p)
 }
 
 func (a *DaemonAPI) CheckDataSize(ctx echo.Context) (bool, error) {
