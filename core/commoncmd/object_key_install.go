@@ -32,7 +32,7 @@ func objectKeyInstall(ctx context.Context, c *client.T, p naming.Path, nodename,
 		return nil, fmt.Errorf("%s: node %s: %w", p, nodename, err)
 	}
 	if resp.JSON200 == nil {
-		return nil, fmt.Errorf("%s: %w", p, nodeResponseError(nodename, resp, resp.Body))
+		return nil, objectProblemError(p, nodename, resp, resp.Body)
 	}
 	return *resp.JSON200, nil
 }

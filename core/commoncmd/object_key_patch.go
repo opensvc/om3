@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/opensvc/om3/v3/core/client"
@@ -87,6 +87,28 @@ func RunObjectDataPatch(selector string, data api.PatchDataKeys, wait bool, dura
 	return nil
 }
 
+// ObjectDataPatchPeer returns the function a key write of om runs for a
+// datastore with no instance on its node: the key operations patch returns
+// are applied through the api, by a node holding the object. The operations
+// are made once, whatever the number of datastores: their values may be read
+// from the standard input.
+func ObjectDataPatchPeer(patch func() (api.PatchDataKeys, error)) func(context.Context, *client.T, naming.Path) (any, error) {
+	var (
+		once sync.Once
+		data api.PatchDataKeys
+		err  error
+	)
+	return func(ctx context.Context, c *client.T, p naming.Path) (any, error) {
+		once.Do(func() {
+			data, err = patch()
+		})
+		if err != nil {
+			return nil, err
+		}
+		return nil, PatchObjectData(ctx, c, p, data, false, 0)
+	}
+}
+
 // PatchObjectData applies the key operations of data to the datastore p,
 // through the api, waiting for the configuration to reach every live node of
 // the object when wait is set.
@@ -100,29 +122,11 @@ func PatchObjectData(ctx context.Context, c *client.T, p naming.Path, data api.P
 	if err != nil {
 		return err
 	}
-	switch {
-	case resp.JSON200 != nil:
-		PrintKeysWarnings(p, resp.JSON200.Warnings)
-		return nil
-	case resp.JSON408 != nil:
-		return fmt.Errorf("%s: %s", p, resp.JSON408.Detail)
-	case resp.JSON409 != nil:
-		return fmt.Errorf("%s: %s", p, resp.JSON409.Detail)
-	case resp.StatusCode() == http.StatusNotFound:
-		return fmt.Errorf("%s: not found", p)
-	case resp.JSON400 != nil:
-		return fmt.Errorf("%s: %s", p, resp.JSON400.Detail)
-	case resp.JSON401 != nil:
-		return fmt.Errorf("%s: %s", p, resp.JSON401.Detail)
-	case resp.JSON403 != nil:
-		return fmt.Errorf("%s: %s", p, resp.JSON403.Detail)
-	case resp.JSON413 != nil:
-		return fmt.Errorf("%s: %s", p, resp.JSON413.Detail)
-	case resp.JSON500 != nil:
-		return fmt.Errorf("%s: %s", p, resp.JSON500.Detail)
-	default:
-		return fmt.Errorf("%s: unexpected response: %s", p, resp.Status())
+	if resp.JSON200 == nil {
+		return objectProblemError(p, "", resp, resp.Body)
 	}
+	PrintKeysWarnings(p, resp.JSON200.Warnings)
+	return nil
 }
 
 // PrintKeysWarnings prints what a key write warns of, the keys written: the

@@ -2,8 +2,6 @@ package oxcmd
 
 import (
 	"context"
-	"fmt"
-	"net/http"
 
 	"github.com/opensvc/om3/v3/core/client"
 	"github.com/opensvc/om3/v3/core/commoncmd"
@@ -55,7 +53,7 @@ func (t *CmdObjectKeyList) Run(kind string) error {
 		}
 	}
 	return output.Renderer{
-		DefaultOutput: "tab=OBJECT:object,NODE:node,NAME:name,SIZE:size",
+		DefaultOutput: commoncmd.KeyListOutput,
 		Output:        t.Output,
 		Sort:          t.Sort,
 		Color:         t.Color,
@@ -65,26 +63,5 @@ func (t *CmdObjectKeyList) Run(kind string) error {
 }
 
 func (t *CmdObjectKeyList) RunForPath(ctx context.Context, c *client.T, path naming.Path) (api.DataKeyListItems, error) {
-	var filter *string
-	if t.Match != "" {
-		filter = &t.Match
-	}
-	response, err := c.GetObjectDataKeysWithResponse(ctx, api.InPathNamespace(path.Namespace), api.InPathKind(path.Kind), api.InPathName(path.Name), &api.GetObjectDataKeysParams{Filter: filter})
-	if err != nil {
-		return nil, err
-	}
-	switch response.StatusCode() {
-	case http.StatusOK:
-		return response.JSON200.Items, nil
-	case http.StatusBadRequest:
-		return nil, fmt.Errorf("%s: %s", path, *response.JSON400)
-	case http.StatusUnauthorized:
-		return nil, fmt.Errorf("%s: %s", path, *response.JSON401)
-	case http.StatusForbidden:
-		return nil, fmt.Errorf("%s: %s", path, *response.JSON403)
-	case http.StatusInternalServerError:
-		return nil, fmt.Errorf("%s: %s", path, *response.JSON500)
-	default:
-		return nil, fmt.Errorf("%s: unexpected response: %s", path, response.Status())
-	}
+	return commoncmd.ObjectDataKeys(ctx, c, path, t.Match)
 }
