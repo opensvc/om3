@@ -25,6 +25,16 @@ says the actions an upgrade needs under **Upgrade**.
   unprovision keeps the metadata and the configuration of the resource,
   for a next attempt once the device is released.
 
+* **The installed keys of a volume of a drbd pool are checked.** A `volume`
+  resource checks the keys it installs at each status: the mode and the
+  owner of the volume root, the stores and keys missing. Since 3.0.0 these
+  checks ran only on a volume whose status was exactly up or warn, and a
+  volume with standby resources, as the drbd devices of a volume of a drbd
+  pool, is "standby up with up" once mounted, which reads as up. The checks
+  never ran on such a volume, and the same service warned on a 1-node
+  cluster and not on a 2-node one. They now run on it, and so does the
+  install of the keys, which the same test could skip.
+
 * **A configuration write no longer brings back an object deleted while
   the command ran.** A command writing the configuration of an object
   loads it, works, and writes the whole file: `om <path> key add <key>

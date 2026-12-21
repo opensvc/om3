@@ -204,10 +204,30 @@ func (t *T) CanInstall(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if st.Avail != status.Up {
-		return false, nil
-	}
-	return true, nil
+	return takesInstalledKeys(st.Avail), nil
+}
+
+// takesInstalledKeys says the volume of this avail is mounted here, so the
+// keys can be installed in it: up. A volume on standby resources, as the
+// drbd devices of a volume of a drbd pool, is standby up with up once its
+// filesystem is mounted. That avail is the one a status evaluated in this
+// process says, and it reads as up once marshaled, so it counts as up.
+//
+// A volume warn is not known mounted: its avail is warn with its filesystem
+// down over a disk up, or with a device whose reservation another node
+// holds. An install would write the keys in the directory under the mount
+// point, where the mount hides them, or to a device the node can not write.
+// The start of the volume installs them.
+func takesInstalledKeys(avail status.T) bool {
+	return avail.Is(status.Up, status.StandbyUpWithUp)
+}
+
+// holdsInstalledKeys says the keys installed in the volume of this avail
+// are checked: where they can be installed, and on a volume warn, whose
+// checks only read, as fs.host checks them on a filesystem mounted only
+// (df15e08a5).
+func holdsInstalledKeys(avail status.T) bool {
+	return takesInstalledKeys(avail) || avail == status.Warn
 }
 
 func (t *T) Status(ctx context.Context) status.T {
@@ -239,7 +259,7 @@ func (t *T) Status(ctx context.Context) status.T {
 		}
 		return status.Down
 	}
-	if data.Avail.Is(status.Up, status.Warn) {
+	if holdsInstalledKeys(data.Avail) {
 		// The installed keys are files of the volume, there only while
 		// it is up, as a standby or down volume is not mounted.
 		t.DataRecv.Status()
