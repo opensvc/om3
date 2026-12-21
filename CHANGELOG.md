@@ -9,7 +9,64 @@ says the actions an upgrade needs under **Upgrade**.
 
 ## 3.0.3
 
+### Changed
+
+* **`om <path> key list` lists the keys as `ox` does.** It prints a row per
+  key, `OBJECT NODE NAME SIZE`, and its machine formats a `DataKeyList` of
+  `{object, node, name, size}` items. It asks the daemon, which knows the
+  objects of the other nodes, and reads the configuration files of the node
+  itself only with the daemon down.
+
+  **Upgrade:** `om <path> key list` printed the bare key names, and in the
+  machine formats an entry per object, `{nodename, path, data}`, `data`
+  being the names. A script reading either reads the `name` of the items
+  instead, as `om <path> key list -o tab=name` prints them.
+
+* **`om <path> config validate` lists the alerts as `ox` does.** It prints
+  `LEVEL PATH NODE DRIVER KEY KIND COMMENT`, the node being the one that
+  validated, and its machine formats a `ConfigAlertList` of `{level, path,
+  node, driver, key, kind, comment}` items, for the objects of the node and
+  the ones of the other nodes alike, with or without the daemon.
+
+  **Upgrade:** `om <path> config validate` printed no `NODE` column, and
+  its machine formats a bare list of alerts, whose `key` and `driver` were
+  objects. A script reading them reads the `items` of the list instead,
+  whose `key` and `driver` are texts, as `env.foo` and `fs.ext4`.
+
+* **The errors the daemon answers to the key and configuration commands
+  read as the local ones.** They print "<path>: <what is wrong>", with the
+  node when the request was for one, and no longer the status code and the
+  name of the operation that failed, as "[404] DecodeKey:". A key that does
+  not exist is "<path>: key <name> does not exist" for `om` and `ox`, read
+  in a file or through the daemon. `ox <path> config validate` of an object
+  no node knows fails with "<path>: object not found" and the exit code 2,
+  as the other commands do, where it said "no instance of <path> on *".
+
 ### Fixed
+
+* **The key and configuration commands of `om` work on an object held by
+  other nodes only.** On a node with no instance of the object, a `cfg` or
+  a `sec` whose `nodes` names other nodes, `om <path> key list`, `key
+  decode`, `key add`, `key change`, `key remove`, `key rename`, `key edit`,
+  `config mtime` and `config validate` failed with "local expand object
+  selection: object not found", for an object `om <path> config show` and
+  `ox` did find, where 2.1 relayed `keys`, `decode` and `validate config`
+  to a node holding the object. A selection of several objects, as `om
+  'ns/cfg/*' key list`, silently left such objects out. These commands now
+  reach the object through the daemon: a read is answered and a write is
+  done by a node holding it, and `config validate` lists the alerts of
+  these nodes. An object with an instance on the node is still read and
+  written in its file, with or without the daemon. `om <path> key install`
+  with no `--node` stays an install on the node it runs on: with no
+  instance there, it says so, and `--node` names the nodes to install on.
+
+* **A command for the instance of this node says when the object has none
+  here.** A command acting on the files of the node, as `om <path> config
+  update --local`, given an object the cluster knows with no instance on the
+  node, fails with "<path>: no instance on this node" and the exit code 3.
+  An object no node knows fails with "<path>: object not found" and the
+  exit code 2. Both said "local expand object selection: object not found",
+  naming no object.
 
 * **A drbd resource is taken down without a forced detach of its disk.**
   The shutdown, the unprovision and the undo of a provision that failed
