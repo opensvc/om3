@@ -13,16 +13,13 @@ import (
 	"github.com/opensvc/om3/v3/util/file"
 )
 
-// DeleteSection deletes a resource section from object.
+// DeleteSection deletes sections from the configuration file of the object.
 //
-// TODO: Fix/verify following doc
-// If no resource selector is set, remove all etc, var and log
-// file belonging to the object.
-//
-// If a resource selector is set, only delete the corresponding
-// sections in the configuration file.
+// It is a change asked of the configuration, as the unset of a keyword, not
+// the delete of the object: it has no target state, so the write is refused
+// on an object being deleted or purged, see configWriteGuard.
 func (t *core) DeleteSection(ctx context.Context, rids ...string) error {
-	ctx = actioncontext.WithProps(ctx, actioncontext.Delete)
+	ctx = actioncontext.WithProps(ctx, actioncontext.Unset)
 	unlock, err := t.lockAction(ctx)
 	if err != nil {
 		return err
