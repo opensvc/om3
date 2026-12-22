@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/http2"
@@ -24,7 +25,7 @@ func ServeDaemonSocket(t *testing.T, handler http.Handler) {
 	require.NoError(t, os.MkdirAll(filepath.Dir(sock), 0o755))
 	ln, err := net.Listen("unix", sock)
 	require.NoError(t, err)
-	srv := &http.Server{Handler: h2c.NewHandler(handler, &http2.Server{})}
+	srv := &http.Server{Handler: h2c.NewHandler(handler, &http2.Server{}), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
 }
