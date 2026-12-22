@@ -67,13 +67,6 @@ func (t T) doAsyncNodes() error {
 	if t.NodeSelector == "" {
 		return fmt.Errorf("a node selector expression is required")
 	}
-	nodenames, err := nodeselector.New(t.NodeSelector, nodeselector.WithClient(c)).Expand()
-	if err != nil {
-		return err
-	}
-	if len(nodenames) == 0 {
-		return fmt.Errorf("no node matching %s", t.NodeSelector)
-	}
 	var (
 		ctx    context.Context
 		cancel context.CancelFunc
@@ -86,6 +79,15 @@ func (t T) doAsyncNodes() error {
 		ctx, cancel = context.WithCancel(context.Background())
 	}
 	defer cancel()
+	// The client has no timeout, for the waits: the selection of the nodes
+	// is bounded by the time of the action, as its submission is.
+	nodenames, err := nodeselector.New(t.NodeSelector, nodeselector.WithClient(c), nodeselector.WithContext(ctx)).Expand()
+	if err != nil {
+		return err
+	}
+	if len(nodenames) == 0 {
+		return fmt.Errorf("no node matching %s", t.NodeSelector)
+	}
 
 	// A result per node, each written by the goroutine of its node only.
 	rs := make(nodeAsyncResults, len(nodenames))
@@ -131,7 +133,7 @@ func (t T) doAsyncNodes() error {
 			}
 		}
 		if len(ids) > 0 {
-			orchestrationLogs, err := actionlogs.StartOrchestrationLogs(c, ids, t.Output)
+			orchestrationLogs, err := actionlogs.StartOrchestrationLogs(ctx, c, ids, t.Output)
 			if err != nil {
 				_, _ = fmt.Fprintln(os.Stderr, err)
 			}

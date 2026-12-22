@@ -520,7 +520,7 @@ func (t T) DoAsync() error {
 	// waits for its end.
 	if (t.Wait || t.Follow) && err == nil {
 		if t.Follow {
-			orchestrationLogs, e := actionlogs.StartOrchestrationLogs(c, []uuid.UUID{orchestrationID}, t.Output)
+			orchestrationLogs, e := actionlogs.StartOrchestrationLogs(ctx, c, []uuid.UUID{orchestrationID}, t.Output)
 			if e != nil {
 				_, _ = fmt.Fprintln(os.Stderr, e)
 			}
@@ -562,7 +562,19 @@ func (t T) DoRemote() error {
 	if err != nil {
 		return err
 	}
-	nodenames, err := nodeselector.New(t.NodeSelector, nodeselector.WithClient(c)).Expand()
+	// The selection of the nodes is bounded as the wait is: the client has
+	// no timeout of its own.
+	var (
+		ctx    context.Context
+		cancel context.CancelFunc
+	)
+	if t.WaitDuration > 0 {
+		ctx, cancel = context.WithTimeout(context.Background(), t.WaitDuration)
+	} else {
+		ctx, cancel = context.WithCancel(context.Background())
+	}
+	defer cancel()
+	nodenames, err := nodeselector.New(t.NodeSelector, nodeselector.WithClient(c), nodeselector.WithContext(ctx)).Expand()
 	if err != nil {
 		return err
 	}
@@ -575,9 +587,8 @@ func (t T) DoRemote() error {
 	requesterSessionID := xsession.SessionID().UUID()
 
 	var (
-		cancel context.CancelFunc
-		errs   error
-		waitC  chan error
+		errs  error
+		waitC chan error
 
 		// wait is the end of the execs waited for, which --follow needs
 		// to know when to stop streaming their logs.
@@ -588,16 +599,6 @@ func (t T) DoRemote() error {
 		waitErrs = make(map[string]error)
 	)
 
-	ctx := context.Background()
-
-	if t.WaitDuration > 0 {
-		ctx, cancel = context.WithTimeout(context.Background(), t.WaitDuration)
-		defer cancel()
-	} else {
-		ctx, cancel = context.WithCancel(context.Background())
-		defer cancel()
-	}
-
 	if wait {
 		waitC = make(chan error, count)
 	}
@@ -606,7 +607,7 @@ func (t T) DoRemote() error {
 	if t.Follow && len(nodenames) > 0 {
 		// Opened before the action is asked, so the stream has its first
 		// entries.
-		if sessionLogs, err = actionlogs.StartSessionLogs(c, nodenames, requesterSessionID, t.Output); err != nil {
+		if sessionLogs, err = actionlogs.StartSessionLogs(ctx, c, nodenames, requesterSessionID, t.Output); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 		}
 	}

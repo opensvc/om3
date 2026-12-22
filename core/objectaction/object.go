@@ -838,7 +838,7 @@ func (t T) DoAsync() error {
 			}
 		}
 		if len(ids) > 0 {
-			orchestrationLogs, err := actionlogs.StartOrchestrationLogs(c, ids, t.Output)
+			orchestrationLogs, err := actionlogs.StartOrchestrationLogs(ctx, c, ids, t.Output)
 			if err != nil {
 				_, _ = fmt.Fprintln(os.Stderr, err)
 			}
@@ -1044,7 +1044,7 @@ func (t T) DoRemote() error {
 			l = append(l, n)
 		}
 		slices.Sort(l)
-		if sessionLogs, err = actionlogs.StartSessionLogs(c, l, requesterSessionID, t.Output); err != nil {
+		if sessionLogs, err = actionlogs.StartSessionLogs(ctx, c, l, requesterSessionID, t.Output); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 		}
 	}

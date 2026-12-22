@@ -253,6 +253,12 @@ says the actions an upgrade needs under **Upgrade**.
   action was done, then the monitor `--watch` starts read a stream that was
   not there, and the command printed a stack trace. It now prints the error.
 
+* **`--time` bounds the start of a `--follow` too.** The logs `--follow`
+  streams were requested with no time limit, so a daemon accepting the
+  request and not answering held the command for ever, whatever `--time`,
+  for the node, object and instance actions alike. The same goes for the
+  selection of the nodes `--node` names, for the actions submitted to nodes.
+
 ## 3.0.2
 
 ### Changed

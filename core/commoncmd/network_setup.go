@@ -36,7 +36,7 @@ func NetworkSetup(ctx context.Context, c *client.T, nodenames, names []string, f
 	}
 	// Opened before the setups are asked, so the stream has their first
 	// entries.
-	logs, err := actionlogs.StartSessionLogs(c, nodenames, sessionID, format)
+	logs, err := actionlogs.StartSessionLogs(ctx, c, nodenames, sessionID, format)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	}
