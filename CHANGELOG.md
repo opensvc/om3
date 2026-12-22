@@ -72,6 +72,10 @@ says the actions an upgrade needs under **Upgrade**.
   the monitor once the action is submitted, or waited for with `--wait`, as
   the object actions do.
 
+* **`om` and `ox` are built with Go 1.27.5.** The patch releases of Go since
+  1.26.0, and an update of `golang.org/x/net`, fix known vulnerabilities of
+  the code the api, its clients and the TLS certificates go through.
+
 ### Fixed
 
 * **The key and configuration commands of `om` work on an object held by
