@@ -1,0 +1,3 @@
+The commands run once before and after an action of the instance, whatever
+the resources it acts on. The error of a blocking trigger fails the action,
+the errors of the others do not. The resources run triggers of their own.

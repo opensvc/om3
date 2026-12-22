@@ -45,7 +45,7 @@ func VolDestroyWithRecursive() funcopt.O {
 func VolDestroyWithBusyRetries(count int) funcopt.O {
 	return funcopt.F(func(i interface{}) error {
 		t := i.(*volDestroyOpts)
-		t.BusyRetries = count
+		t.BusyRetries = max(count, 0)
 		return nil
 	})
 }

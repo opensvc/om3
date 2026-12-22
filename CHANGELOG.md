@@ -72,6 +72,51 @@ says the actions an upgrade needs under **Upgrade**.
   the monitor once the action is submitted, or waited for with `--wait`, as
   the object actions do.
 
+* **`om` and `ox` are built with Go 1.27.5.** The patch releases of Go since
+  1.26.0, and an update of `golang.org/x/net`, fix known vulnerabilities of
+  the code the api, its clients and the TLS certificates go through. The
+  images of a release are no longer published with a vulnerability `om` or
+  `ox` can call and a later version fixes.
+
+* **The triggers of the `DEFAULT` section run once around the action of the
+  instance, as in 2.1.** `pre_stop`, `blocking_pre_stop`, `post_stop` and
+  `blocking_post_stop`, and the ones of `start`, `provision`, `unprovision`
+  and `run`, set in the `DEFAULT` section of a svc or a vol, are the triggers
+  of the object: the pre ones run before the first resource, the post ones
+  after the last, once, whatever the resources the action selects, the
+  blocking one first as around a resource. A shutdown runs the stop ones.
+  The resources no longer inherit them: each resource setting none of its
+  own ran the `DEFAULT` one, so a `DEFAULT.pre_stop` ran once per resource,
+  and nothing ran around the action. A `blocking_pre_*` that fails stops
+  the action before any resource. A `blocking_post_*` that fails fails it,
+  a start or a provision being rolled back as on the error of a resource.
+  The others warn. The steps of another action run none: a rollback, the
+  stop ending a provision off the placement leader, the start and the stop
+  a provision and an unprovision do of the resources. They are keywords,
+  which `om <path> config doc --kw DEFAULT.pre_stop` documents, need the
+  root grant as the ones of a resource, and run with the environment of the
+  action and an empty `OPENSVC_RID`.
+
+  **Upgrade:** a service relying on the inheritance, a trigger set in
+  `DEFAULT` for every resource to run, sets it in the section of each
+  resource instead. A trigger left in `DEFAULT` runs once per action, on a
+  start or a stop of some resources too, as the restart of a resource by
+  the daemon, and on every run of a task. Its blocking variants now fail
+  the action as a whole.
+
+* **A service with a negative `priority` starts whatever `node.max_parallel`
+  says.** The daemon runs its actions at once, and does not count them. On a
+  node booting with no cluster nameserver answering, the starts waiting for
+  their dns record, with `wait_dns`, could hold every slot, the service
+  running the nameservers queued behind them: they ended `start failed`, and
+  nothing started them again. The priority only orders the actions waiting,
+  so a smaller one was no help once the slots were taken. 0 and above order
+  the actions as before.
+
+  **Upgrade:** set `priority = -1` on the service running the cluster
+  nameservers. Setting a negative priority through the api, or unsetting one,
+  requires the root grant, where the prioritizer one was enough.
+
 ### Fixed
 
 * **The key and configuration commands of `om` work on an object held by
@@ -258,6 +303,24 @@ says the actions an upgrade needs under **Upgrade**.
   request and not answering held the command for ever, whatever `--time`,
   for the node, object and instance actions alike. The same goes for the
   selection of the nodes `--node` names, for the actions submitted to nodes.
+
+* **A shutdown of an instance runs the stop triggers of its resources.**
+  `pre_stop`, `blocking_pre_stop`, `post_stop` and `blocking_post_stop` ran
+  on a stop and not on a shutdown, as the ones of a node reboot, a `node
+  drain`, a `daemon shutdown` and an `instance shutdown`, with nothing said
+  in the logs. They run on both, as in 2.1.
+
+  **Upgrade:** a `blocking_pre_stop` or a `blocking_post_stop` that fails
+  now fails the shutdown of the instance, as it fails its stop. Check that
+  these commands do not depend on what a node going down no longer has.
+
+* **An action with `--watch` that nobody took does not start the monitor.**
+  Refused by every node or object, or with a selector matching none, with
+  `--ignore-not-found` too, it started the monitor all the same, which
+  cleared the screen the refusals were said on, and never ended. The command
+  ends as without `--watch`. It starts the monitor only when a node or an
+  object took the action, the refusals of the others said first, for the
+  node, object and instance actions alike.
 
 ## 3.0.2
 

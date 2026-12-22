@@ -18,7 +18,7 @@ func TestDoRemoteWithoutRemoteFunc(t *testing.T) {
 		WithRemoteNodes("node1"),
 		WithLocalFunc(func() (any, error) { return nil, nil }),
 	)
-	err := a.DoRemote()
+	_, err := a.DoRemote()
 	require.ErrorIs(t, err, ErrNoRemoteFunc)
 	assert.NotContains(t, err.Error(), "RemoteFunc")
 	assert.ErrorIs(t, a.Do(), ErrNoRemoteFunc, "the node selector routes the action to the nodes")

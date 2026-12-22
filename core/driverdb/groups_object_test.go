@@ -155,6 +155,8 @@ func TestKeywordGroupsOfObjectsPinned(t *testing.T) {
 		{naming.KindSvc, "DEFAULT", "monitor_action", "ha"},
 		{naming.KindSvc, "DEFAULT", "start_timeout", "timeouts"},
 		{naming.KindSvc, "DEFAULT", "status_schedule", "scheduling"},
+		{naming.KindSvc, "DEFAULT", "pre_stop", "action_triggers"},
+		{naming.KindVol, "DEFAULT", "blocking_post_provision", "action_triggers"},
 		{naming.KindSvc, "", "pg_cpus", "pg"},
 		{naming.KindVol, "DEFAULT", "pool", "volume"},
 		{naming.KindNscfg, "claim", "limit", "claim"},

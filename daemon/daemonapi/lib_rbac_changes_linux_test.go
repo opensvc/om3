@@ -427,3 +427,101 @@ parallel = true
 	}
 	assert.NotContains(t, err.Error(), "subset#container:g1", "a namespace administrator sets the parallel start of a subset")
 }
+
+// A trigger of the DEFAULT section is the trigger of the object, run once
+// around the action of its instance: a command of the node, root's to write
+// as the trigger of a resource is, written, unset, or moved through the
+// reference it holds. The resources take no trigger from it, so the refusal
+// names the DEFAULT keyword, and adding a resource under it changes nothing
+// the resource runs.
+func TestATriggerOfTheDefaultSectionRequiresTheRootGrant(t *testing.T) {
+	knownNodes(t)
+	const plain = `
+nodes = *
+
+[env]
+cmd = /bin/true
+
+[container#1]
+type = oci
+image = ghcr.io/opensvc/pause
+`
+	const from = `
+nodes = *
+pre_stop = {env.cmd}
+
+[env]
+cmd = /bin/true
+
+[container#1]
+type = oci
+image = ghcr.io/opensvc/pause
+`
+	for _, option := range []string{
+		"blocking_post_provision", "blocking_post_run", "blocking_post_start", "blocking_post_stop", "blocking_post_unprovision",
+		"blocking_pre_provision", "blocking_pre_run", "blocking_pre_start", "blocking_pre_stop", "blocking_pre_unprovision",
+		"post_provision", "post_run", "post_start", "post_stop", "post_unprovision",
+		"pre_provision", "pre_run", "pre_start", "pre_stop", "pre_unprovision",
+	} {
+		err := write(t, plain, "\n"+option+" = /bin/evil\n"+plain)
+		require.Error(t, err, option)
+		assert.ErrorContains(t, err, "triggers require the root grant", option)
+		assert.NotContains(t, err.Error(), "inherited from", option)
+		assert.Error(t, write(t, plain, "\n"+option+"@"+hostname.Hostname()+" = /bin/evil\n"+plain), "%s scoped", option)
+	}
+
+	assert.Error(t, write(t, from, plain), "the trigger root wrote is unset")
+
+	err := write(t, from, `
+nodes = *
+pre_stop = {env.cmd}
+
+[env]
+cmd = /bin/evil
+
+[container#1]
+type = oci
+image = ghcr.io/opensvc/pause
+`)
+	require.Error(t, err, "the trigger now runs something else, though nobody wrote the trigger")
+	assert.ErrorContains(t, err, "triggers require the root grant")
+
+	assert.NoError(t, write(t, from, from+"\n[container#2]\ntype = oci\nimage = ghcr.io/opensvc/pause\n"),
+		"a resource added under the trigger of the object inherits no trigger")
+	assert.NoError(t, write(t, from, from+"\n[env]\nunrelated = 1\n"),
+		"an env keyword no trigger reads")
+}
+
+// A negative priority has the actions of the object ignore node.max_parallel:
+// the prioritizer grant opens the others only, whatever way the value changes.
+func TestANegativePriorityRequiresTheRootGrant(t *testing.T) {
+	knownNodes(t)
+	conf := func(prio, ref string) *xconfig.T {
+		s := "\nnodes = *\n"
+		if prio != "" {
+			s += "priority = " + prio + "\n"
+		}
+		return configOf(t, s+"\n[env]\nprio = "+ref+"\n")
+	}
+	prioritizer := rbac.Grants{rbac.NewGrant(rbac.RoleAdmin, "test"), rbac.GrantPrioritizer}
+	for name, c := range map[string]struct {
+		from, to *xconfig.T
+		denied   bool
+	}{
+		"set to 0":                         {conf("", "1"), conf("0", "1"), false},
+		"set to -1":                        {conf("", "1"), conf("-1", "1"), true},
+		"unset from -1":                    {conf("-1", "1"), conf("", "1"), true},
+		"raised from -1 to 0":              {conf("-1", "1"), conf("0", "1"), false},
+		"-1 kept, another keyword changed": {conf("-1", "1"), conf("-1", "2"), false},
+		"a reference to 1":                 {conf("", "1"), conf("{env.prio}", "1"), false},
+		"a reference to -1":                {conf("", "-1"), conf("{env.prio}", "-1"), true},
+		"the reference moved to -1":        {conf("{env.prio}", "1"), conf("{env.prio}", "-1"), true},
+	} {
+		err := configRbacChanges(prioritizer, naming.KindSvc, c.from, c.to)
+		if c.denied {
+			assert.ErrorContains(t, err, "a negative priority requires the root grant", name)
+		} else {
+			assert.NoError(t, err, name)
+		}
+	}
+}

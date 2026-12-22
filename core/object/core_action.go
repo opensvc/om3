@@ -28,6 +28,7 @@ import (
 	"github.com/opensvc/om3/v3/core/resourceset"
 	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/core/statusbus"
+	"github.com/opensvc/om3/v3/core/trigger"
 	"github.com/opensvc/om3/v3/core/xerrors"
 	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/util/args"
@@ -776,6 +777,20 @@ func (t *actor) doAction(ctx context.Context, fn resourceset.DoFunc) error {
 		}
 	}
 
+	// The triggers of the DEFAULT section run once around the action, as
+	// in v2: before the checks that may abort a start and before the first
+	// resource, then after the last one. A selection that selects nothing
+	// has no action to run them around.
+	runsTriggers := action.Triggers != "" && (resourceSelector.IsZero() || len(resources) > 0)
+	if runsTriggers {
+		if err := t.actionTriggers(ctxWithTimeout, trigger.Pre); err != nil {
+			t.log.Errorf("%s", err)
+			_, _ = t.statusEval(ctxWithTimeout)
+			t.announceFailure(ctxWithTimeout)
+			return err
+		}
+	}
+
 	// Pre action resource evaluation.
 	// For action requirements like fs#1(up)
 	var evaluated sync.Map
@@ -861,6 +876,15 @@ func (t *actor) doAction(ctx context.Context, fn resourceset.DoFunc) error {
 		}
 	}
 	releaseSyncs()
+	if runsTriggers && (actionErr == nil || errors.Is(actionErr, resource.ErrBarrier)) {
+		// A blocking post trigger that fails fails the action, as the
+		// error of a resource does: a start and a provision are rolled
+		// back.
+		if err := t.actionTriggers(ctxWithTimeout, trigger.Post); err != nil {
+			t.log.Errorf("%s", err)
+			actionErr = err
+		}
+	}
 	if err := actionErr; errors.Is(err, resource.ErrBarrier) {
 		// pass
 	} else if err != nil {

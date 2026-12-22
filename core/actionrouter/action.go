@@ -115,10 +115,15 @@ type (
 	}
 
 	// Actioner is the interface implemented by nodeaction.T and objectaction.T
+	//
+	// DoRemote, DoLocal and DoAsync do the action, and say whether somebody
+	// took it, an error or not: a node or an object accepted it, or it ran,
+	// be it to fail. Nobody took an action every one refused, nor one whose
+	// selector matches none, which is no error when it is to be ignored.
 	Actioner interface {
-		DoRemote() error
-		DoLocal() error
-		DoAsync() error
+		DoRemote() (taken bool, err error)
+		DoLocal() (taken bool, err error)
+		DoAsync() (taken bool, err error)
 		HasLocal() bool
 		Options() T
 	}
@@ -150,25 +155,35 @@ func (t Result) Unstructured() map[string]any {
 // Do is the switch method between local, remote or async mode.
 // If Watch is set, end up starting a monitor on the selected objects.
 func Do(t Actioner) error {
-	var errs error
+	var (
+		taken bool
+		errs  error
+	)
 	o := t.Options()
 	switch {
 	case o.NodeSelector != "":
-		errs = t.DoRemote()
+		taken, errs = t.DoRemote()
 	case t.HasLocal() && (o.Local || o.DefaultIsLocal || o.RID != "" || o.Subset != "" || o.Tag != ""):
-		errs = t.DoLocal()
+		taken, errs = t.DoLocal()
 	case o.Target != "":
-		errs = t.DoAsync()
+		taken, errs = t.DoAsync()
 	case !clientcontext.IsRemote() && t.HasLocal():
-		errs = t.DoLocal()
+		taken, errs = t.DoLocal()
 	default:
 		// post action on context endpoint
-		errs = t.DoRemote()
+		taken, errs = t.DoRemote()
 	}
-	if o.Watch {
-		errs = errors.Join(errs, Watch(o))
+	if !o.Watch || !taken {
+		// An action nobody took changes nothing to watch: every node or
+		// object refused it, or the selector matched none. What it said
+		// is left on the screen, which the monitor, with no end of its
+		// own, clears.
+		return errs
 	}
-	return errs
+	if errs != nil {
+		_, _ = fmt.Fprintln(os.Stderr, errs)
+	}
+	return errors.Join(errs, Watch(o))
 }
 
 // Watch runs the event-driven monitor on the objects selected, until it is

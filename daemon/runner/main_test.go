@@ -103,6 +103,11 @@ func TestItemBefore(t *testing.T) {
 // function returned is called.
 func startBlockedRunner(t *testing.T) (*T, func()) {
 	t.Helper()
+	return startBlockedRunnerLoggingTo(t, &syncBuffer{})
+}
+
+func startBlockedRunnerLoggingTo(t *testing.T, logs *syncBuffer) (*T, func()) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	bus := pubsub.NewBus(t.Name())
@@ -110,7 +115,7 @@ func startBlockedRunner(t *testing.T) (*T, func()) {
 	bus.Start(ctx)
 
 	r := New(pubsub.WithQueueSize(100))
-	r.log = plog.NewLogger(zerolog.New(&syncBuffer{}))
+	r.log = plog.NewLogger(zerolog.New(logs))
 	r.SetMaxRunning(1)
 	r.SetInterval(10 * time.Millisecond)
 	require.NoError(t, r.Start(ctx))
@@ -228,4 +233,43 @@ func TestClampMaxRunning(t *testing.T) {
 	r := New(pubsub.WithQueueSize(10))
 	r.SetMaxRunning(4294967296)
 	assert.Equal(t, int32(math.MaxInt32), r.maxRunning.Load(), "SetMaxRunning clamps")
+}
+
+// An action of a negative priority runs with every slot held, and holds none:
+// the starts waiting for their dns record held them all, the start of the
+// nameserver they were waiting for queued behind them.
+func TestANegativePriorityNeedsNoSlot(t *testing.T) {
+	var logs syncBuffer
+	r, release := startBlockedRunnerLoggingTo(t, &logs)
+
+	dnsUp := make(chan struct{})
+	hold := make(chan struct{})
+	dnsDone := make(chan error, 1)
+	go func() {
+		dnsDone <- r.Run(priority.T(-1), "dns: starting", func() error {
+			close(dnsUp)
+			<-hold
+			return nil
+		})
+	}()
+	select {
+	case <-dnsUp:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the action of a negative priority waits for a slot")
+	}
+	assert.Contains(t, logs.String(), "dns: starting: runs above the max running actions, its priority -1 being negative (1 running, max 1)")
+	assert.NotContains(t, logs.String(), "queued")
+
+	// 0 is the first of the queue, and waits.
+	wait := queueRecorded(r, []string{"a", "b"}, []priority.T{50, 0})
+	time.Sleep(50 * time.Millisecond)
+	assert.Equal(t, int32(1), r.running.Load(), "the action of a negative priority is not counted")
+
+	// The slot released serves the queue, the negative one still running.
+	release()
+	assert.Equal(t, []string{"b", "a"}, wait())
+
+	close(hold)
+	require.NoError(t, <-dnsDone)
+	require.Eventually(t, func() bool { return r.running.Load() == 0 }, time.Second, 5*time.Millisecond)
 }

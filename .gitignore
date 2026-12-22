@@ -7,6 +7,7 @@
 !**/*.conf
 !**/
 !**/text/**
+!.github/scripts/**
 !go.sum
 !go.mod
 !LICENSE

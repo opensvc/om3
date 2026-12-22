@@ -1,0 +1,12 @@
+A command or script to execute once after the `start` action of the
+instance, after the last resource is started.
+
+Errors do not interrupt the action.
+
+It does not run after an action that failed.
+
+It runs whatever the resources the start selects, as the restart of a
+resource by the daemon. The start a `provision` does runs none.
+
+The resources do not inherit this trigger: a resource runs the `post_start`
+of its own section, around its own action.

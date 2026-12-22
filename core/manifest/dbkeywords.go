@@ -10,10 +10,15 @@ import (
 //go:embed text
 var fs embed.FS
 
+// The triggers of a resource are read in its section alone: the ones set in
+// the DEFAULT section are the triggers of the object, run once around the
+// action of the instance, as in v2. Inherited, they ran once for every
+// resource setting none of its own.
 var (
 	KWBlockingPostProvision = keywords.Keyword{
 		Attr:     "BlockingPostProvision",
 		Option:   "blocking_post_provision",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/blocking_post_provision"),
 		Group:    GroupTriggers.ID,
@@ -22,6 +27,7 @@ var (
 	KWBlockingPostRun = keywords.Keyword{
 		Attr:     "BlockingPostRun",
 		Option:   "blocking_post_run",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/blocking_post_run"),
 		Group:    GroupTriggers.ID,
@@ -30,6 +36,7 @@ var (
 	KWBlockingPostStart = keywords.Keyword{
 		Attr:     "BlockingPostStart",
 		Option:   "blocking_post_start",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/blocking_post_start"),
 		Group:    GroupTriggers.ID,
@@ -38,6 +45,7 @@ var (
 	KWBlockingPostStop = keywords.Keyword{
 		Attr:     "BlockingPostStop",
 		Option:   "blocking_post_stop",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/blocking_post_stop"),
 		Group:    GroupTriggers.ID,
@@ -46,6 +54,7 @@ var (
 	KWBlockingPostUnprovision = keywords.Keyword{
 		Attr:     "BlockingPostUnprovision",
 		Option:   "blocking_post_unprovision",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/blocking_post_unprovision"),
 		Group:    GroupTriggers.ID,
@@ -54,6 +63,7 @@ var (
 	KWBlockingPreProvision = keywords.Keyword{
 		Attr:     "BlockingPreProvision",
 		Option:   "blocking_pre_provision",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/blocking_pre_provision"),
 		Group:    GroupTriggers.ID,
@@ -62,6 +72,7 @@ var (
 	KWBlockingPreRun = keywords.Keyword{
 		Attr:     "BlockingPreRun",
 		Option:   "blocking_pre_run",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/blocking_pre_run"),
 		Group:    GroupTriggers.ID,
@@ -70,6 +81,7 @@ var (
 	KWBlockingPreStart = keywords.Keyword{
 		Attr:     "BlockingPreStart",
 		Option:   "blocking_pre_start",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/blocking_pre_start"),
 		Group:    GroupTriggers.ID,
@@ -78,6 +90,7 @@ var (
 	KWBlockingPreStop = keywords.Keyword{
 		Attr:     "BlockingPreStop",
 		Option:   "blocking_pre_stop",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/blocking_pre_stop"),
 		Group:    GroupTriggers.ID,
@@ -86,6 +99,7 @@ var (
 	KWBlockingPreUnprovision = keywords.Keyword{
 		Attr:     "BlockingPreUnprovision",
 		Option:   "blocking_pre_unprovision",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/blocking_pre_unprovision"),
 		Group:    GroupTriggers.ID,
@@ -148,6 +162,7 @@ var (
 	KWPostProvision = keywords.Keyword{
 		Attr:     "PostProvision",
 		Option:   "post_provision",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/post_provision"),
 		Group:    GroupTriggers.ID,
@@ -156,6 +171,7 @@ var (
 	KWPostRun = keywords.Keyword{
 		Attr:     "PostRun",
 		Option:   "post_run",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/post_run"),
 		Group:    GroupTriggers.ID,
@@ -164,6 +180,7 @@ var (
 	KWPostStart = keywords.Keyword{
 		Attr:     "PostStart",
 		Option:   "post_start",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/post_start"),
 		Group:    GroupTriggers.ID,
@@ -172,6 +189,7 @@ var (
 	KWPostStop = keywords.Keyword{
 		Attr:     "PostStop",
 		Option:   "post_stop",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/post_stop"),
 		Group:    GroupTriggers.ID,
@@ -180,6 +198,7 @@ var (
 	KWPostUnprovision = keywords.Keyword{
 		Attr:     "PostUnprovision",
 		Option:   "post_unprovision",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/post_unprovision"),
 		Group:    GroupTriggers.ID,
@@ -188,6 +207,7 @@ var (
 	KWPreProvision = keywords.Keyword{
 		Attr:     "PreProvision",
 		Option:   "pre_provision",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/pre_provision"),
 		Group:    GroupTriggers.ID,
@@ -196,6 +216,7 @@ var (
 	KWPreRun = keywords.Keyword{
 		Attr:     "PreRun",
 		Option:   "pre_run",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/pre_run"),
 		Group:    GroupTriggers.ID,
@@ -204,6 +225,7 @@ var (
 	KWPreStart = keywords.Keyword{
 		Attr:     "PreStart",
 		Option:   "pre_start",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/pre_start"),
 		Group:    GroupTriggers.ID,
@@ -212,6 +234,7 @@ var (
 	KWPreStop = keywords.Keyword{
 		Attr:     "PreStop",
 		Option:   "pre_stop",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/pre_stop"),
 		Group:    GroupTriggers.ID,
@@ -220,6 +243,7 @@ var (
 	KWPreUnprovision = keywords.Keyword{
 		Attr:     "PreUnprovision",
 		Option:   "pre_unprovision",
+		Inherit:  keywords.InheritLeaf,
 		Scopable: true,
 		Text:     keywords.NewText(fs, "text/kw/pre_unprovision"),
 		Group:    GroupTriggers.ID,

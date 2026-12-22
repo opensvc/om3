@@ -37,6 +37,8 @@ type (
 	}
 
 	T struct {
+		// running is the number of the actions holding a slot. The
+		// actions of a negative priority hold none.
 		running atomic.Int32
 
 		// maxRunning is the number of the actions running at once, set
@@ -86,9 +88,36 @@ func (t *T) startSubscriptions() *pubsub.Subscription {
 	return sub
 }
 
+// start runs the item in a goroutine, and returns once it does. ended, when
+// not nil, is called at its end.
+func (t *T) start(item Item, ended func()) {
+	started := make(chan struct{})
+	go func() {
+		close(started)
+		err := item.f()
+		if item.errC != nil {
+			item.errC <- err
+		}
+		if ended != nil {
+			ended()
+		}
+	}()
+	<-started
+}
+
+// startUnlimited runs the item of a negative priority at once, out of the
+// queue and of the max running count: the actions holding the slots may be
+// waiting for what it starts.
+func (t *T) startUnlimited(item Item) {
+	if running, limit := t.running.Load(), t.maxRunning.Load(); running >= limit {
+		t.log.Infof("%s: runs above the max running actions, its priority %d being negative (%d running, max %d)",
+			item.label, item.priority, running, limit)
+	}
+	t.start(item, nil)
+}
+
 // TODO: expose queue len via prometheus
 func (t *T) run() {
-	imStarted := make(chan bool)
 	for {
 		running := t.running.Load()
 		if running >= t.maxRunning.Load() {
@@ -106,15 +135,7 @@ func (t *T) run() {
 			t.log.Infof("%s: runs after waiting %s (%d running, %d waiting)",
 				item.label, time.Since(item.queuedAt).Round(time.Millisecond), running+1, t.queue.Len())
 		}
-		go func() {
-			imStarted <- true
-			err := item.f()
-			if item.errC != nil {
-				item.errC <- err
-			}
-			t.running.Add(-1)
-		}()
-		<-imStarted
+		t.start(item, func() { t.running.Add(-1) })
 	}
 }
 
@@ -167,6 +188,10 @@ func (t *T) do(ctx context.Context) {
 				}
 			}
 		case item := <-t.stage:
+			if item.priority.IsUnlimited() {
+				t.startUnlimited(item)
+				continue
+			}
 			// serialize pushes, in arrival order
 			t.seq++
 			item.seq = t.seq
@@ -238,7 +263,8 @@ func (t *T) Start(ctx context.Context) error {
 }
 
 // Enqueue queues f, the action label names in the logs, to run when one of
-// the max running slots is free, by priority, then by arrival order.
+// the max running slots is free, by priority, then by arrival order. With a
+// negative priority, f runs at once and takes no slot.
 func (t *T) Enqueue(p priority.T, label string, errC chan error, f func() error) {
 	item := Item{
 		f:        f,
@@ -251,7 +277,7 @@ func (t *T) Enqueue(p priority.T, label string, errC chan error, f func() error)
 
 // Run runs f, the action label names in the logs, when one of the max
 // running slots is free, by priority, then by arrival order, and returns its
-// error.
+// error. With a negative priority, f runs at once and takes no slot.
 func (t *T) Run(p priority.T, label string, f func() error) error {
 	errC := make(chan error)
 	t.Enqueue(p, label, errC, f)

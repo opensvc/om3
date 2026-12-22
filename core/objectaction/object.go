@@ -409,9 +409,9 @@ func (t T) HasLocal() bool {
 	return t.LocalFunc != nil
 }
 
-func (t T) DoLocal() error {
+func (t T) DoLocal() (bool, error) {
 	if t.LocalFunc == nil {
-		return fmt.Errorf("local mode is not available (use 'om' on a cluster node or 'ox --node ...')")
+		return false, fmt.Errorf("local mode is not available (use 'om' on a cluster node or 'ox --node ...')")
 	}
 	log.Debug().
 		Str("format", t.Output).
@@ -420,9 +420,9 @@ func (t T) DoLocal() error {
 	paths, peerPaths, c, err := t.localSelection()
 	if err != nil {
 		if t.IgnoreNotFound && (errors.Is(err, xerrors.ObjectNotFound) || errors.Is(err, xerrors.InstanceNotFound)) {
-			return nil
+			return false, nil
 		}
-		return err
+		return false, err
 	}
 
 	if t.Digest && isatty.IsTerminal(os.Stdin.Fd()) && (zerolog.GlobalLevel() != zerolog.DebugLevel) {
@@ -434,7 +434,7 @@ func (t T) DoLocal() error {
 	done := 0
 	todo := len(paths) + len(peerPaths)
 	if todo == 0 {
-		return nil
+		return false, nil
 	}
 	ctx := context.Background()
 	ctx = actioncontext.WithRID(ctx, t.RID)
@@ -479,7 +479,8 @@ func (t T) DoLocal() error {
 		HumanRenderer: func() string { return rsHumanRender(results) },
 		Colorize:      rawconfig.Colorize,
 	}.Print())
-	return errs
+	// The action ran, whatever came of it.
+	return true, errs
 }
 
 // ErrNoLocalInstance is the error of a local action on objects the cluster
@@ -728,14 +729,14 @@ func doPostObjectAction(ctx context.Context, c *client.T, target instance.Monito
 
 // DoAsync uses the agent API to submit a target state to reach via an
 // orchestration.
-func (t T) DoAsync() error {
+func (t T) DoAsync() (bool, error) {
 	target, ok := instance.MonitorGlobalExpectValues[t.Target]
 	if !ok {
-		return fmt.Errorf("unexpected action: %s", t.Target)
+		return false, fmt.Errorf("unexpected action: %s", t.Target)
 	}
 	c, err := client.New(client.WithTimeout(0))
 	if err != nil {
-		return err
+		return false, err
 	}
 	sel := objectselector.New(
 		t.ObjectSelector,
@@ -744,9 +745,9 @@ func (t T) DoAsync() error {
 	paths, err := sel.MustExpand()
 	if err != nil {
 		if t.IgnoreNotFound && errors.Is(err, xerrors.ObjectNotFound) {
-			return nil
+			return false, nil
 		}
-		return err
+		return false, err
 	}
 	var (
 		ctx          context.Context
@@ -858,8 +859,7 @@ func (t T) DoAsync() error {
 		for i := 0; i < toWait; i++ {
 			select {
 			case <-ctx.Done():
-				errs = errors.Join(errs, ctx.Err())
-				return errs
+				return true, errors.Join(errs, ctx.Err())
 			case err := <-waitC:
 				if err != nil {
 					errs = errors.Join(errs, err)
@@ -870,7 +870,7 @@ func (t T) DoAsync() error {
 	if postErrCount > 0 {
 		errs = errors.Join(errs, fmt.Errorf("actions rejected: %d", postErrCount))
 	}
-	return errs
+	return toWait > 0, errs
 }
 
 // selectedNodes returns the cluster nodes a node selector names, and an
@@ -931,9 +931,9 @@ func selectInstances(p naming.Path, core api.ObjectCore, nodenames map[string]an
 // answers once the action is started there, with the session it runs in:
 // the action is done when the command returns only with --wait, which waits
 // for the end of these sessions.
-func (t T) DoRemote() error {
+func (t T) DoRemote() (bool, error) {
 	if t.RemoteFunc == nil {
-		return fmt.Errorf("no remote function defined")
+		return false, fmt.Errorf("no remote function defined")
 	}
 	if t.NodeSelector == "" {
 		// With no context, the daemon reached is the one of the node
@@ -941,7 +941,7 @@ func (t T) DoRemote() error {
 		// the action is for unless told otherwise. A context names a
 		// cluster, with no node of its own.
 		if clientcontext.IsSet() {
-			return fmt.Errorf("remote execution requires a node selector expression")
+			return false, fmt.Errorf("remote execution requires a node selector expression")
 		}
 		t.NodeSelector = hostname.Hostname()
 		// The action is submitted to that node as to one named: its
@@ -953,20 +953,20 @@ func (t T) DoRemote() error {
 
 	c, err := client.New(client.WithTimeout(0))
 	if err != nil {
-		return err
+		return false, err
 	}
 	params := api.GetObjectsParams{Path: &t.ObjectSelector}
 	resp, err := c.GetObjectsWithResponse(context.Background(), &params)
 	if err != nil {
-		return fmt.Errorf("api: %w", err)
+		return false, fmt.Errorf("api: %w", err)
 	}
 	if resp.StatusCode() != http.StatusOK {
-		return fmt.Errorf("unexpected GET /objects status: %s", resp.Status())
+		return false, fmt.Errorf("unexpected GET /objects status: %s", resp.Status())
 	}
 
 	nodenames, err := selectedNodes(t.NodeSelector, nodeselector.WithClient(c))
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	results := make([]actionrouter.Result, 0)
@@ -1007,11 +1007,11 @@ func (t T) DoRemote() error {
 	for i, item := range resp.JSON200.Items {
 		core, err := item.Data.AsObjectCore()
 		if err != nil {
-			return err
+			return false, err
 		}
 		p, err := naming.ParsePath(item.Meta.Object)
 		if err != nil {
-			return err
+			return false, err
 		}
 		selectedInstances := selectInstances(p, core, nodenames)
 		for n := range selectedInstances {
@@ -1020,10 +1020,10 @@ func (t T) DoRemote() error {
 		if t.Target == "started" {
 			actor, err := item.Data.AsObjectActor()
 			if err != nil {
-				return err
+				return false, err
 			}
 			if string(actor.Topology) == topology.Failover.String() && len(selectedInstances) > 1 {
-				return fmt.Errorf("%s: cowardly refusing to start multiple instances: topology is failover", item.Meta.Object)
+				return false, fmt.Errorf("%s: cowardly refusing to start multiple instances: topology is failover", item.Meta.Object)
 			}
 		}
 		core.Instances = selectedInstances
@@ -1052,12 +1052,12 @@ func (t T) DoRemote() error {
 	for _, item := range resp.JSON200.Items {
 		core, err := item.Data.AsObjectCore()
 		if err != nil {
-			return err
+			return false, err
 		}
 		for n := range core.Instances {
 			p, err := naming.ParsePath(item.Meta.Object)
 			if err != nil {
-				return err
+				return false, err
 			}
 			if wait {
 				if err := t.waitRequesterSessionEnd(ctx, c, requesterSessionID, n, p, waitC); err != nil {
@@ -1076,7 +1076,7 @@ func (t T) DoRemote() error {
 	if todo == 0 {
 		sessionLogs.Stop()
 		fmt.Fprintf(os.Stderr, "no instance of %s on %s\n", t.ObjectSelector, t.NodeSelector)
-		return nil
+		return false, nil
 	}
 	for {
 		result := <-resultQ
@@ -1113,11 +1113,13 @@ func (t T) DoRemote() error {
 	// stream did not open: nothing reads it, and the command says it can
 	// not wait for that instance, in place of waiting for ever.
 	started := todo
+	refused := 0
 	for _, result := range results {
 		waitErr, unwatched := waitErrs[result.Nodename][result.Path]
 		switch {
 		case result.Error != nil || result.Panic != nil:
 			started--
+			refused++
 		case unwatched:
 			started--
 			errs = errors.Join(errs, waitErr)
@@ -1127,8 +1129,7 @@ func (t T) DoRemote() error {
 		for i := 0; i < started; i++ {
 			select {
 			case <-ctx.Done():
-				errs = errors.Join(errs, ctx.Err())
-				return errs
+				return true, errors.Join(errs, ctx.Err())
 			case err := <-waitC:
 				if err != nil {
 					errs = errors.Join(errs, err)
@@ -1136,7 +1137,7 @@ func (t T) DoRemote() error {
 			}
 		}
 	}
-	return errs
+	return refused < todo, errs
 }
 
 func (t T) Do() error {

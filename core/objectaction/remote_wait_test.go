@@ -57,7 +57,7 @@ func TestARemoteActionDoesNotWaitForAnInstanceWithNoEventStream(t *testing.T) {
 	errC := make(chan error, 1)
 	began := time.Now()
 	go func() {
-		errC <- New(
+		_, err := New(
 			WithObjectSelector("test/svc/web"),
 			WithRemoteNodes("n1,n2"),
 			WithOutput("json"),
@@ -69,6 +69,7 @@ func TestARemoteActionDoesNotWaitForAnInstanceWithNoEventStream(t *testing.T) {
 				return nil, nil
 			}),
 		).DoRemote()
+		errC <- err
 	}()
 	select {
 	case err := <-errC:

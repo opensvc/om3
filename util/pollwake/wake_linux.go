@@ -52,6 +52,9 @@ func (w *Waker) Close() {
 // to signal a priority or an error condition, or for the Waker w to be
 // written, and says which. With no Waker, it waits for the file only, up to
 // Timeout(nil, timeout).
+//
+// A signal ends the wait early, with neither said and no error, as the ones
+// the Go runtime preempts its goroutines with: the caller polls again.
 func PollPri(fd int, w *Waker, timeout time.Duration) (fired, woken bool, err error) {
 	timeout = Timeout(w, timeout)
 	ms := -1

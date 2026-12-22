@@ -111,3 +111,26 @@ jobs:
 
       - name: Run Go tests with race detector
         run: go test -exec sudo -ldflags=-w -timeout 600s --race ./...
+
+  # The known vulnerabilities om and ox can call. Not to be made a required
+  # check: one published today fails it on a pull request that has nothing to
+  # do with it.
+  govulncheck:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: 'go.mod'
+          cache: false
+
+      - name: Look for known vulnerabilities
+        run: .github/scripts/govulncheck.sh

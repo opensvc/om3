@@ -23,7 +23,9 @@ type (
 	// actions of the orchestrations: many datastores fetched at once, as
 	// when hundreds of secrets are created, do not start as many install
 	// commands, which would starve the daemon of cpu, nor queue as many
-	// actions in the runner ahead of the orchestrations.
+	// actions in the runner ahead of the orchestrations. The refreshes of
+	// the datastores a service of a negative priority uses take no slot of
+	// the runner, and count among the ones submitted all the same.
 	//
 	// A refresh asked for a datastore waiting for its run, in the queue or
 	// in the runner, is the waiting one: it reads the newest configuration
