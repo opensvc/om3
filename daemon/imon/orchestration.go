@@ -153,9 +153,17 @@ func (t *Manager) isAnyParentWaitingChilren() bool {
 	return false
 }
 
+// isParentAvailable says whether a parent of this avail status lets its
+// children start: up, n/a as in v2, a parent with nothing to start, as one
+// whose only resources are tagged noaction, being as started as it gets, or
+// undef, a parent whose status is not known, as one deleted.
+func isParentAvailable(availStatus status.T) bool {
+	return availStatus.Is(status.Up, status.NotApplicable, status.Undef)
+}
+
 func (t *Manager) setWaitParents() bool {
 	for relation, availStatus := range t.state.Parents {
-		if !availStatus.Is(status.Up, status.Undef) {
+		if !isParentAvailable(availStatus) {
 			if t.state.State != instance.MonitorStateWaitParents {
 				t.log.Infof("wait parents because %s avail status is %s", relation, availStatus)
 				t.state.State = instance.MonitorStateWaitParents

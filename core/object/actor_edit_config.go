@@ -15,7 +15,7 @@ func (t *actor) RecoverAndEditConfig() error {
 	ctx, stop := statusbus.WithContext(ctx, t.path)
 	defer stop()
 	defer t.postActionStatusEval(ctx)
-	return file.Edit(t.ConfigFile(), file.EditModeRecover, func(dst string) error {
+	return t.editConfig(file.EditModeRecover, func(dst string) error {
 		return t.validateEdit(dst)
 	})
 }
@@ -26,7 +26,7 @@ func (t *actor) DiscardAndEditConfig() error {
 	ctx, stop := statusbus.WithContext(ctx, t.path)
 	defer stop()
 	defer t.postActionStatusEval(ctx)
-	return file.Edit(t.ConfigFile(), file.EditModeDiscard, func(dst string) error {
+	return t.editConfig(file.EditModeDiscard, func(dst string) error {
 		return t.validateEdit(dst)
 	})
 }
@@ -37,7 +37,7 @@ func (t *actor) EditConfig() error {
 	ctx, stop := statusbus.WithContext(ctx, t.path)
 	defer stop()
 	defer t.postActionStatusEval(ctx)
-	return file.Edit(t.ConfigFile(), file.EditModeNormal, func(dst string) error {
+	return t.editConfig(file.EditModeNormal, func(dst string) error {
 		return t.validateEdit(dst)
 	})
 }

@@ -29,15 +29,18 @@ type (
 
 func (t *CmdObjectKeyAdd) Run(kind string) error {
 	mergedSelector := commoncmd.MergeSelector("", t.ObjectSelector, kind, "")
-	if t.Wait {
-		// Waiting for the configuration to reach the peers needs the
-		// daemon, which is what propagates it: the write goes through it.
+	patch := func() (api.PatchDataKeys, error) {
 		value := t.Value
 		if value == nil && t.From == nil {
 			s := ""
 			value = &s
 		}
-		data, err := commoncmd.MakeDataPatch(t.Name, value, t.From, api.Add)
+		return commoncmd.MakeDataPatch(t.Name, value, t.From, api.Add)
+	}
+	if t.Wait {
+		// Waiting for the configuration to reach the peers needs the
+		// daemon, which is what propagates it: the write goes through it.
+		data, err := patch()
 		if err != nil {
 			return err
 		}
@@ -49,6 +52,7 @@ func (t *CmdObjectKeyAdd) Run(kind string) error {
 		objectaction.WithOutput(t.Output),
 		objectaction.WithSort(t.Sort),
 		objectaction.WithObjectSelector(mergedSelector),
+		objectaction.WithPeerFunc(commoncmd.ObjectDataPatchPeer(patch)),
 		objectaction.WithLocalFunc(func(ctx context.Context, p naming.Path) (interface{}, error) {
 			store, err := object.NewDataStore(p)
 			if err != nil {

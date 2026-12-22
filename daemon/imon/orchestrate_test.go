@@ -38,6 +38,10 @@ type (
 		iStatus *instance.Status
 		events  []pubsub.Messager
 		err     error
+
+		// do is run before the events are published: what the action
+		// does on the node, as the delete removing the config file.
+		do func()
 	}
 
 	crm struct {
@@ -753,6 +757,11 @@ func orchestrateTestFunc(t *testing.T, c tCase) {
 
 	if c.expectedDeleteSuccess {
 		c.sideEffects["delete"] = sideEffect{
+			// A delete that succeeds removes the config file: left
+			// there, the monitor reads it as written back after the
+			// delete, and deletes the instance again, when it looks
+			// before the instance config deletion ends it.
+			do:     func() { _ = os.Remove(p.ConfigFile()) },
 			events: []pubsub.Messager{&msgbus.InstanceConfigDeleted{Path: p, Node: hostname.Hostname()}},
 			err:    nil,
 		}
@@ -854,6 +863,40 @@ func orchestrateTestFunc(t *testing.T, c tCase) {
 			expectedCalls := [][]string{[]string{"obj", "instance", "delete"}}
 			assert.Equalf(t, expectedCalls, calls,
 				"expected calls %v, found %v", expectedCalls, calls)
+
+			if !c.expectedDeleteFailed {
+				return
+			}
+			// A delete failed is not tried again: the orchestration
+			// ends on it, its global expect and its id cleared, the
+			// failure left in the state. It held them for good, and
+			// every later request was refused as already in progress.
+			require.Eventuallyf(t, func() bool {
+				mon := instance.MonitorData.GetByPathAndNode(p, hostname.Hostname())
+				return mon != nil &&
+					mon.State == instance.MonitorStateDeleteFailure &&
+					mon.GlobalExpect == instance.MonitorGlobalExpectNone &&
+					mon.OrchestrationID == uuid.Nil
+			}, 2*time.Second, 10*time.Millisecond, "the delete orchestration did not end on the delete failed: %+v",
+				instance.MonitorData.GetByPathAndNode(p, hostname.Hostname()))
+			assert.Empty(t, crm.getCalls(), "the delete failed is not tried again by the orchestration")
+
+			// The delete asked again is accepted, and run.
+			ctx2, cancel2 := context.WithTimeout(context.Background(), time.Second)
+			defer cancel2()
+			value2 := instance.MonitorUpdate{
+				GlobalExpect:             &g,
+				CandidateOrchestrationID: uuid.New(),
+			}
+			msg2, setImonErr2 := msgbus.NewSetInstanceMonitorWithErr(ctx2, p, hostname.Hostname(), value2)
+			pub.Pub(msg2, pubsub.Label{"namespace", p.Namespace}, pubsub.Label{"path", p.String()}, pubsub.Label{"origin", "api"})
+			require.NoError(t, setImonErr2.Receive(), "a new delete is refused after a delete failed")
+			var again [][]string
+			require.Eventually(t, func() bool {
+				again = append(again, crm.getCalls()...)
+				return len(again) > 0
+			}, 2*time.Second, 10*time.Millisecond, "the delete asked again after a delete failed is not run")
+			assert.Equal(t, expectedCalls, again)
 		})
 	}
 
@@ -939,6 +982,9 @@ func crmBuilder(t *testing.T, setup *daemontesthelper.D, p naming.Path, sideEffe
 			t.Logf("--- crmAction %s %v SetInstanceStatus %s avail:%s overall:%s provisioned:%s updated:%s frozen:%s stopped:%s", title, cmdArgs, p, v.Avail, v.Overall, v.Provisioned, v.UpdatedAt, v.FrozenAt, v.StoppedAt)
 		}
 
+		if se.do != nil {
+			se.do()
+		}
 		for _, e := range se.events {
 			t.Logf("--- crmAction %s %v publish session_id effect %s %v", title, cmdArgs, reflect.TypeOf(e), e)
 			pub.Pub(e,

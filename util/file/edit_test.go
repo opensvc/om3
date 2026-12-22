@@ -103,3 +103,37 @@ func TestEditRefusesACopyThatIsALink(t *testing.T) {
 	require.ErrorContains(t, err, "not a regular file")
 	assert.Equal(t, "a\n", read(t, src))
 }
+
+// A file removed while it was edited was removed on purpose, as the
+// configuration of an object deleted meanwhile: the edit does not create it
+// again, and keeps its changes.
+func TestEditOfAFileRemovedMeanwhileDoesNotCreateIt(t *testing.T) {
+	src := editEnv(t, "a\n")
+	t.Setenv("EDITOR", "sh -c 'echo b >\"$1\" && rm -f \""+src+"\"' sh")
+	err := Edit(src, EditModeNormal, validNoBad)
+	require.ErrorIs(t, err, ErrEditSourceRemoved)
+	assert.Contains(t, err.Error(), EditCopy(src))
+	assert.False(t, Exists(src), "the file removed is created again")
+	assert.Equal(t, "b\n", read(t, EditCopy(src)), "the changes are kept")
+}
+
+// The validated copy is installed by the function given, whose error keeps
+// the changes.
+func TestEditInstall(t *testing.T) {
+	src := editEnv(t, "a\n")
+	t.Setenv("EDITOR", "sh -c 'echo b >\"$1\"' sh")
+	refused := errors.New("refused")
+	err := EditInstall(src, EditModeNormal, validNoBad, func(dst, src string) error { return refused })
+	require.ErrorIs(t, err, refused)
+	assert.Equal(t, "a\n", read(t, src))
+	assert.Equal(t, "b\n", read(t, EditCopy(src)), "the changes are kept")
+
+	var got [2]string
+	require.NoError(t, EditInstall(src, EditModeRecover, validNoBad, func(dst, src string) error {
+		got = [2]string{dst, src}
+		return Copy(dst, src)
+	}))
+	assert.Equal(t, [2]string{EditCopy(src), src}, got)
+	assert.Equal(t, "b\n", read(t, src))
+	assert.False(t, Exists(EditCopy(src)))
+}

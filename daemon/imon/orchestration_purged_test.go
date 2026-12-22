@@ -145,3 +145,93 @@ func TestAPurgeLeaderGoesOnPastANonLeaderFailedUnprovisioned(t *testing.T) {
 	require.Equal(t, []instance.MonitorState{instance.MonitorStateUnprovisionProgress}, queued,
 		"a non-leader failed but not provisioned must not stop the leader, which unprovisions")
 }
+
+func newPurgeFailedManager(state instance.MonitorState) *Manager {
+	m := newTestManager(&pubSpy{})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	m.ctx = ctx
+	m.path = naming.Path{Kind: naming.KindVol, Name: "obj"}
+	m.state.State = state
+	m.state.GlobalExpect = instance.MonitorGlobalExpectPurged
+	m.state.OrchestrationID = uuid.New()
+	m.instStatus[m.localhost] = instance.Status{Avail: status.Warn, Provisioned: provisioned.True}
+	m.instStatus["node2"] = instance.Status{Avail: status.Down, Provisioned: provisioned.True}
+	return m
+}
+
+// A purge asked of an instance an orchestration that ended left unprovision
+// failed, or purge failed, is run, as from idle: it had no solution from
+// unprovision failed, the global expect and the orchestration id held for
+// good, and ended failed with nothing tried from purge failed.
+func TestAPurgeAskedAgainAfterAFailureIsRun(t *testing.T) {
+	for _, state := range []instance.MonitorState{
+		instance.MonitorStateUnprovisionFailure,
+		instance.MonitorStatePurgeFailed,
+	} {
+		m := newPurgeFailedManager(state)
+		// The purge of the orchestration before.
+		m.purgeTried, m.purgeTriedID = true, uuid.New()
+
+		m.orchestratePurged()
+		require.Equal(t, instance.MonitorStateWaitNonLeader, m.state.State, "from %s", state)
+		require.False(t, m.state.OrchestrationIsDone, "from %s", state)
+	}
+}
+
+// A purge that failed is not tried again by its orchestration, which is
+// done on it, to end failed, the failure left in the state.
+func TestAPurgeFailedEndsItsOrchestration(t *testing.T) {
+	for _, state := range []instance.MonitorState{
+		instance.MonitorStateUnprovisionFailure,
+		instance.MonitorStatePurgeFailed,
+	} {
+		m := newPurgeFailedManager(state)
+		queued := make([]instance.MonitorState, 0)
+		testQueueAction = func(newState, _, _ instance.MonitorState) {
+			queued = append(queued, newState)
+		}
+		defer func() { testQueueAction = nil }()
+		m.purgeTried, m.purgeTriedID = true, m.state.OrchestrationID
+
+		m.orchestratePurged()
+		require.Empty(t, queued, "from %s", state)
+		require.Equal(t, state, m.state.State, "the failure is left for the operator to read")
+		require.True(t, m.state.OrchestrationIsDone, "from %s", state)
+	}
+}
+
+// The failure of the action a purge ran is its own: the purge is done on
+// it, and not run again.
+func TestAPurgeRecordsTheOrchestrationItActsFor(t *testing.T) {
+	m := newPurgeFailedManager(instance.MonitorStateUnprovisionSuccess)
+	queued := make([]instance.MonitorState, 0)
+	testQueueAction = func(newState, _, _ instance.MonitorState) {
+		queued = append(queued, newState)
+	}
+	defer func() { testQueueAction = nil }()
+
+	m.orchestratePurged()
+	require.Equal(t, []instance.MonitorState{instance.MonitorStateDeleteProgress}, queued)
+	require.True(t, m.purgeTried)
+	require.Equal(t, m.state.OrchestrationID, m.purgeTriedID)
+
+	queued = queued[:0]
+	m.state.State = instance.MonitorStatePurgeFailed
+	m.orchestratePurged()
+	require.Empty(t, queued)
+	require.True(t, m.state.OrchestrationIsDone)
+}
+
+// A non-leader left purge failed by an orchestration that ended purges
+// again, as asked: the leader waits for it, and does not give up on a
+// failure that is not the one of this orchestration.
+func TestAPurgeLeaderWaitsForANonLeaderFailedBefore(t *testing.T) {
+	m := newPurgeLeaderWaiting()
+	m.instStatus["node2"] = instance.Status{Avail: status.Down, Provisioned: provisioned.Mixed}
+	m.instMonitor["node2"] = instance.Monitor{State: instance.MonitorStatePurgeFailed}
+
+	m.orchestratePurged()
+	require.Equal(t, instance.MonitorStateWaitNonLeader, m.state.State)
+	require.False(t, m.state.OrchestrationIsDone)
+}

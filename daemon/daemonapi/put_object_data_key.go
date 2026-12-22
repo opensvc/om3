@@ -33,16 +33,12 @@ func (a *DaemonAPI) PutObjectDataKey(ctx echo.Context, namespace string, kind na
 		if v, err := assertUsrKeyWrite(ctx, p); !v {
 			return err
 		}
-		ks, err := object.NewDataStore(p)
-
-		switch {
-		case errors.Is(err, object.ErrWrongType):
-			return JSONProblemf(ctx, http.StatusBadRequest, "NewDataStore", "%s", err)
-		case err != nil:
-			return JSONProblemf(ctx, http.StatusInternalServerError, "NewDataStore", "%s", err)
+		ks, base, ok, err := keyWriteStore(ctx, p)
+		if !ok {
+			return err
 		}
 
-		ok, err := a.CheckDataSize(ctx)
+		ok, err = a.CheckDataSize(ctx)
 		if err != nil {
 			return err
 		}
@@ -68,6 +64,8 @@ func (a *DaemonAPI) PutObjectDataKey(ctx echo.Context, namespace string, kind na
 		}
 		warnings, err := object.ConsumersInstallWarnings(err)
 		switch {
+		case errors.Is(err, ErrConfigChanged):
+			return JSONProblemf(ctx, http.StatusConflict, "ChangeKey", "%s: %s", params.Name, base.explain(err))
 		case errors.Is(err, object.ErrKeyEmpty):
 			return JSONProblemf(ctx, http.StatusBadRequest, "ChangeKey", "%s: %s", params.Name, err)
 		case err != nil:
@@ -87,8 +85,12 @@ func (a *DaemonAPI) PutObjectDataKey(ctx echo.Context, namespace string, kind na
 			return JSONProblemf(ctx, http.StatusInternalServerError, "Request peer", "%s: %s", nodename, err)
 		} else if len(resp.Body) > 0 {
 			return ctx.JSONBlob(resp.StatusCode(), resp.Body)
+		} else {
+			return ctx.NoContent(resp.StatusCode())
 		}
 	}
 
-	return nil
+	// No node holds the object: say so rather than answering a 200 status
+	// with an empty body, which reads as a key written.
+	return JSONProblemf(ctx, http.StatusNotFound, "Not found", "object not found: %s", p)
 }

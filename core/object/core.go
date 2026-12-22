@@ -27,6 +27,11 @@ type (
 		volatile bool
 		log      *plog.Logger
 
+		// actionWrites says an action changing the state of the
+		// instance took the object: the configuration it writes is the
+		// record of what it did, see configWriteGuard.
+		actionWrites bool
+
 		// staticReferences has the references evaluating only at run
 		// time refused rather than evaluated: what another resource
 		// exposes, the head of a volume, a pool's space, a dns lookup.

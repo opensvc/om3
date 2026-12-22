@@ -11,6 +11,7 @@ import (
 	"github.com/opensvc/om3/v3/core/commoncmd"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/nodeselector"
+	"github.com/opensvc/om3/v3/core/xerrors"
 	"github.com/opensvc/om3/v3/daemon/api"
 )
 
@@ -73,10 +74,16 @@ func (t *CmdObjectConfigValidate) Run(kind string) error {
 		}
 	}
 	if len(targets) == 0 {
-		if !t.IgnoreNotFound {
+		switch {
+		case t.IgnoreNotFound:
+			return nil
+		case len(resp.JSON200.Items) == 0:
+			// No node knows the object, where an object with no
+			// instance on the nodes selected is one the cluster knows.
+			return fmt.Errorf("%s: %w", mergedSelector, xerrors.ObjectNotFound)
+		default:
 			return fmt.Errorf("no instance of %s on %s", mergedSelector, t.NodeSelector)
 		}
-		return nil
 	}
 	var (
 		mu   sync.Mutex
@@ -88,7 +95,7 @@ func (t *CmdObjectConfigValidate) Run(kind string) error {
 		wg.Add(1)
 		go func(p naming.Path, node string) {
 			defer wg.Done()
-			items, err := t.validate(ctx, c, p, node)
+			items, err := commoncmd.InstanceConfigValidate(ctx, c, p, node)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -99,43 +106,7 @@ func (t *CmdObjectConfigValidate) Run(kind string) error {
 		}(e.path, e.node)
 	}
 	wg.Wait()
-	slices.SortStableFunc(alerts.Items, func(a, b api.ConfigAlert) int {
-		if a.Path != b.Path {
-			if a.Path < b.Path {
-				return -1
-			}
-			return 1
-		}
-		if a.Node < b.Node {
-			return -1
-		} else if a.Node > b.Node {
-			return 1
-		}
-		return 0
-	})
+	commoncmd.SortConfigAlerts(alerts.Items)
 	errs = errors.Join(errs, commoncmd.PrintConfigAlerts(alerts.Items, t.Output, t.Sort, t.Color))
 	return errors.Join(errs, commoncmd.ConfigAlertErrors(alerts.Items))
-}
-
-func (t *CmdObjectConfigValidate) validate(ctx context.Context, c *client.T, p naming.Path, node string) (api.ConfigAlertItems, error) {
-	resp, err := c.GetInstanceConfigValidateWithResponse(ctx, node, p.Namespace, p.Kind, p.Name)
-	if err != nil {
-		return nil, fmt.Errorf("%s: node %s: %w", p, node, err)
-	}
-	switch {
-	case resp.JSON200 != nil:
-		return resp.JSON200.Items, nil
-	case resp.JSON400 != nil:
-		return nil, fmt.Errorf("%s: node %s: %s", p, node, resp.JSON400.Detail)
-	case resp.JSON401 != nil:
-		return nil, fmt.Errorf("%s: node %s: %s", p, node, resp.JSON401.Detail)
-	case resp.JSON403 != nil:
-		return nil, fmt.Errorf("%s: node %s: %s", p, node, resp.JSON403.Detail)
-	case resp.JSON404 != nil:
-		return nil, fmt.Errorf("%s: node %s: %s", p, node, resp.JSON404.Detail)
-	case resp.JSON500 != nil:
-		return nil, fmt.Errorf("%s: node %s: %s", p, node, resp.JSON500.Detail)
-	default:
-		return nil, fmt.Errorf("%s: node %s: unexpected response: %s", p, node, resp.Status())
-	}
 }

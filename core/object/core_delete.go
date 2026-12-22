@@ -3,24 +3,23 @@ package object
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
 
 	"github.com/opensvc/om3/v3/core/actioncontext"
+	"github.com/opensvc/om3/v3/core/xconfig"
 	"github.com/opensvc/om3/v3/util/file"
 )
 
-// DeleteSection deletes a resource section from object.
+// DeleteSection deletes sections from the configuration file of the object.
 //
-// TODO: Fix/verify following doc
-// If no resource selector is set, remove all etc, var and log
-// file belonging to the object.
-//
-// If a resource selector is set, only delete the corresponding
-// sections in the configuration file.
+// It is a change asked of the configuration, as the unset of a keyword, not
+// the delete of the object: it has no target state, so the write is refused
+// on an object being deleted or purged, see configWriteGuard.
 func (t *core) DeleteSection(ctx context.Context, rids ...string) error {
-	ctx = actioncontext.WithProps(ctx, actioncontext.Delete)
+	ctx = actioncontext.WithProps(ctx, actioncontext.Unset)
 	unlock, err := t.lockAction(ctx)
 	if err != nil {
 		return err
@@ -41,6 +40,7 @@ func (t *core) Delete(ctx context.Context) error {
 
 func (t *core) deleteInstance() error {
 	if err := t.deleteInstanceFiles(); err != nil {
+		t.log.Errorf("%s", err)
 		return err
 	}
 	if err := t.deleteInstanceLogs(); err != nil {
@@ -76,7 +76,35 @@ func (t *core) deleteInstanceFiles() error {
 	if editCopy := file.EditCopy(t.ConfigFile()); file.Exists(editCopy) {
 		t.tryDeleteInstanceFile(editCopy)
 	}
-	t.tryDeleteInstanceFile(t.ConfigFile())
+	return t.deleteConfigFile()
+}
+
+// deleteConfigFile removes the configuration file, under the lock its
+// writers take: a command that loaded the configuration before the delete
+// writes it only while the file is still there, and the removal lands
+// before its check or after its write, not between the two, where the write
+// would bring the object back.
+//
+// A file that is not removed fails the delete: the instance is the file,
+// which the daemon finds and still serves, and an action reported done
+// would have its orchestration find the file as if written back. The other
+// removals of a delete are not the instance: the logs and the var directory,
+// where the daemon may write while they go, and a pending edit copy are
+// removed at best, a warning logged for what stays.
+func (t *core) deleteConfigFile() error {
+	fpath := t.ConfigFile()
+	if file.IsProtected(fpath) {
+		return fmt.Errorf("the configuration file %s is not removed: the file is protected", fpath)
+	}
+	// A link whose target is gone is a file to remove too: tested as the
+	// file is, it stayed behind a delete done.
+	if _, err := os.Lstat(fpath); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err := xconfig.RemoveFile(fpath); err != nil {
+		return fmt.Errorf("the configuration file %s is not removed: %w", fpath, err)
+	}
+	t.log.Attr("path", fpath).Infof("removed %s", fpath)
 	return nil
 }
 

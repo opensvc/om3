@@ -401,6 +401,22 @@ func (t *Selection) localFnmatchExpand(s string) (*orderedset.OrderedSet, error)
 	return matching, nil
 }
 
+// DaemonExpand resolves the selector expression with the daemon alone, which
+// knows the objects no instance of which is on this node. It does not fall
+// back to the configuration files of the node, as Expand does: its error
+// says the daemon gave no answer.
+func (t *Selection) DaemonExpand() (naming.Paths, error) {
+	saved := t.cache
+	t.cache = make(naming.Paths, 0)
+	err := t.daemonExpand()
+	paths := t.cache
+	t.cache = saved
+	if err != nil {
+		return nil, err
+	}
+	return paths, nil
+}
+
 func (t *Selection) daemonExpand() error {
 	if env.HasDaemonOrigin() {
 		return fmt.Errorf("action origin is daemon")

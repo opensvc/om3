@@ -4938,6 +4938,7 @@ func newCmdDataStoreKeys(kind string) *cobra.Command {
 		Use:    "keys",
 		Short:  "list the keys",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			options.Legacy = true
 			return options.Run(kind)
 		},
 	}

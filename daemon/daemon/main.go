@@ -22,6 +22,7 @@ import (
 	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/hbsecobject"
 	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/daemon/cachesweep"
 	"github.com/opensvc/om3/v3/daemon/ccfg"
 	"github.com/opensvc/om3/v3/daemon/collector"
@@ -167,6 +168,9 @@ func (t *T) Start(ctx context.Context) error {
 		t.starting = false
 		t.stopMu.Unlock()
 	}()
+	// The configurations this process writes are not asked of the daemon:
+	// it is the daemon.
+	object.SetDaemonProcess()
 	t.logTransition("starting ...")
 
 	// When started by the systemd unit, HOME is empty.

@@ -1,7 +1,9 @@
 package commoncmd
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/output"
@@ -69,6 +71,17 @@ func PrintConfigAlerts(items api.ConfigAlertItems, out, sort, color string) erro
 		Data:          api.ConfigAlertList{Kind: "ConfigAlertList", Items: items},
 		Colorize:      rawconfig.Colorize,
 	}.Print()
+}
+
+// SortConfigAlerts orders the alerts of several validations by object, then
+// by node, the alerts of a validation staying in the order it found them.
+func SortConfigAlerts(items api.ConfigAlertItems) {
+	slices.SortStableFunc(items, func(a, b api.ConfigAlert) int {
+		if c := cmp.Compare(a.Path, b.Path); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Node, b.Node)
+	})
 }
 
 // ConfigAlertErrors returns an error when an alert is an error, so the

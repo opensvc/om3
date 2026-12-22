@@ -4,6 +4,19 @@ import (
 	"fmt"
 )
 
+// keyNotExistError is the ErrKeyNotExist of a key, which it names.
+type keyNotExistError struct {
+	name string
+}
+
+func (t keyNotExistError) Error() string {
+	return "key " + t.name + " does not exist"
+}
+
+func (t keyNotExistError) Is(target error) bool {
+	return target == ErrKeyNotExist
+}
+
 // decode returns a keyword value
 func (t *dataStore) decode(keyname string) ([]byte, error) {
 	var (
@@ -14,7 +27,7 @@ func (t *dataStore) decode(keyname string) ([]byte, error) {
 		return []byte{}, ErrKeyEmpty
 	}
 	if !t.HasKey(keyname) {
-		return []byte{}, fmt.Errorf("%w: %s", ErrKeyNotExist, keyname)
+		return []byte{}, keyNotExistError{name: keyname}
 	}
 	k := keyFromName(keyname)
 	if s, err = t.config.GetStrict(k); err != nil {

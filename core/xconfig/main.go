@@ -54,6 +54,15 @@ type (
 
 		// base, when set, is the file the next write must land over.
 		base *Base
+
+		// writeGuard, when set, is run before the file is written, and
+		// refuses the write with its error, see SetWriteGuard.
+		writeGuard func() error
+
+		// fileExisted says the configuration was loaded from its file,
+		// or written to it since: a write never creates the file again
+		// once it is gone, see SetFileExisted.
+		fileExisted bool
 	}
 
 	// Referrer is the interface implemented by node and object to
@@ -911,10 +920,11 @@ func (t *T) writeReferrerConfigData() error {
 	}
 	tmp.Close()
 	defer os.Remove(tmp.Name())
-	if err := install(tmp.Name(), t.ConfigFilePath, t.base); err != nil {
+	if err := install(tmp.Name(), t.ConfigFilePath, t.writeBase()); err != nil {
 		return err
 	}
 	t.base = nil
+	t.fileExisted = true
 	return nil
 }
 
@@ -946,12 +956,44 @@ func (t *T) write() (err error) {
 	}
 	// The base holds for this write alone: a write refused keeps it, so
 	// asking the same write again is refused again.
-	if err := install(fName, t.ConfigFilePath, t.base); err != nil {
+	if err := install(fName, t.ConfigFilePath, t.writeBase()); err != nil {
 		return err
 	}
 	t.base = nil
 	t.changed = false
+	t.fileExisted = true
 	return nil
+}
+
+// writeBase is the base the next write lands over: the one set, or for a
+// configuration loaded from its file, the file still there.
+func (t *T) writeBase() *Base {
+	if t.base == nil && t.fileExisted {
+		return keptBase()
+	}
+	return t.base
+}
+
+// SetFileExisted says whether the configuration was loaded from its file. A
+// write of one that was is refused with ErrConfigDeleted once the file is
+// gone, as an object deleted while the command worked: it would create the
+// object again. A configuration loaded from no file, as the one of an
+// object being created, is written as before.
+func (t *T) SetFileExisted(v bool) {
+	t.fileExisted = v
+}
+
+// SetWriteGuard has fn run before each write of the configuration file,
+// once the configuration is validated: its error refuses the write. A write
+// given a base is not asked: who gave the base judges it as it lands.
+func (t *T) SetWriteGuard(fn func() error) {
+	t.writeGuard = fn
+}
+
+// FileExisted says whether the configuration was loaded from its file, or
+// written to it since.
+func (t *T) FileExisted() bool {
+	return t != nil && t.fileExisted
 }
 
 func (t *T) Eval(k key.T) (interface{}, error) {
@@ -1963,6 +2005,11 @@ func (t *T) rawCommit(configData rawconfig.T, configPath string, validate bool) 
 		}
 	}
 	if t.Referrer != nil && !t.Referrer.IsVolatile() {
+		if t.writeGuard != nil && t.base == nil {
+			if err := t.writeGuard(); err != nil {
+				return err
+			}
+		}
 		if !t.changed {
 			if err := t.writeReferrerConfigData(); err != nil {
 				return err

@@ -9,7 +9,64 @@ says the actions an upgrade needs under **Upgrade**.
 
 ## 3.0.3
 
+### Changed
+
+* **`om <path> key list` lists the keys as `ox` does.** It prints a row per
+  key, `OBJECT NODE NAME SIZE`, and its machine formats a `DataKeyList` of
+  `{object, node, name, size}` items. It asks the daemon, which knows the
+  objects of the other nodes, and reads the configuration files of the node
+  itself only with the daemon down.
+
+  **Upgrade:** `om <path> key list` printed the bare key names, and in the
+  machine formats an entry per object, `{nodename, path, data}`, `data`
+  being the names. A script reading either reads the `name` of the items
+  instead, as `om <path> key list -o tab=name` prints them.
+
+* **`om <path> config validate` lists the alerts as `ox` does.** It prints
+  `LEVEL PATH NODE DRIVER KEY KIND COMMENT`, the node being the one that
+  validated, and its machine formats a `ConfigAlertList` of `{level, path,
+  node, driver, key, kind, comment}` items, for the objects of the node and
+  the ones of the other nodes alike, with or without the daemon.
+
+  **Upgrade:** `om <path> config validate` printed no `NODE` column, and
+  its machine formats a bare list of alerts, whose `key` and `driver` were
+  objects. A script reading them reads the `items` of the list instead,
+  whose `key` and `driver` are texts, as `env.foo` and `fs.ext4`.
+
+* **The errors the daemon answers to the key and configuration commands
+  read as the local ones.** They print "<path>: <what is wrong>", with the
+  node when the request was for one, and no longer the status code and the
+  name of the operation that failed, as "[404] DecodeKey:". A key that does
+  not exist is "<path>: key <name> does not exist" for `om` and `ox`, read
+  in a file or through the daemon. `ox <path> config validate` of an object
+  no node knows fails with "<path>: object not found" and the exit code 2,
+  as the other commands do, where it said "no instance of <path> on *".
+
 ### Fixed
+
+* **The key and configuration commands of `om` work on an object held by
+  other nodes only.** On a node with no instance of the object, a `cfg` or
+  a `sec` whose `nodes` names other nodes, `om <path> key list`, `key
+  decode`, `key add`, `key change`, `key remove`, `key rename`, `key edit`,
+  `config mtime` and `config validate` failed with "local expand object
+  selection: object not found", for an object `om <path> config show` and
+  `ox` did find, where 2.1 relayed `keys`, `decode` and `validate config`
+  to a node holding the object. A selection of several objects, as `om
+  'ns/cfg/*' key list`, silently left such objects out. These commands now
+  reach the object through the daemon: a read is answered and a write is
+  done by a node holding it, and `config validate` lists the alerts of
+  these nodes. An object with an instance on the node is still read and
+  written in its file, with or without the daemon. `om <path> key install`
+  with no `--node` stays an install on the node it runs on: with no
+  instance there, it says so, and `--node` names the nodes to install on.
+
+* **A command for the instance of this node says when the object has none
+  here.** A command acting on the files of the node, as `om <path> config
+  update --local`, given an object the cluster knows with no instance on the
+  node, fails with "<path>: no instance on this node" and the exit code 3.
+  An object no node knows fails with "<path>: object not found" and the
+  exit code 2. Both said "local expand object selection: object not found",
+  naming no object.
 
 * **A drbd resource is taken down without a forced detach of its disk.**
   The shutdown, the unprovision and the undo of a provision that failed
@@ -24,6 +81,105 @@ says the actions an upgrade needs under **Upgrade**.
   then fails with the kernel message, which names the processes. A failed
   unprovision keeps the metadata and the configuration of the resource,
   for a next attempt once the device is released.
+
+* **A parent `n/a` no longer holds its children.** A child waits for its
+  parents before its start or its provision, and went on only for a parent
+  `up`. A parent whose avail is `n/a`, as one whose only resource is tagged
+  `noaction`, a cluster vip on the node address of a single-node cluster,
+  held its children for ever: "wait parents because ... avail status is
+  n/a", the provision or the start never ending. A parent `n/a` now counts
+  as started, as in 2.1.
+
+* **The installed keys of a volume of a drbd pool are checked.** A `volume`
+  resource checks the keys it installs at each status: the mode and the
+  owner of the volume root, the stores and keys missing. Since 3.0.0 these
+  checks ran only on a volume whose status was exactly up or warn, and a
+  volume with standby resources, as the drbd devices of a volume of a drbd
+  pool, is "standby up with up" once mounted, which reads as up. The checks
+  never ran on such a volume, and the same service warned on a 1-node
+  cluster and not on a 2-node one. They now run on it, and so does the
+  install of the keys, which the same test could skip.
+
+* **A configuration write no longer brings back an object deleted while
+  the command ran.** A command writing the configuration of an object
+  loads it, works, and writes the whole file: `om <path> key add <key>
+  --from <url>` fetches its value in between. A delete of the object
+  landing meanwhile removed the file, and the write created it again, with
+  the id of the object deleted. Written within 200 ms of the removal, the
+  object came back on that node alone: its instance monitor stayed
+  `deleted`, logging "have been deleted, we should die soon", the other
+  nodes refused its configuration, and a new delete was refused,
+  "orchestration ... already in progress", until an `om <path> delete
+  --local` on the node. Written later, the object came back on every node.
+  The local writes, `key add`, `key change`, `key remove`, `config update`,
+  `config edit` and the others, now fail when the configuration file they
+  loaded is gone, "the configuration was deleted while the command ran",
+  and create nothing; `config edit` keeps its changes in its edit copy, and
+  says where. A write over a configuration another command changed lands
+  as before, and so does the first write of a new object. The delete
+  removes the configuration file under the lock its writers take.
+
+* **The key writes of the api are refused over a configuration removed or
+  written meanwhile.** `PATCH /api/object/path/{namespace}/{kind}/{name}/data`
+  and the `POST`, `PUT` and `DELETE` of
+  `/api/object/path/{namespace}/{kind}/{name}/data/key` wrote the whole
+  configuration they had loaded: an object deleted while the value was
+  received came back, and a write landing meanwhile was lost. They now
+  answer 409, as the writes of the configuration do, and 404 when the
+  configuration is gone already. The `POST`, `PUT` and `DELETE` of a key of
+  an object no node holds answer 404, where they answered a 200 status with
+  an empty body, and a `DELETE` served by a peer answers its 204.
+
+* **An instance whose configuration file comes back after its delete is
+  deleted again.** A file written back by anything that had read it before
+  the delete, as a copy or a client of an older version, left the instance
+  monitor waiting for an end that did not come, and its delete
+  orchestration running for good. The monitor now deletes the instance a
+  second time, as 2.1 did, and the orchestration ends. A file back after
+  the second delete ends the orchestration failed, the instance `delete
+  failed`.
+
+* **A delete that fails ends its orchestration.** The instance monitor of
+  an instance whose delete failed logged "orchestrateDeleted has no
+  solution from state delete failed", and kept the global expect and the
+  orchestration id: the orchestration stayed running, and every later
+  request was refused, "orchestration ... already in progress". The
+  orchestration now ends failed, the instance left `delete failed`, as a
+  purge ends on a `purge failed` and as 2.1 aborted the delete. A delete
+  asked again of an instance `delete failed` or `purge failed` is run, and
+  so is a purge of an instance `delete failed`: they were left with no
+  solution too.
+
+* **A configuration write of an object being deleted or purged is
+  refused.** Between the request of a delete or a purge and the removal of
+  the configuration, a write was accepted, then lost with the object. The
+  api now answers 409, "<path> is being deleted" or "is being purged", to
+  the writes of the configuration and of the keys of such an object, as
+  they land. The local commands, `config update`, `config edit`, `key
+  add`, `key change`, `key remove` and the others, ask the daemon of the
+  node, when it runs, before they write, and fail with the same message;
+  `config edit` asks as it starts too, before the editor runs. The
+  commands the daemon runs are not asked, nor are the actions recording
+  what they did, as a provision its sizes. With no daemon the write is
+  made, as before.
+
+* **An instance delete that does not remove the configuration file
+  fails.** `instance delete` logged the error of the removal, as the one
+  of a file made immutable, and exited 0. The daemon took the instance for
+  deleted, found the file, deleted again, and ended the orchestration with
+  the reason of a file written back, which it was not. The action now
+  fails with the error of the removal, and the orchestration ends failed
+  on the `delete failed` of the instance. The logs, the var directory and
+  a pending edit copy are still removed at best, with a warning.
+
+* **A purge asked of an instance `unprovision failed` or `purge failed`
+  is run.** From `unprovision failed`, the instance monitor logged
+  "orchestratePurged has no solution" and kept the global expect and the
+  orchestration id: the purge stayed running, and every later request was
+  refused. From a `purge failed` left by a purge that ended, the new purge
+  ended failed with nothing tried. The purge is now run again, as a delete
+  asked again is, and a purge that fails still ends on its own failure. A
+  `stop failed` still ends the purge.
 
 ## 3.0.2
 

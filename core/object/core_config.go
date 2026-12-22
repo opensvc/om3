@@ -38,6 +38,11 @@ func (t *core) reloadConfig() error {
 func (t *core) loadConfig(referrer xconfig.Referrer) error {
 	var err error
 	var sources []any
+	// A configuration loaded from its file once stays one: an action
+	// waiting for the lock of the object behind its delete loads again a
+	// file gone, and its write would create an object under the name,
+	// with a new id and nothing but what the action sets.
+	fileExisted := t.config.FileExisted()
 	if t.configData != nil {
 		sources = []any{t.configData}
 	} else if t.configFile != "" {
@@ -53,6 +58,8 @@ func (t *core) loadConfig(referrer xconfig.Referrer) error {
 			b = []byte{}
 		case err != nil:
 			return err
+		default:
+			fileExisted = true
 		}
 		t.configCsum = fmt.Sprintf("%x", md5.Sum(b))
 		sources = []any{b}
@@ -64,6 +71,8 @@ func (t *core) loadConfig(referrer xconfig.Referrer) error {
 	}
 	t.config.Path = t.path
 	t.config.Referrer = referrer
+	t.config.SetFileExisted(fileExisted)
+	t.config.SetWriteGuard(t.configWriteGuard)
 	t.config.SetNodeReferrer(func() (xconfig.Referrer, error) {
 		n, err := t.Node()
 		if err != nil {
