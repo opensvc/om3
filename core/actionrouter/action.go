@@ -166,23 +166,28 @@ func Do(t Actioner) error {
 		errs = t.DoRemote()
 	}
 	if o.Watch {
-		m := monitor.New()
-		m.SetColor(o.Color)
-		m.SetFormat(o.Output)
-		m.SetSelector(o.ObjectSelector)
-		cli, e := client.New(client.WithTimeout(0))
-		if e != nil {
-			_, _ = fmt.Fprintln(os.Stderr, e)
-			return e
-		}
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		evReader, err := cli.NewGetEvents().SetSelector(o.ObjectSelector).SetLimit(0).WithReplay().GetReader(ctx)
-		errs = errors.Join(errs, err)
-		err = m.DoWatch(evReader, os.Stdout)
-		errs = errors.Join(errs, err)
+		errs = errors.Join(errs, Watch(o))
 	}
 	return errs
+}
+
+// Watch runs the event-driven monitor on the objects selected, until it is
+// interrupted: what an action with a watch ends up in, so the operator sees
+// what the action changes.
+func Watch(o T) error {
+	m := monitor.New()
+	m.SetColor(o.Color)
+	m.SetFormat(o.Output)
+	m.SetSelector(o.ObjectSelector)
+	cli, err := client.New(client.WithTimeout(0))
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+		return err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	evReader, err := cli.NewGetEvents().SetSelector(o.ObjectSelector).SetLimit(0).WithReplay().GetReader(ctx)
+	return errors.Join(err, m.DoWatch(evReader, os.Stdout))
 }
 
 func DefaultHumanRenderer(data interface{}) string {
