@@ -22,7 +22,7 @@ type (
 func PoolDestroyWithBusyRetries(count int) funcopt.O {
 	return funcopt.F(func(i interface{}) error {
 		t := i.(*poolDestroyOpts)
-		t.BusyRetries = count
+		t.BusyRetries = max(count, 0)
 		return nil
 	})
 }
