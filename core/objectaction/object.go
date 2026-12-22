@@ -838,7 +838,7 @@ func (t T) DoAsync() error {
 			}
 		}
 		if len(ids) > 0 {
-			orchestrationLogs, err := actionlogs.StartOrchestrationLogs(c, ids, t.Output)
+			orchestrationLogs, err := actionlogs.StartOrchestrationLogs(ctx, c, ids, t.Output)
 			if err != nil {
 				_, _ = fmt.Fprintln(os.Stderr, err)
 			}
@@ -988,6 +988,10 @@ func (t T) DoRemote() error {
 		// followNodes are the nodes the action runs on, whose log streams
 		// --follow opens.
 		followNodes = make(map[string]any)
+
+		// waitErrs are the instances whose event stream did not open, by
+		// node then path: the end of their exec is not watched.
+		waitErrs = make(map[string]map[naming.Path]error)
 	)
 
 	ctx := context.Background()
@@ -1040,7 +1044,7 @@ func (t T) DoRemote() error {
 			l = append(l, n)
 		}
 		slices.Sort(l)
-		if sessionLogs, err = actionlogs.StartSessionLogs(c, l, requesterSessionID, t.Output); err != nil {
+		if sessionLogs, err = actionlogs.StartSessionLogs(ctx, c, l, requesterSessionID, t.Output); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 		}
 	}
@@ -1056,7 +1060,12 @@ func (t T) DoRemote() error {
 				return err
 			}
 			if wait {
-				t.waitRequesterSessionEnd(ctx, c, requesterSessionID, n, p, waitC)
+				if err := t.waitRequesterSessionEnd(ctx, c, requesterSessionID, n, p, waitC); err != nil {
+					if waitErrs[n] == nil {
+						waitErrs[n] = make(map[naming.Path]error)
+					}
+					waitErrs[n][p] = err
+				}
 			}
 			t.instanceDo(ctx, resultQ, n, p, func(ctx context.Context, n string, p naming.Path) (any, error) {
 				return t.RemoteFunc(ctx, p, n)
@@ -1100,11 +1109,18 @@ func (t T) DoRemote() error {
 	}
 	defer sessionLogs.Stop()
 	// An action the daemon refused started no exec, whose end would never
-	// come.
+	// come. Nor would the end of an exec started on a node whose event
+	// stream did not open: nothing reads it, and the command says it can
+	// not wait for that instance, in place of waiting for ever.
 	started := todo
 	for _, result := range results {
-		if result.Error != nil || result.Panic != nil {
+		waitErr, unwatched := waitErrs[result.Nodename][result.Path]
+		switch {
+		case result.Error != nil || result.Panic != nil:
 			started--
+		case unwatched:
+			started--
+			errs = errors.Join(errs, waitErr)
 		}
 	}
 	if wait && started > 0 {
@@ -1271,7 +1287,11 @@ func (t T) waitExpectation(ctx context.Context, c *client.T, idC <-chan api.Orch
 	}()
 }
 
-func (t T) waitRequesterSessionEnd(ctx context.Context, c *client.T, requesterSessionID uuid.UUID, n string, p naming.Path, errC chan<- error) {
+// waitRequesterSessionEnd watches the events of the node n for the end of the
+// exec of the session on the object p, and sends how it ended to errC. Its
+// error is the event stream that did not open: nothing is then sent to errC,
+// and the caller must not wait for that instance.
+func (t T) waitRequesterSessionEnd(ctx context.Context, c *client.T, requesterSessionID uuid.UUID, n string, p naming.Path, errC chan<- error) error {
 	var (
 		filters []string
 		msg     pubsub.Messager
@@ -1290,7 +1310,7 @@ func (t T) waitRequesterSessionEnd(ctx context.Context, c *client.T, requesterSe
 	}
 	evReader, err = getEvents.GetReader(ctx)
 	if err != nil {
-		return
+		return fmt.Errorf("can not wait for the end of the action on object %s on node %s: %w", p, n, err)
 	}
 
 	go func() {
@@ -1331,6 +1351,7 @@ func (t T) waitRequesterSessionEnd(ctx context.Context, c *client.T, requesterSe
 			}
 		}
 	}()
+	return nil
 }
 
 func (t asyncResult) Unstructured() map[string]any {

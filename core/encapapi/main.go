@@ -275,7 +275,7 @@ func (t *T) run(ctx context.Context, session uuid.UUID, w io.Writer, post func()
 	}
 	defer func() { _ = reader.Close() }()
 	if w != nil {
-		logs, err := actionlogs.StartSessionLogsTo(t.c, []string{t.node}, session, "auto", w)
+		logs, err := actionlogs.StartSessionLogsTo(ctx, t.c, []string{t.node}, session, "auto", w)
 		if err != nil {
 			return fmt.Errorf("%s: open the log stream: %w", t.path, err)
 		}

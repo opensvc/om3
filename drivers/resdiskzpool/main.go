@@ -254,17 +254,24 @@ func (t *T) genHostID() error {
 	return cmd.Run()
 }
 
-// UnprovisionStop skips the normal pre-unprovision resource stop,
-// because zfs can only destroy imported pools. The Unprovision func
-// imports anyway, but if we don't export unnecessary export/import is
-// saved.
+// UnprovisionStop skips the normal pre-unprovision resource stop on every
+// node destroying the pool: the leader, and the followers too when the pool
+// is not shared, each destroying its own. zfs can only destroy an imported
+// pool, so an export would have the unprovision import it again. That import
+// is no harmless detour: udev opens the zvols the pool holds as they appear,
+// and the destroy that follows finds the pool busy.
+//
+// The pool is stopped on a node that does not destroy it: the follower of a
+// shared pool, and every node when the unprovision skips the unprovisioner,
+// the pool recorded not provisioned or its unprovision disabled. One left
+// imported kept its devices open, the unprovision of the disks under it
+// failing.
 func (t *T) UnprovisionStop(ctx context.Context, leader bool) error {
-	if !leader {
-		t.Log().Debugf("stop for unprovision leader")
-		return t.Stop(ctx)
+	if (leader || !t.IsShared()) && !resource.UnprovisionerSkipped(t) {
+		t.Log().Tracef("bypass the export of a pool the unprovision destroys")
+		return nil
 	}
-	t.Log().Tracef("bypass export for unprovision on leader")
-	return nil
+	return t.Stop(ctx)
 }
 
 func (t *T) Stop(ctx context.Context) error {
@@ -436,6 +443,7 @@ func (t *T) poolCreate(ctx context.Context) error {
 func (t *T) poolDestroy() error {
 	return t.pool().Destroy(
 		zfs.PoolDestroyWithForce(),
+		zfs.PoolDestroyWithBusyRetries(10),
 	)
 }
 

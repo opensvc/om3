@@ -1178,6 +1178,7 @@ func newCmdNodeDequeue() *cobra.Command {
 	}
 	flags := cmd.Flags()
 	commoncmd.AddFlagsNodeGlobal(flags, &options.OptsNodeGlobal)
+	commoncmd.FlagsAsync(flags, &options.OptsAsync)
 	return cmd
 }
 
@@ -1199,6 +1200,7 @@ func newCmdNodeFreeze() *cobra.Command {
 	}
 	flags := cmd.Flags()
 	addFlagsGlobal(flags, &options.OptsGlobal)
+	commoncmd.FlagsAsync(flags, &options.OptsAsync)
 	commoncmd.FlagNodeSelector(flags, &options.NodeSelector)
 	return cmd
 }
@@ -1449,6 +1451,7 @@ func newCmdNodeUnfreeze() *cobra.Command {
 	}
 	flags := cmd.Flags()
 	addFlagsGlobal(flags, &options.OptsGlobal)
+	commoncmd.FlagsAsync(flags, &options.OptsAsync)
 	commoncmd.FlagNodeSelector(flags, &options.NodeSelector)
 	return cmd
 }

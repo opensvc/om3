@@ -119,7 +119,6 @@ func newDeleteFailedManager(t *testing.T) (*Manager, *[]instance.MonitorState, s
 // refused as already in progress.
 func TestADeleteFailedEndsItsOrchestration(t *testing.T) {
 	m, queued, _ := newDeleteFailedManager(t)
-	m.deleteTried, m.deleteTriedID = true, m.state.OrchestrationID
 
 	m.orchestrateDeleted()
 	assert.Empty(t, *queued, "a failed delete is not tried again")
@@ -132,45 +131,9 @@ func TestADeleteFailedEndsItsOrchestration(t *testing.T) {
 // orchestration is not said failed on it.
 func TestADeleteFailedWithTheConfigGoneWaitsForItsEnd(t *testing.T) {
 	m, queued, cf := newDeleteFailedManager(t)
-	m.deleteTried, m.deleteTriedID = true, m.state.OrchestrationID
 	require.NoError(t, os.Remove(cf))
 
 	m.orchestrateDeleted()
 	assert.Empty(t, *queued)
 	assert.False(t, m.state.OrchestrationIsDone)
-}
-
-// A delete asked again of an instance whose delete failed, in an
-// orchestration that ended, is run: it was left with no solution, the new
-// orchestration held for good too. So is the delete of an instance whose
-// purge failed.
-func TestADeleteAskedAgainAfterADeleteFailedIsRun(t *testing.T) {
-	for _, state := range []instance.MonitorState{instance.MonitorStateDeleteFailure, instance.MonitorStatePurgeFailed} {
-		m, queued, _ := newDeleteFailedManager(t)
-		m.state.State = state
-		// The delete of the orchestration before.
-		m.deleteTried, m.deleteTriedID = true, uuid.New()
-
-		m.orchestrateDeleted()
-		assert.Equal(t, []instance.MonitorState{instance.MonitorStateDeleteProgress}, *queued, "from %s", state)
-		assert.False(t, m.state.OrchestrationIsDone, "from %s", state)
-		assert.Equal(t, m.state.OrchestrationID, m.deleteTriedID, "from %s", state)
-
-		// Failed again: its own failure now.
-		*queued = nil
-		m.state.State = instance.MonitorStateDeleteFailure
-		m.orchestrateDeleted()
-		assert.Empty(t, *queued, "from %s", state)
-		assert.True(t, m.state.OrchestrationIsDone, "from %s", state)
-	}
-}
-
-// A purge asked of an instance whose delete failed goes on as from idle: it
-// was left with no solution.
-func TestAPurgeGoesOnFromADeleteFailed(t *testing.T) {
-	m, _, _ := newDeleteFailedManager(t)
-	m.state.GlobalExpect = instance.MonitorGlobalExpectPurged
-
-	m.orchestratePurged()
-	assert.Equal(t, instance.MonitorStateUnprovisionSuccess, m.state.State, "a cfg has nothing to unprovision: next is its delete")
 }

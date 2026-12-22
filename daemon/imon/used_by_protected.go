@@ -134,7 +134,6 @@ func (t *Manager) failTeardownHeldByProtectedChild(reason string) {
 		state = instance.MonitorStatePurgeFailed
 	}
 	t.log.Warnf("%s orchestration: %s -> %s", t.state.GlobalExpect, reason, state)
-	t.purgeTries()
 	t.transitionTo(state)
 	t.done()
 }

@@ -4,6 +4,7 @@
 package actionlogs
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -43,14 +44,14 @@ const (
 // StartSessionLogsTo opens the log streams of a session on nodes, as
 // StartSessionLogs does, and writes the entries to w rather than the standard
 // output.
-func StartSessionLogsTo(c *client.T, nodes []string, sessionID uuid.UUID, format string, w io.Writer) (*ActionLogs, error) {
-	return startActionLogs(c, nodes, []string{fmt.Sprintf("SESSION_ID=%s", sessionID)}, format, w)
+func StartSessionLogsTo(ctx context.Context, c *client.T, nodes []string, sessionID uuid.UUID, format string, w io.Writer) (*ActionLogs, error) {
+	return startActionLogs(ctx, c, nodes, []string{fmt.Sprintf("SESSION_ID=%s", sessionID)}, format, w)
 }
 
 // StartSessionLogs opens the log streams of a session on nodes, as
 // StartActionLogs does.
-func StartSessionLogs(c *client.T, nodes []string, sessionID uuid.UUID, format string) (*ActionLogs, error) {
-	return StartActionLogs(c, nodes, []string{fmt.Sprintf("SESSION_ID=%s", sessionID)}, format)
+func StartSessionLogs(ctx context.Context, c *client.T, nodes []string, sessionID uuid.UUID, format string) (*ActionLogs, error) {
+	return StartActionLogs(ctx, c, nodes, []string{fmt.Sprintf("SESSION_ID=%s", sessionID)}, format)
 }
 
 // StartOrchestrationLogs opens the log streams of orchestrations on every
@@ -59,8 +60,8 @@ func StartSessionLogs(c *client.T, nodes []string, sessionID uuid.UUID, format s
 //
 // The streams open once the orchestrations are accepted, their ids being
 // known then only, and show what they logged before from their history.
-func StartOrchestrationLogs(c *client.T, ids []uuid.UUID, format string) (*ActionLogs, error) {
-	nodes, err := nodeselector.New("*", nodeselector.WithClient(c)).Expand()
+func StartOrchestrationLogs(ctx context.Context, c *client.T, ids []uuid.UUID, format string) (*ActionLogs, error) {
+	nodes, err := nodeselector.New("*", nodeselector.WithClient(c), nodeselector.WithContext(ctx)).Expand()
 	if err != nil {
 		return nil, err
 	}
@@ -69,23 +70,28 @@ func StartOrchestrationLogs(c *client.T, ids []uuid.UUID, format string) (*Actio
 		// Several values of a field match an entry having any of them.
 		filters[i] = fmt.Sprintf("ORCHESTRATION_ID=%s", id)
 	}
-	return StartActionLogs(c, nodes, filters, format)
+	return StartActionLogs(ctx, c, nodes, filters, format)
 }
 
 // StartActionLogs opens the streams of the log entries matching filters on
 // nodes, and writes them, sorted by time, to the standard output in format
 // until Stop. A node whose stream does not open is reported and skipped.
-func StartActionLogs(c *client.T, nodes []string, filters []string, format string) (*ActionLogs, error) {
-	return startActionLogs(c, nodes, filters, format, os.Stdout)
+//
+// The streams are requested with ctx, the one the action is waited with: a
+// node that does not answer the request holds the caller until ctx ends, not
+// for ever, and the streams end with ctx at the latest.
+func StartActionLogs(ctx context.Context, c *client.T, nodes []string, filters []string, format string) (*ActionLogs, error) {
+	return startActionLogs(ctx, c, nodes, filters, format, os.Stdout)
 }
 
-func startActionLogs(c *client.T, nodes []string, filters []string, format string, w io.Writer) (*ActionLogs, error) {
+func startActionLogs(ctx context.Context, c *client.T, nodes []string, filters []string, format string, w io.Writer) (*ActionLogs, error) {
 	t := &ActionLogs{done: make(chan struct{})}
 	lines := actionLogsHistory
 	follow := true
 	streams := make([]logreader.NodeStream, 0, len(nodes))
 	for i, node := range nodes {
 		reader, err := c.NewGetLogs(node).
+			SetContext(ctx).
 			SetFilters(&filters).
 			SetLines(&lines).
 			SetFollow(&follow).

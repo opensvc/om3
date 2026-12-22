@@ -31,6 +31,10 @@ type (
 		info               nodesinfo.M
 		log                zerolog.Logger
 		client             *client.T
+
+		// ctx is the context of the request to the api: nil, it is not
+		// bounded.
+		ctx context.Context
 	}
 
 	ResultMap map[string]any
@@ -81,6 +85,16 @@ func WithClient(v *client.T) funcopt.O {
 	return funcopt.F(func(i any) error {
 		t := i.(*T)
 		t.client = v
+		return nil
+	})
+}
+
+// WithContext is the context of the request to the api: the wait of an
+// action bounds with it the selection of the nodes too.
+func WithContext(ctx context.Context) funcopt.O {
+	return funcopt.F(func(i any) error {
+		t := i.(*T)
+		t.ctx = ctx
 		return nil
 	})
 }
@@ -291,7 +305,11 @@ func (t *T) getNodesInfoFromAPI() (nodesinfo.M, error) {
 	if t.client == nil {
 		return nil, fmt.Errorf("no client")
 	}
-	resp, err := t.client.GetNodesInfoWithResponse(context.Background())
+	ctx := t.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	resp, err := t.client.GetNodesInfoWithResponse(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -16,17 +16,28 @@ import (
 type GetLogs struct {
 	client   api.ClientInterface
 	nodename string
-	Filters  *[]string
-	Grep     *string
-	Paths    *[]string
-	Lines    *int
-	Follow   *bool
+
+	// ctx is the context of the request: nil, it is not bounded.
+	ctx     context.Context
+	Filters *[]string
+	Grep    *string
+	Paths   *[]string
+	Lines   *int
+	Follow  *bool
 
 	// Since and Until bound the entries read to a window: a negative
 	// duration before now, as "-1h", or a RFC3339 time, sent as typed,
 	// the node parsing them as streamlog.ParseTime does.
 	Since *string
 	Until *string
+}
+
+// SetContext makes the request with ctx: a cancel interrupts a stream not
+// answering yet, and closes the connection of one answering, as the context
+// of GetEvents.GetReader does.
+func (t *GetLogs) SetContext(ctx context.Context) *GetLogs {
+	t.ctx = ctx
+	return t
 }
 
 func (t *GetLogs) SetPaths(l *[]string) *GetLogs {
@@ -131,7 +142,11 @@ func (t GetLogs) eventsBase() (*http.Response, error) {
 		Since:  t.Since,
 		Until:  t.Until,
 	}
-	resp, err := t.client.GetNodeLogs(context.Background(), t.nodename, &params)
+	ctx := t.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	resp, err := t.client.GetNodeLogs(ctx, t.nodename, &params)
 	if err != nil {
 		return resp, err
 	}

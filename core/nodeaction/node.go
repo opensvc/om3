@@ -40,7 +40,14 @@ type (
 		// AsyncFunc submits the action and answers the orchestration it was
 		// accepted as, which is what a wait waits for, and the node that
 		// accepted it, which a wait asks.
-		AsyncFunc  func(context.Context) (api.OrchestrationQueued, error)
+		AsyncFunc func(context.Context) (api.OrchestrationQueued, error)
+
+		// AsyncNodeFunc submits the action to one of the nodes selected,
+		// each orchestrating it on its own, as a drain, and answers the
+		// orchestration that node accepted it as. Its error is what is
+		// wrong, with no node name: the node is said next to it.
+		AsyncNodeFunc func(context.Context, *client.T, string) (api.OrchestrationQueued, error)
+
 		LocalFunc  func() (any, error)
 		RemoteFunc func(context.Context, string) (any, error)
 
@@ -53,6 +60,10 @@ type (
 		// empty one included: the listing of the execs started is then not
 		// the default of an action submitted to nodes.
 		defaultOutputSet bool
+
+		// nodesRequired makes a node selector matching no node an error,
+		// where the action is done on no node and says nothing.
+		nodesRequired bool
 	}
 
 	// asyncResult is the answer to an orchestration request, in the shape an
@@ -105,11 +116,43 @@ func WithRemoteNodes(s string) funcopt.O {
 	})
 }
 
+// WithObjectSelector expands into the selection of objects a watch runs the
+// monitor on, after the action. The action itself is done on nodes.
+func WithObjectSelector(s string) funcopt.O {
+	return funcopt.F(func(i any) error {
+		t := i.(*T)
+		t.ObjectSelector = s
+		return nil
+	})
+}
+
 // WithAsyncFunc sets a function to run if the action is async
 func WithAsyncFunc(f func(context.Context) (api.OrchestrationQueued, error)) funcopt.O {
 	return funcopt.F(func(i any) error {
 		t := i.(*T)
 		t.AsyncFunc = f
+		return nil
+	})
+}
+
+// WithAsyncNodeFunc sets the function submitting, to each of the nodes
+// selected, an action the node orchestrates on its own. The results render
+// as a row per node: the orchestration id and whether it was accepted.
+func WithAsyncNodeFunc(f func(context.Context, *client.T, string) (api.OrchestrationQueued, error)) funcopt.O {
+	return funcopt.F(func(i any) error {
+		t := i.(*T)
+		t.AsyncNodeFunc = f
+		return nil
+	})
+}
+
+// WithNodesRequired makes a node selector matching no node an error: an
+// action on a node the cluster does not know, as a name mistyped, is not
+// done, and says so.
+func WithNodesRequired() funcopt.O {
+	return funcopt.F(func(i any) error {
+		t := i.(*T)
+		t.nodesRequired = true
 		return nil
 	})
 }
@@ -477,7 +520,7 @@ func (t T) DoAsync() error {
 	// waits for its end.
 	if (t.Wait || t.Follow) && err == nil {
 		if t.Follow {
-			orchestrationLogs, e := actionlogs.StartOrchestrationLogs(c, []uuid.UUID{orchestrationID}, t.Output)
+			orchestrationLogs, e := actionlogs.StartOrchestrationLogs(ctx, c, []uuid.UUID{orchestrationID}, t.Output)
 			if e != nil {
 				_, _ = fmt.Fprintln(os.Stderr, e)
 			}
@@ -499,6 +542,9 @@ var ErrNoRemoteFunc = errors.New("this command runs on the local node only, the 
 // DoRemote posts the action to a peer node agent API, for synchronous
 // execution.
 func (t T) DoRemote() error {
+	if t.AsyncNodeFunc != nil {
+		return t.doAsyncNodes()
+	}
 	if t.RemoteFunc == nil {
 		return ErrNoRemoteFunc
 	}
@@ -516,7 +562,19 @@ func (t T) DoRemote() error {
 	if err != nil {
 		return err
 	}
-	nodenames, err := nodeselector.New(t.NodeSelector, nodeselector.WithClient(c)).Expand()
+	// The selection of the nodes is bounded as the wait is: the client has
+	// no timeout of its own.
+	var (
+		ctx    context.Context
+		cancel context.CancelFunc
+	)
+	if t.WaitDuration > 0 {
+		ctx, cancel = context.WithTimeout(context.Background(), t.WaitDuration)
+	} else {
+		ctx, cancel = context.WithCancel(context.Background())
+	}
+	defer cancel()
+	nodenames, err := nodeselector.New(t.NodeSelector, nodeselector.WithClient(c), nodeselector.WithContext(ctx)).Expand()
 	if err != nil {
 		return err
 	}
@@ -529,24 +587,17 @@ func (t T) DoRemote() error {
 	requesterSessionID := xsession.SessionID().UUID()
 
 	var (
-		cancel context.CancelFunc
-		errs   error
-		waitC  chan error
+		errs  error
+		waitC chan error
 
 		// wait is the end of the execs waited for, which --follow needs
 		// to know when to stop streaming their logs.
 		wait = t.Wait || t.Follow
+
+		// waitErrs are the nodes whose event stream did not open, by
+		// node: the end of their exec is not watched.
+		waitErrs = make(map[string]error)
 	)
-
-	ctx := context.Background()
-
-	if t.WaitDuration > 0 {
-		ctx, cancel = context.WithTimeout(context.Background(), t.WaitDuration)
-		defer cancel()
-	} else {
-		ctx, cancel = context.WithCancel(context.Background())
-		defer cancel()
-	}
 
 	if wait {
 		waitC = make(chan error, count)
@@ -556,14 +607,16 @@ func (t T) DoRemote() error {
 	if t.Follow && len(nodenames) > 0 {
 		// Opened before the action is asked, so the stream has its first
 		// entries.
-		if sessionLogs, err = actionlogs.StartSessionLogs(c, nodenames, requesterSessionID, t.Output); err != nil {
+		if sessionLogs, err = actionlogs.StartSessionLogs(ctx, c, nodenames, requesterSessionID, t.Output); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 		}
 	}
 
 	for _, nodename := range nodenames {
 		if wait {
-			t.waitRequesterSessionEnd(ctx, c, nodename, requesterSessionID, waitC)
+			if err := t.waitRequesterSessionEnd(ctx, c, nodename, requesterSessionID, waitC); err != nil {
+				waitErrs[nodename] = err
+			}
 		}
 		t.nodeDo(ctx, resultQ, nodename, func(ctx context.Context, nodename string) (any, error) {
 			return t.RemoteFunc(ctx, nodename)
@@ -572,6 +625,9 @@ func (t T) DoRemote() error {
 	}
 	if todo == 0 {
 		sessionLogs.Stop()
+		if t.nodesRequired {
+			return fmt.Errorf("no node matching %s", t.NodeSelector)
+		}
 		return nil
 	}
 	for {
@@ -605,11 +661,18 @@ func (t T) DoRemote() error {
 	}
 	defer sessionLogs.Stop()
 	// An action the daemon refused started no exec, whose end would never
-	// come.
+	// come. Nor would the end of an exec started on a node whose event
+	// stream did not open: nothing reads it, and the command says it can
+	// not wait for that node, in place of waiting for ever.
 	started := todo
 	for _, result := range results {
-		if result.Error != nil || result.Panic != nil {
+		waitErr, unwatched := waitErrs[result.Nodename]
+		switch {
+		case result.Error != nil || result.Panic != nil:
 			started--
+		case unwatched:
+			started--
+			errs = errors.Join(errs, waitErr)
 		}
 	}
 	if wait && started > 0 {
@@ -653,7 +716,11 @@ func humanResults(results []actionrouter.Result) string {
 	return s
 }
 
-func (t T) waitRequesterSessionEnd(ctx context.Context, c *client.T, nodename string, requesterSessionID uuid.UUID, errC chan<- error) {
+// waitRequesterSessionEnd watches the events of the node nodename for the end
+// of the exec of the session, and sends how it ended to errC. Its error is
+// the event stream that did not open: nothing is then sent to errC, and the
+// caller must not wait for that node.
+func (t T) waitRequesterSessionEnd(ctx context.Context, c *client.T, nodename string, requesterSessionID uuid.UUID, errC chan<- error) error {
 	var (
 		filters []string
 		msg     pubsub.Messager
@@ -673,7 +740,7 @@ func (t T) waitRequesterSessionEnd(ctx context.Context, c *client.T, nodename st
 	}
 	evReader, err = getEvents.GetReader(ctx)
 	if err != nil {
-		return
+		return fmt.Errorf("can not wait for the end of the action on node %s: %w", nodename, err)
 	}
 
 	go func() {
@@ -714,6 +781,7 @@ func (t T) waitRequesterSessionEnd(ctx context.Context, c *client.T, nodename st
 			}
 		}
 	}()
+	return nil
 }
 
 func (t T) Do() error {

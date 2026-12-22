@@ -42,6 +42,36 @@ says the actions an upgrade needs under **Upgrade**.
   no node knows fails with "<path>: object not found" and the exit code 2,
   as the other commands do, where it said "no instance of <path> on *".
 
+* **The node actions print a table, as the object and instance actions do.**
+  `node drain` and `node abort` print `NODE ORCHESTRATION_ID STATUS`, the
+  status being `accepted`, `queued` or `error: <what is wrong>`. `node
+  freeze`, `node unfreeze` and `node dequeue` with `--node` print `NODE
+  SESSION_ID EXEC_ID`, and take `--wait`, `--time`, `--follow` and
+  `--watch`: `--wait` waits for the end of the execs and `--follow` prints
+  their logs in place of the ids, as on `om <path> instance freeze --node`.
+  `node clear` prints `NODE STATUS`, the status being `cleared` or `error:
+  <what is wrong>`. `-o json`, `-o flat`, `-o tab=` and `--sort` apply, for
+  `om` and `ox` alike: the rows are `{nodename, orchestration_id, status}`,
+  `{nodename, path, data: {session_id, exec_id}}` and `{nodename, status}`.
+  An error reads "<node>: <what is wrong>" and no longer shows the problem
+  the daemon answered as a structure, and a node selector matching no node
+  fails with "no node matching <selector>", where the command did not
+  return. `om node freeze`, `unfreeze` and `dequeue` with no `--node` still
+  act on the node they run on and print what they printed: `--wait` and
+  `--follow` change nothing there, the action being done when the command
+  returns, and `--watch` starts the monitor once the action succeeded.
+
+  **Upgrade:** `node drain` and `node abort` printed "<node>: <orchestration
+  id>", `om node freeze --node`, `om node unfreeze --node` and `node dequeue
+  --node` "node <node>: action started with session_id=<id>", `node clear`
+  "node <node>: action cleared", and `ox node freeze` the answer of the
+  daemon as it was, whatever the `--output`. A script reading these lines
+  reads the machine formats instead, as `om node drain --node <node> -o
+  tab=orchestration_id` and `om node freeze --node <node> -o
+  tab=data.session_id`. With `--watch`, `node drain` and `node abort` start
+  the monitor once the action is submitted, or waited for with `--wait`, as
+  the object actions do.
+
 ### Fixed
 
 * **The key and configuration commands of `om` work on an object held by
@@ -139,16 +169,13 @@ says the actions an upgrade needs under **Upgrade**.
   the second delete ends the orchestration failed, the instance `delete
   failed`.
 
-* **A delete that fails ends its orchestration.** The instance monitor of
-  an instance whose delete failed logged "orchestrateDeleted has no
-  solution from state delete failed", and kept the global expect and the
+* **A delete that fails ends its orchestration.** The instance monitor of an
+  instance whose delete failed logged "orchestrateDeleted has no solution
+  from state delete failed", and kept the global expect and the
   orchestration id: the orchestration stayed running, and every later
   request was refused, "orchestration ... already in progress". The
   orchestration now ends failed, the instance left `delete failed`, as a
-  purge ends on a `purge failed` and as 2.1 aborted the delete. A delete
-  asked again of an instance `delete failed` or `purge failed` is run, and
-  so is a purge of an instance `delete failed`: they were left with no
-  solution too.
+  purge ends on a `purge failed` and as 2.1 aborted the delete.
 
 * **A configuration write of an object being deleted or purged is
   refused.** Between the request of a delete or a purge and the removal of
@@ -172,14 +199,65 @@ says the actions an upgrade needs under **Upgrade**.
   on the `delete failed` of the instance. The logs, the var directory and
   a pending edit copy are still removed at best, with a warning.
 
-* **A purge asked of an instance `unprovision failed` or `purge failed`
-  is run.** From `unprovision failed`, the instance monitor logged
-  "orchestratePurged has no solution" and kept the global expect and the
-  orchestration id: the purge stayed running, and every later request was
-  refused. From a `purge failed` left by a purge that ended, the new purge
-  ended failed with nothing tried. The purge is now run again, as a delete
-  asked again is, and a purge that fails still ends on its own failure. A
-  `stop failed` still ends the purge.
+* **A service comes back after a node drain and unfreeze.** The instance
+  monitor was not told of the shutdown a `node drain` runs, and kept the
+  instance expected started while down. Once the node was unfrozen, it
+  restarted the resources with `restart` one by one, before the start of the
+  instance: one needing a resource with no `restart`, as a container the
+  filesystem it mounts, failed, and the instance stayed `start failed` until
+  an `om <path> instance clear`, and one needing nothing ran alone, the rest
+  of the instance down. A resource with `monitor = true` and no `restart`
+  had its `monitor_action` run at once, a `reboot` or a `crash` included.
+  The drain now tells the instance monitor, as a shutdown asked by a user
+  does, and the daemon starts the whole instance after the unfreeze, as 2.1
+  did.
+
+* **The unprovision of a zpool no longer fails on "pool is busy".** On the
+  nodes other than the leader, the unprovision exported the pool, imported
+  it again, then destroyed it. The import makes the devices of the zvols the
+  pool still holds, which udev opens for a moment, and a destroy in that
+  moment was refused, leaving the instance `unprovision failed`. The pool is
+  no longer exported before its destroy, and a destroy refused because the
+  pool is busy is tried again, 10 times at a 1 second interval, as the
+  destroy of a zvol is. A pool the unprovision does not destroy, recorded
+  not provisioned or with `unprovision = false`, is exported on every node,
+  the leader included.
+
+* **A node action on several nodes loses no result.** `node freeze`,
+  `unfreeze`, `clear` and `dequeue` given several nodes with `--node`
+  counted twice a node that refused the action, so they could return before
+  the last nodes answered, print nothing for them and lose their errors.
+  Every node selected is asked and has its row, a node that refused has its
+  error, and the command exits non-zero when any did.
+
+* **A status running beside a provision no longer leaves a resource not
+  provisioned.** A status finding no provisioned state recorded for a
+  resource asks its driver, and records the answer. A provision of the
+  resource ending meanwhile recorded it provisioned, and the status wrote
+  its older answer over it. The filesystem of a volume of a drbd pool showed
+  it, on the node drbd was still copying the data to: found not formatted,
+  it stayed not provisioned there, and the volume mixed, until an `om <path>
+  instance provision --state-only --rid <rid>`. A state recorded meanwhile
+  is now kept.
+
+* **A `--wait` with `--node` no longer waits for a node it can not watch.**
+  A command waiting for the actions it submits to nodes reads the events of
+  each. When the event stream of one did not open, the command said nothing
+  and waited for the end of the action there all the same: until `--time`, 5
+  minutes by default, or for ever with `--time 0`. It now fails saying it
+  can not wait for the node, asks it the action all the same, and waits for
+  the others.
+
+* **An action with `--watch` no longer ends on a panic when there is nothing
+  to watch.** With the daemon down, or its event stream not opening, the
+  action was done, then the monitor `--watch` starts read a stream that was
+  not there, and the command printed a stack trace. It now prints the error.
+
+* **`--time` bounds the start of a `--follow` too.** The logs `--follow`
+  streams were requested with no time limit, so a daemon accepting the
+  request and not answering held the command for ever, whatever `--time`,
+  for the node, object and instance actions alike. The same goes for the
+  selection of the nodes `--node` names, for the actions submitted to nodes.
 
 ## 3.0.2
 
