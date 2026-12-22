@@ -74,7 +74,9 @@ says the actions an upgrade needs under **Upgrade**.
 
 * **`om` and `ox` are built with Go 1.27.5.** The patch releases of Go since
   1.26.0, and an update of `golang.org/x/net`, fix known vulnerabilities of
-  the code the api, its clients and the TLS certificates go through.
+  the code the api, its clients and the TLS certificates go through. The
+  images of a release are no longer published with a vulnerability `om` or
+  `ox` can call and a later version fixes.
 
 ### Fixed
 
