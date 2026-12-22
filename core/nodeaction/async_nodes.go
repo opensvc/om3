@@ -59,13 +59,13 @@ func (t nodeAsyncResult) Unstructured() map[string]any {
 //
 // Every node is asked and every answer is collected before anything is
 // rendered: the refusal of a node hides the answer of no other.
-func (t T) doAsyncNodes() error {
+func (t T) doAsyncNodes() (bool, error) {
 	c, err := client.New(client.WithTimeout(0))
 	if err != nil {
-		return err
+		return false, err
 	}
 	if t.NodeSelector == "" {
-		return fmt.Errorf("a node selector expression is required")
+		return false, fmt.Errorf("a node selector expression is required")
 	}
 	var (
 		ctx    context.Context
@@ -83,10 +83,10 @@ func (t T) doAsyncNodes() error {
 	// is bounded by the time of the action, as its submission is.
 	nodenames, err := nodeselector.New(t.NodeSelector, nodeselector.WithClient(c), nodeselector.WithContext(ctx)).Expand()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(nodenames) == 0 {
-		return fmt.Errorf("no node matching %s", t.NodeSelector)
+		return false, fmt.Errorf("no node matching %s", t.NodeSelector)
 	}
 
 	// A result per node, each written by the goroutine of its node only.
@@ -172,8 +172,5 @@ func (t T) doAsyncNodes() error {
 	if rejected := len(rs) - len(accepted); rejected > 0 {
 		errs = errors.Join(errs, fmt.Errorf("actions rejected: %d", rejected))
 	}
-	if len(accepted) > 0 {
-		return actionrouter.Taken(errs)
-	}
-	return errs
+	return len(accepted) > 0, errs
 }

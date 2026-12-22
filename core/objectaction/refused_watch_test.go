@@ -18,13 +18,15 @@ import (
 
 // The monitor of a watch starts after an action an object took, and not
 // after one nobody took: every object, or instance, refused it, or the
-// selector matched none. It started all the same, cleared the screen the
+// selector matched none, ignored or not. It started all the same, cleared the screen the
 // refusals were said on, and the error of the command waited for its end,
 // which an interrupt does not reach.
 func TestAnActionNobodyTookIsNotWatched(t *testing.T) {
 	type tc struct {
 		selector string
 		remote   bool
+		local    bool
+		ignore   bool
 		follow   bool
 		refuse   []string
 		watched  bool
@@ -36,6 +38,12 @@ func TestAnActionNobodyTookIsNotWatched(t *testing.T) {
 		"orchestration, refused by one":             {selector: "test/svc/*", refuse: []string{"a"}, watched: true, says: "actions rejected: 1"},
 		"orchestration, taken by all":               {selector: "test/svc/*", watched: true},
 		"orchestration, no object":                  {selector: "test/svc/none*", says: "object not found"},
+		"orchestration, no object, ignored":         {selector: "test/svc/none*", ignore: true},
+		"local action, no object":                   {selector: "test/svc/none*", local: true, says: "object not found"},
+		"local action, no object, ignored":          {selector: "test/svc/none*", local: true, ignore: true},
+		"instance action, no object":                {selector: "test/svc/none*", remote: true},
+		"instance action, no object, ignored":       {selector: "test/svc/none*", remote: true, ignore: true},
+		"instance action, no instance on the node":  {selector: "test/svc/away*", remote: true},
 		"instance action, refused by all":           {selector: "test/svc/*", remote: true, refuse: []string{"a", "b"}, says: "remote action error"},
 		"instance action, refused by one":           {selector: "test/svc/*", remote: true, refuse: []string{"a"}, watched: true, says: "remote action error"},
 		"instance action, taken by all":             {selector: "test/svc/*", remote: true, watched: true},
@@ -69,6 +77,10 @@ func TestAnActionNobodyTookIsNotWatched(t *testing.T) {
 						return
 					}
 					answer(w, http.StatusOK, `{"kind":"ObjectPathList","items":["test/svc/a","test/svc/b"]}`)
+				case r.URL.Path == "/api/object" && strings.Contains(r.URL.RawQuery, "none"):
+					answer(w, http.StatusOK, `{"kind":"ObjectList","items":[]}`)
+				case r.URL.Path == "/api/object" && strings.Contains(r.URL.RawQuery, "away"):
+					answer(w, http.StatusOK, `{"kind":"ObjectList","items":[{"kind":"ObjectItem","meta":{"object":"test/svc/away"},"data":{"instances":{"n2":{}},"scope":["n2"]}}]}`)
 				case r.URL.Path == "/api/object":
 					item := `{"kind":"ObjectItem","meta":{"object":"test/svc/%s"},"data":{"instances":{"n1":{}},"scope":["n1"]}}`
 					answer(w, http.StatusOK, fmt.Sprintf(`{"kind":"ObjectList","items":[`+item+`,`+item+`]}`, "a", "b"))
@@ -90,6 +102,7 @@ func TestAnActionNobodyTookIsNotWatched(t *testing.T) {
 					WithObjectSelector(c.selector),
 					WithOutput("json"),
 					WithAsyncTarget("stopped"),
+					WithIgnoreNotFound(c.ignore),
 					WithAsyncWatch(true),
 					WithAsyncFollow(c.follow),
 					WithAsyncTime(5*time.Second),
@@ -98,6 +111,7 @@ func TestAnActionNobodyTookIsNotWatched(t *testing.T) {
 					a = New(
 						WithObjectSelector(c.selector),
 						WithRemoteNodes("n1"),
+						WithIgnoreNotFound(c.ignore),
 						WithOutput("json"),
 						WithAsyncWatch(true),
 						WithAsyncFollow(c.follow),
@@ -108,6 +122,16 @@ func TestAnActionNobodyTookIsNotWatched(t *testing.T) {
 							}
 							return nil, nil
 						}),
+					)
+				}
+				if c.local {
+					a = New(
+						WithObjectSelector(c.selector),
+						WithOutput("json"),
+						WithLocal(true),
+						WithIgnoreNotFound(c.ignore),
+						WithAsyncWatch(true),
+						WithLocalFunc(func(context.Context, naming.Path) (any, error) { return nil, nil }),
 					)
 				}
 				errC <- a.Do()
@@ -122,6 +146,8 @@ func TestAnActionNobodyTookIsNotWatched(t *testing.T) {
 				if c.says != "" {
 					require.Error(t, err)
 					assert.Contains(t, err.Error(), c.says)
+				} else if !c.watched {
+					assert.NoError(t, err)
 				}
 			case <-time.After(15 * time.Second):
 				t.Fatal("the command does not end")

@@ -323,20 +323,20 @@ func (t T) HasLocal() bool {
 	return t.LocalFunc != nil
 }
 
-func (t T) DoLocal() error {
+func (t T) DoLocal() (bool, error) {
 	results := make([]actionrouter.Result, 0)
 	resultQ := make(chan actionrouter.Result)
 	ctx := context.Background()
 	if t.LocalFunc == nil {
-		return fmt.Errorf("local node action is not implemented")
+		return false, fmt.Errorf("local node action is not implemented")
 	}
 	t.nodeDo(ctx, resultQ, hostname.Hostname(), func(_ context.Context, nodename string) (any, error) { return t.LocalFunc() })
 	result := <-resultQ
 	results = append(results, result)
 	if result.Error != nil {
-		return result.Error
+		return true, result.Error
 	}
-	return output.Renderer{
+	return true, output.Renderer{
 		Output:        t.Output,
 		Sort:          t.Sort,
 		Color:         t.Color,
@@ -348,7 +348,7 @@ func (t T) DoLocal() error {
 
 // DoAsync uses the agent API to submit a target state to reach via an
 // orchestration.
-func (t T) DoAsync() error {
+func (t T) DoAsync() (bool, error) {
 	var (
 		ctx    context.Context
 		cancel context.CancelFunc
@@ -359,11 +359,14 @@ func (t T) DoAsync() error {
 		orchestrationID uuid.UUID
 		acceptedBy      string
 
+		// taken says the daemon accepted the action.
+		taken bool
+
 		orchestrationQueued api.OrchestrationQueued
 	)
 	c, err := client.New(client.WithTimeout(0))
 	if err != nil {
-		return err
+		return false, err
 	}
 	if t.WaitDuration > 0 {
 		ctx, cancel = context.WithTimeout(context.Background(), t.WaitDuration)
@@ -374,8 +377,9 @@ func (t T) DoAsync() error {
 	}
 	if t.AsyncFunc != nil {
 		if queued, e := t.AsyncFunc(ctx); e != nil {
-			return e
+			return false, e
 		} else {
+			taken = true
 			orchestrationID = queued.OrchestrationID
 			if queued.Node != nil {
 				acceptedBy = *queued.Node
@@ -478,7 +482,7 @@ func (t T) DoAsync() error {
 				}
 			}
 		default:
-			return fmt.Errorf("unexpected target: %s", t.Target)
+			return false, fmt.Errorf("unexpected target: %s", t.Target)
 		}
 
 		// The same answer an object orchestration request gives: the id under
@@ -493,6 +497,7 @@ func (t T) DoAsync() error {
 			result.Status = e.Error()
 			err = errors.New("orchestration rejected")
 		} else {
+			taken = true
 			orchestrationID = orchestrationQueued.OrchestrationID
 			if orchestrationQueued.Node != nil {
 				acceptedBy = *orchestrationQueued.Node
@@ -527,12 +532,12 @@ func (t T) DoAsync() error {
 			defer orchestrationLogs.Stop()
 		}
 		if t.WaitFunc != nil {
-			return actionrouter.Taken(t.WaitFunc(ctx, c, orchestrationID, acceptedBy))
+			return taken, t.WaitFunc(ctx, c, orchestrationID, acceptedBy)
 		}
-		return actionrouter.Taken(actionrouter.WaitOrchestration(ctx, c, orchestrationID, acceptedBy))
+		return taken, actionrouter.WaitOrchestration(ctx, c, orchestrationID, acceptedBy)
 	}
 
-	return err
+	return taken, err
 }
 
 // ErrNoRemoteFunc is the answer of an action asked of a node through the
@@ -541,12 +546,12 @@ var ErrNoRemoteFunc = errors.New("this command runs on the local node only, the 
 
 // DoRemote posts the action to a peer node agent API, for synchronous
 // execution.
-func (t T) DoRemote() error {
+func (t T) DoRemote() (bool, error) {
 	if t.AsyncNodeFunc != nil {
 		return t.doAsyncNodes()
 	}
 	if t.RemoteFunc == nil {
-		return ErrNoRemoteFunc
+		return false, ErrNoRemoteFunc
 	}
 	if t.NodeSelector == "" {
 		// With no context, the daemon reached is the one of the node
@@ -554,13 +559,13 @@ func (t T) DoRemote() error {
 		// the action is for unless told otherwise. A context names a
 		// cluster, with no node of its own.
 		if clientcontext.IsSet() {
-			return fmt.Errorf("remote execution requires a node selector expression")
+			return false, fmt.Errorf("remote execution requires a node selector expression")
 		}
 		t.NodeSelector = hostname.Hostname()
 	}
 	c, err := client.New(client.WithTimeout(0))
 	if err != nil {
-		return err
+		return false, err
 	}
 	// The selection of the nodes is bounded as the wait is: the client has
 	// no timeout of its own.
@@ -576,7 +581,7 @@ func (t T) DoRemote() error {
 	defer cancel()
 	nodenames, err := nodeselector.New(t.NodeSelector, nodeselector.WithClient(c), nodeselector.WithContext(ctx)).Expand()
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	results := make([]actionrouter.Result, 0)
@@ -626,9 +631,9 @@ func (t T) DoRemote() error {
 	if todo == 0 {
 		sessionLogs.Stop()
 		if t.nodesRequired {
-			return fmt.Errorf("no node matching %s", t.NodeSelector)
+			return false, fmt.Errorf("no node matching %s", t.NodeSelector)
 		}
-		return nil
+		return false, nil
 	}
 	for {
 		result := <-resultQ
@@ -681,7 +686,7 @@ func (t T) DoRemote() error {
 		for i := 0; i < started; i++ {
 			select {
 			case <-ctx.Done():
-				return actionrouter.Taken(errors.Join(errs, ctx.Err()))
+				return true, errors.Join(errs, ctx.Err())
 			case err := <-waitC:
 				if err != nil {
 					errs = errors.Join(errs, err)
@@ -689,10 +694,7 @@ func (t T) DoRemote() error {
 			}
 		}
 	}
-	if refused < todo {
-		return actionrouter.Taken(errs)
-	}
-	return errs
+	return refused < todo, errs
 }
 
 // humanResults renders the results of the nodes as the action run on a node
