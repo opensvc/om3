@@ -1,82 +1,31 @@
 package omcmd
 
 import (
-	"context"
-	"errors"
-	"fmt"
-	"net/http"
-
-	"github.com/opensvc/om3/v3/core/client"
-	"github.com/opensvc/om3/v3/core/nodeselector"
+	"github.com/opensvc/om3/v3/core/commoncmd"
 	"github.com/opensvc/om3/v3/core/object"
-	"github.com/opensvc/om3/v3/daemon/api"
-	"github.com/opensvc/om3/v3/util/xsession"
 )
 
 type CmdNodeUnfreeze struct {
 	OptsGlobal
+	commoncmd.OptsAsync
 	NodeSelector string
 }
 
 func (t *CmdNodeUnfreeze) Run() error {
 	if t.NodeSelector == "" {
-		n, err := object.NewNode()
-		if err != nil {
-			return err
-		}
-		return n.Unfreeze()
+		return t.doLocal()
 	}
-	return t.doRemote()
+	return commoncmd.NodeUnfreeze(t.OptsGlobal.OptsGlobal, t.OptsAsync, t.NodeSelector)
 }
 
-func (t *CmdNodeUnfreeze) doRemote() error {
-	c, err := client.New()
+// doLocal acts on this node directly, with or without the daemon. The
+// action is done when it returns: there is no session to wait for nor to
+// follow the logs of, so a wait and a follow change nothing. A watch runs
+// the monitor after the action, when it is done.
+func (t *CmdNodeUnfreeze) doLocal() error {
+	n, err := object.NewNode()
 	if err != nil {
 		return err
 	}
-	nodenames, err := nodeselector.New(t.NodeSelector, nodeselector.WithClient(c)).Expand()
-	if err != nil {
-		return err
-	}
-	errC := make(chan error)
-	ctx := context.Background()
-	for _, nodename := range nodenames {
-		go func(nodename string) {
-			params := api.PostPeerActionUnfreezeParams{}
-			{
-				sessionID := xsession.SessionID().UUID()
-				params.SessionID = &sessionID
-			}
-			if resp, err := c.PostPeerActionUnfreezeWithResponse(ctx, nodename, &params); err != nil {
-				errC <- err
-			} else {
-				switch resp.StatusCode() {
-				case http.StatusOK:
-					fmt.Printf("node %s: action started with session_id=%s\n", nodename, (*resp.JSON200).SessionID)
-				case 401:
-					errC <- fmt.Errorf("%s: %s", nodename, *resp.JSON401)
-				case 403:
-					errC <- fmt.Errorf("%s: %s", nodename, *resp.JSON403)
-				case 500:
-					errC <- fmt.Errorf("%s: %s", nodename, *resp.JSON500)
-				default:
-					errC <- fmt.Errorf("%s: unexpected status [%d]", nodename, resp.StatusCode())
-				}
-			}
-			errC <- err
-		}(nodename)
-	}
-	var (
-		count int
-		errs  error
-	)
-	for {
-		err := <-errC
-		errs = errors.Join(errs, err)
-		count++
-		if count == len(nodenames) {
-			break
-		}
-	}
-	return errs
+	return watchLocalNodeAction(n.Unfreeze(), t.Watch, t.ObjectSelector, t.Output, t.Color)
 }

@@ -1064,12 +1064,14 @@ func newCmdNodeDequeue() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "dequeue",
 		Short: "Dequeue and execute actions from the collector's action queue.",
+		Long:  nodeActionLong,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return options.Run()
 		},
 	}
 	flags := cmd.Flags()
 	commoncmd.AddFlagsNodeGlobal(flags, &options.OptsNodeGlobal)
+	commoncmd.FlagsAsync(flags, &options.OptsAsync)
 	commoncmd.CmdWithPlainConsoleLog(cmd)
 	return cmd
 }
@@ -1081,17 +1083,24 @@ func newCmdNodeEvents() *cobra.Command {
 	return cmd
 }
 
+// nodeActionLong says where a node freeze, unfreeze and dequeue run, and what
+// the options of an action submitted to daemons do there.
+const nodeActionLong = "With --node, the daemons of the selected nodes run the action, and the command prints the session and the exec of each node. --wait waits for the end of these execs and --follow prints their logs.\n\n" +
+	"With no --node, the action is done on this node directly, with or without the daemon. It is done when the command returns: --wait, --time and --follow change nothing. --watch starts the monitor once the action succeeded."
+
 func newCmdNodeFreeze() *cobra.Command {
 	var options commands.CmdNodeFreeze
 	cmd := &cobra.Command{
 		Use:   "freeze",
 		Short: "block ha automatic start and split action",
+		Long:  nodeActionLong,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return options.Run()
 		},
 	}
 	flags := cmd.Flags()
 	addFlagsGlobal(flags, &options.OptsGlobal)
+	commoncmd.FlagsAsync(flags, &options.OptsAsync)
 	commoncmd.FlagNodeSelector(flags, &options.NodeSelector)
 	var local bool // backward compat
 	hiddenFlagLocal(flags, &local)
@@ -1682,6 +1691,7 @@ func newCmdNodeUnfreeze() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "unfreeze",
 		Short:   "unblock ha automatic start and split action",
+		Long:    nodeActionLong,
 		Aliases: []string{"thaw"},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return options.Run()
@@ -1689,6 +1699,7 @@ func newCmdNodeUnfreeze() *cobra.Command {
 	}
 	flags := cmd.Flags()
 	addFlagsGlobal(flags, &options.OptsGlobal)
+	commoncmd.FlagsAsync(flags, &options.OptsAsync)
 	commoncmd.FlagNodeSelector(flags, &options.NodeSelector)
 	var local bool // backward compat
 	flagLocal(flags, &local)
