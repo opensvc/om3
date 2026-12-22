@@ -18,3 +18,7 @@ Other monitor_actions values:
   - `freezestop`: freeze and subsequently stop the monitored instance.
   - `switch`: try monitored instance stop to allow any other cluster nodes to
      takeover the instance.
+
+An instance left partly up by failed restarts is not failed over on its own. Set
+`monitor=true` on the resources the service can not run without, and
+`monitor_action=switch`, for another node to take the service over.

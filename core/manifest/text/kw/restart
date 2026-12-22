@@ -17,3 +17,9 @@ the next tentative.
 
 Resources with `standby=true` have `restart` forced to a minimum of 2, to
 increase chances of a restart success.
+
+The daemon restarts only the resources with `restart` set. When a resource
+needs another one to start, as a container needs the filesystem it mounts, set
+`restart` on both: down together, they are restarted together, in the start
+order. Set on the container alone, its restarts fail while the filesystem is
+down, and the instance ends `start failed`.
