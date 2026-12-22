@@ -582,6 +582,10 @@ func (t T) DoRemote() error {
 		// wait is the end of the execs waited for, which --follow needs
 		// to know when to stop streaming their logs.
 		wait = t.Wait || t.Follow
+
+		// waitErrs are the nodes whose event stream did not open, by
+		// node: the end of their exec is not watched.
+		waitErrs = make(map[string]error)
 	)
 
 	ctx := context.Background()
@@ -609,7 +613,9 @@ func (t T) DoRemote() error {
 
 	for _, nodename := range nodenames {
 		if wait {
-			t.waitRequesterSessionEnd(ctx, c, nodename, requesterSessionID, waitC)
+			if err := t.waitRequesterSessionEnd(ctx, c, nodename, requesterSessionID, waitC); err != nil {
+				waitErrs[nodename] = err
+			}
 		}
 		t.nodeDo(ctx, resultQ, nodename, func(ctx context.Context, nodename string) (any, error) {
 			return t.RemoteFunc(ctx, nodename)
@@ -654,11 +660,18 @@ func (t T) DoRemote() error {
 	}
 	defer sessionLogs.Stop()
 	// An action the daemon refused started no exec, whose end would never
-	// come.
+	// come. Nor would the end of an exec started on a node whose event
+	// stream did not open: nothing reads it, and the command says it can
+	// not wait for that node, in place of waiting for ever.
 	started := todo
 	for _, result := range results {
-		if result.Error != nil || result.Panic != nil {
+		waitErr, unwatched := waitErrs[result.Nodename]
+		switch {
+		case result.Error != nil || result.Panic != nil:
 			started--
+		case unwatched:
+			started--
+			errs = errors.Join(errs, waitErr)
 		}
 	}
 	if wait && started > 0 {
@@ -702,7 +715,11 @@ func humanResults(results []actionrouter.Result) string {
 	return s
 }
 
-func (t T) waitRequesterSessionEnd(ctx context.Context, c *client.T, nodename string, requesterSessionID uuid.UUID, errC chan<- error) {
+// waitRequesterSessionEnd watches the events of the node nodename for the end
+// of the exec of the session, and sends how it ended to errC. Its error is
+// the event stream that did not open: nothing is then sent to errC, and the
+// caller must not wait for that node.
+func (t T) waitRequesterSessionEnd(ctx context.Context, c *client.T, nodename string, requesterSessionID uuid.UUID, errC chan<- error) error {
 	var (
 		filters []string
 		msg     pubsub.Messager
@@ -722,7 +739,7 @@ func (t T) waitRequesterSessionEnd(ctx context.Context, c *client.T, nodename st
 	}
 	evReader, err = getEvents.GetReader(ctx)
 	if err != nil {
-		return
+		return fmt.Errorf("can not wait for the end of the action on node %s: %w", nodename, err)
 	}
 
 	go func() {
@@ -763,6 +780,7 @@ func (t T) waitRequesterSessionEnd(ctx context.Context, c *client.T, nodename st
 			}
 		}
 	}()
+	return nil
 }
 
 func (t T) Do() error {

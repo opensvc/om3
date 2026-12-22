@@ -240,6 +240,14 @@ says the actions an upgrade needs under **Upgrade**.
   instance provision --state-only --rid <rid>`. A state recorded meanwhile
   is now kept.
 
+* **A `--wait` with `--node` no longer waits for a node it can not watch.**
+  A command waiting for the actions it submits to nodes reads the events of
+  each. When the event stream of one did not open, the command said nothing
+  and waited for the end of the action there all the same: until `--time`, 5
+  minutes by default, or for ever with `--time 0`. It now fails saying it
+  can not wait for the node, asks it the action all the same, and waits for
+  the others.
+
 ## 3.0.2
 
 ### Changed
