@@ -379,9 +379,19 @@ func Provisioned(ctx context.Context, t Driver) (provisioned.T, error) {
 		return provisioned.FromBool(v), nil
 	}
 	if v, err := t.Provisioned(ctx); err == nil {
+		// The driver took a while to answer, and an action may have
+		// written the flag meanwhile, as the provision of the resource
+		// while a status asked: the flag written is the truth, and the
+		// answer of the driver, from before, is dropped.
 		provBool := v.IsOneOf(provisioned.True)
-		err = setProvisionedValue(provBool, t)
-		return provisioned.FromBool(provBool), err
+		if err := initProvisionedValue(provBool, t); errors.Is(err, os.ErrExist) {
+			if v, err := getProvisionedValue(t); err == nil {
+				return provisioned.FromBool(v), nil
+			}
+		} else if err != nil {
+			return provisioned.FromBool(provBool), err
+		}
+		return provisioned.FromBool(provBool), nil
 	} else {
 		return v, nil
 	}
@@ -495,6 +505,23 @@ func setProvisionRecorded(v bool, r Driver) error {
 // truncated, which it took for no flag, asking the driver and writing its
 // answer over the one being written.
 func setProvisionedValue(v bool, r Driver) error {
+	return writeProvisionedValue(v, r, os.Rename)
+}
+
+// initProvisionedValue writes the provisioned flag of a resource with none.
+// Its error is an os.ErrExist when the resource has one, left as it is: a
+// link is refused over a file, where a rename replaces it. On a filesystem
+// with no hard link, the flag is renamed in place all the same.
+func initProvisionedValue(v bool, r Driver) error {
+	return writeProvisionedValue(v, r, func(tmp, p string) error {
+		if err := os.Link(tmp, p); err == nil || errors.Is(err, os.ErrExist) {
+			return err
+		}
+		return os.Rename(tmp, p)
+	})
+}
+
+func writeProvisionedValue(v bool, r Driver, install func(tmp, p string) error) error {
 	p := provisionedFile(r)
 	d := filepath.Dir(p)
 	if err := os.MkdirAll(d, os.ModePerm); err != nil {
@@ -517,7 +544,7 @@ func setProvisionedValue(v bool, r Driver) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	return install(tmp, p)
 }
 
 // RegisterProvisionUndo registers fn, the undo of what the provision of r

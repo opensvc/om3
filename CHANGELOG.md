@@ -230,6 +230,16 @@ says the actions an upgrade needs under **Upgrade**.
   Every node selected is asked and has its row, a node that refused has its
   error, and the command exits non-zero when any did.
 
+* **A status running beside a provision no longer leaves a resource not
+  provisioned.** A status finding no provisioned state recorded for a
+  resource asks its driver, and records the answer. A provision of the
+  resource ending meanwhile recorded it provisioned, and the status wrote
+  its older answer over it. The filesystem of a volume of a drbd pool showed
+  it, on the node drbd was still copying the data to: found not formatted,
+  it stayed not provisioned there, and the volume mixed, until an `om <path>
+  instance provision --state-only --rid <rid>`. A state recorded meanwhile
+  is now kept.
+
 ## 3.0.2
 
 ### Changed
