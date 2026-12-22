@@ -3,7 +3,8 @@ Allow a maximum of `max_parallel` CRM commands to run simultaneously.
 Applies to:
 
 * `om <selector> <action>` commands.
-* commands executed by the daemon for orchestrations
+* commands executed by the daemon for orchestrations, except for the services
+  of a negative `priority`, whose commands run at once and are not counted
 * jobs executed by the daemon scheduler, a job due beyond the limit being
   held until one ends
 

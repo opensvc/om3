@@ -1,9 +1,18 @@
-When the daemon has so many actions to submit in parallel that the
-`node.max_parallel` limit is reached, this `priority` is used to determine
-which service are served first.
+The order the daemon starts the actions of the services in, when more than
+`node.max_parallel` are to run at once. The smaller the number, the higher
+the priority. The services of equal priority are served in the order their
+actions are ready to run.
 
-The `priority` is an just an number used as a sort key. The smaller the
-number, the higher the priority.
+The priority orders the actions waiting. It takes no slot back from an action
+already running, however long it lasts.
 
-The priority setting is dropped from a service configuration injected via the
-api by a user not having the prioritizer grant.
+A negative priority goes further: the actions of the service run at once,
+whatever the number of actions running, and are not counted in
+`node.max_parallel`. It is for a service the others wait for as they start,
+as the one running the cluster nameservers when others set `wait_dns`: with
+all the slots held by the starts waiting for their dns record, the
+nameservers would only start once these starts have failed. Keep it for the
+few services the others need, as the limit protects the node.
+
+Setting a priority through the api requires the prioritizer grant, and
+setting a negative one the root grant.

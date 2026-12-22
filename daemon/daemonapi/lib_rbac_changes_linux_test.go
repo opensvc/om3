@@ -491,3 +491,37 @@ image = ghcr.io/opensvc/pause
 	assert.NoError(t, write(t, from, from+"\n[env]\nunrelated = 1\n"),
 		"an env keyword no trigger reads")
 }
+
+// A negative priority has the actions of the object ignore node.max_parallel:
+// the prioritizer grant opens the others only, whatever way the value changes.
+func TestANegativePriorityRequiresTheRootGrant(t *testing.T) {
+	knownNodes(t)
+	conf := func(prio, ref string) *xconfig.T {
+		s := "\nnodes = *\n"
+		if prio != "" {
+			s += "priority = " + prio + "\n"
+		}
+		return configOf(t, s+"\n[env]\nprio = "+ref+"\n")
+	}
+	prioritizer := rbac.Grants{rbac.NewGrant(rbac.RoleAdmin, "test"), rbac.GrantPrioritizer}
+	for name, c := range map[string]struct {
+		from, to *xconfig.T
+		denied   bool
+	}{
+		"set to 0":                         {conf("", "1"), conf("0", "1"), false},
+		"set to -1":                        {conf("", "1"), conf("-1", "1"), true},
+		"unset from -1":                    {conf("-1", "1"), conf("", "1"), true},
+		"raised from -1 to 0":              {conf("-1", "1"), conf("0", "1"), false},
+		"-1 kept, another keyword changed": {conf("-1", "1"), conf("-1", "2"), false},
+		"a reference to 1":                 {conf("", "1"), conf("{env.prio}", "1"), false},
+		"a reference to -1":                {conf("", "-1"), conf("{env.prio}", "-1"), true},
+		"the reference moved to -1":        {conf("{env.prio}", "1"), conf("{env.prio}", "-1"), true},
+	} {
+		err := configRbacChanges(prioritizer, naming.KindSvc, c.from, c.to)
+		if c.denied {
+			assert.ErrorContains(t, err, "a negative priority requires the root grant", name)
+		} else {
+			assert.NoError(t, err, name)
+		}
+	}
+}

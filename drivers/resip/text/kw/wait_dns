@@ -3,3 +3,9 @@ a resource start and before the next resource can be started.
 
 This can be set when apps or containers require the ip or ip name to be
 resolvable to provision or start properly.
+
+The start fails when no cluster nameserver answers within this duration. It
+holds one of the `node.max_parallel` slots meanwhile, so give the service
+running the cluster nameservers a negative `priority`, for it to start
+whatever the number of starts waiting, and set a duration longer than the
+start of this service.

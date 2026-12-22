@@ -58,6 +58,14 @@ type (
 		// included, because the policy cannot derive one from a function.
 		Denies func(value string, section Section) bool
 
+		// NeedsRoot, when not nil, reports whether a value needs the root
+		// grant, the grant of the rule not being enough. It is for a
+		// keyword one of whose values does more than the others.
+		NeedsRoot func(value string) bool
+
+		// RootReason is the Reason of the values NeedsRoot reports.
+		RootReason string
+
 		// MayUnset says a user holding no grant may take the keyword away,
 		// whatever it holds. It is for a keyword om writes itself, as the
 		// record of something it gave the object: taking the record away
@@ -976,6 +984,10 @@ var rules = map[string]Group{
 				// weighs objects of a namespace against objects of another.
 				Grant:  rbac.GrantPrioritizer,
 				Reason: "requires the prioritizer grant",
+				// A negative one has the actions of the object ignore
+				// the limit the node sets on the ones running at once.
+				NeedsRoot:  isNegative,
+				RootReason: "a negative priority " + reasonRoot,
 			},
 			"monitor_action": {
 				Grant:  rbac.GrantRoot,
@@ -1306,6 +1318,16 @@ func isTrue(s string) bool {
 	return err != nil || v
 }
 
+// isNegative reports whether s is a number below 0, or may be one: a reference
+// the caller could not evaluate is not known to be 0 or above.
+func isNegative(s string) bool {
+	s = strings.TrimSpace(s)
+	if v, err := strconv.Atoi(s); err == nil {
+		return v < 0
+	}
+	return strings.HasPrefix(s, "-") || strings.ContainsAny(s, "{$")
+}
+
 // isNoName reports whether s is no name of a file in a directory, but a path
 // leading elsewhere.
 func isNoName(s string) bool {
@@ -1480,6 +1502,12 @@ func Denied(grants rbac.Grants, kind naming.Kind, section, option, value string,
 	if !ok {
 		return nil
 	}
+	if rule.NeedsRoot != nil && rule.NeedsRoot(value) {
+		if grants.HasGrant(rbac.GrantRoot) {
+			return nil
+		}
+		return fmt.Errorf("%s", rule.RootReason)
+	}
 	switch {
 	case rule.Denies != nil:
 		if set != nil && !rule.Denies(value, set) {
@@ -1566,6 +1594,9 @@ func Doc(kind naming.Kind, section, option string) string {
 	s = strings.ToUpper(s[:1]) + s[1:]
 	if rule.Denies == nil && len(rule.Values) > 0 {
 		s += ", except for the values " + strings.Join(rule.Values, ", ")
+	}
+	if rule.RootReason != "" {
+		s += ", and " + rule.RootReason
 	}
 	return s + "."
 }

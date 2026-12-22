@@ -104,6 +104,19 @@ says the actions an upgrade needs under **Upgrade**.
   the daemon, and on every run of a task. Its blocking variants now fail
   the action as a whole.
 
+* **A service with a negative `priority` starts whatever `node.max_parallel`
+  says.** The daemon runs its actions at once, and does not count them. On a
+  node booting with no cluster nameserver answering, the starts waiting for
+  their dns record, with `wait_dns`, could hold every slot, the service
+  running the nameservers queued behind them: they ended `start failed`, and
+  nothing started them again. The priority only orders the actions waiting,
+  so a smaller one was no help once the slots were taken. 0 and above order
+  the actions as before.
+
+  **Upgrade:** set `priority = -1` on the service running the cluster
+  nameservers. Setting a negative priority through the api, or unsetting one,
+  requires the root grant, where the prioritizer one was enough.
+
 ### Fixed
 
 * **The key and configuration commands of `om` work on an object held by

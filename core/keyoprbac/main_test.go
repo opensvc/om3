@@ -210,6 +210,18 @@ func TestDeniedHonorsTheGrantTheRuleNames(t *testing.T) {
 	assert.EqualError(t, err, "requires the prioritizer grant")
 
 	assert.NoError(t, Denied(rbac.Grants{rbac.GrantPrioritizer}, naming.KindSvc, "DEFAULT", "priority", "10", none))
+	// A negative priority goes around the limit the node sets on the actions
+	// running at once, which is root's to decide.
+	for _, v := range []string{"0", " 0 ", "-0", "1", "50"} {
+		assert.NoError(t, Denied(rbac.Grants{rbac.GrantPrioritizer}, naming.KindSvc, "DEFAULT", "priority", v, none), "%q", v)
+	}
+	for _, v := range []string{"-1", " -1", "-50", "-99999999999999999999", "{env.unknown}"} {
+		err = Denied(rbac.Grants{rbac.GrantPrioritizer}, naming.KindSvc, "DEFAULT", "priority", v, none)
+		assert.EqualError(t, err, "a negative priority requires the root grant", "%q", v)
+		assert.EqualError(t, DeniedUnset(rbac.Grants{rbac.GrantPrioritizer}, naming.KindSvc, "DEFAULT", "priority@n1", v, none),
+			"a negative priority requires the root grant", "%q unset", v)
+		assert.NoError(t, Denied(rbac.Grants{rbac.GrantRoot}, naming.KindSvc, "DEFAULT", "priority", v, none), "%q", v)
+	}
 	assert.Error(t, Denied(rbac.Grants{rbac.GrantPrioritizer}, naming.KindSvc, "container#1", "run_args", "x", none),
 		"the prioritizer grant must not open the keywords asking for root")
 
@@ -230,7 +242,7 @@ func TestDocSaysWhatTheRuleEnforces(t *testing.T) {
 	assert.Equal(t, "A server-local source uri requires the root grant.", Doc(naming.KindSvc, "container", "environment"))
 	assert.Equal(t, "A server-local source uri requires the root grant.", Doc(naming.KindSvc, "task", "environment"))
 	assert.Equal(t, "A server-local source uri, or a setuid or setgid mode, requires the root grant.", Doc(naming.KindSvc, "volume", "install"))
-	assert.Equal(t, "Requires the prioritizer grant.", Doc(naming.KindSvc, "DEFAULT", "priority"))
+	assert.Equal(t, "Requires the prioritizer grant, and a negative priority requires the root grant.", Doc(naming.KindSvc, "DEFAULT", "priority"))
 	assert.Equal(t, "Triggers require the root grant.", Doc(naming.KindSvc, "container", "pre_start"))
 	assert.Equal(t, "This driver group requires the root grant.", Doc(naming.KindSvc, "disk", "name"))
 
