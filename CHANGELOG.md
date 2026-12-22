@@ -42,6 +42,36 @@ says the actions an upgrade needs under **Upgrade**.
   no node knows fails with "<path>: object not found" and the exit code 2,
   as the other commands do, where it said "no instance of <path> on *".
 
+* **The node actions print a table, as the object and instance actions do.**
+  `node drain` and `node abort` print `NODE ORCHESTRATION_ID STATUS`, the
+  status being `accepted`, `queued` or `error: <what is wrong>`. `node
+  freeze`, `node unfreeze` and `node dequeue` with `--node` print `NODE
+  SESSION_ID EXEC_ID`, and take `--wait`, `--time`, `--follow` and
+  `--watch`: `--wait` waits for the end of the execs and `--follow` prints
+  their logs in place of the ids, as on `om <path> instance freeze --node`.
+  `node clear` prints `NODE STATUS`, the status being `cleared` or `error:
+  <what is wrong>`. `-o json`, `-o flat`, `-o tab=` and `--sort` apply, for
+  `om` and `ox` alike: the rows are `{nodename, orchestration_id, status}`,
+  `{nodename, path, data: {session_id, exec_id}}` and `{nodename, status}`.
+  An error reads "<node>: <what is wrong>" and no longer shows the problem
+  the daemon answered as a structure, and a node selector matching no node
+  fails with "no node matching <selector>", where the command did not
+  return. `om node freeze`, `unfreeze` and `dequeue` with no `--node` still
+  act on the node they run on and print what they printed: `--wait` and
+  `--follow` change nothing there, the action being done when the command
+  returns, and `--watch` starts the monitor once the action succeeded.
+
+  **Upgrade:** `node drain` and `node abort` printed "<node>: <orchestration
+  id>", `om node freeze --node`, `om node unfreeze --node` and `node dequeue
+  --node` "node <node>: action started with session_id=<id>", `node clear`
+  "node <node>: action cleared", and `ox node freeze` the answer of the
+  daemon as it was, whatever the `--output`. A script reading these lines
+  reads the machine formats instead, as `om node drain --node <node> -o
+  tab=orchestration_id` and `om node freeze --node <node> -o
+  tab=data.session_id`. With `--watch`, `node drain` and `node abort` start
+  the monitor once the action is submitted, or waited for with `--wait`, as
+  the object actions do.
+
 ### Fixed
 
 * **The key and configuration commands of `om` work on an object held by
@@ -192,6 +222,13 @@ says the actions an upgrade needs under **Upgrade**.
   destroy of a zvol is. A pool the unprovision does not destroy, recorded
   not provisioned or with `unprovision = false`, is exported on every node,
   the leader included.
+
+* **A node action on several nodes loses no result.** `node freeze`,
+  `unfreeze`, `clear` and `dequeue` given several nodes with `--node`
+  counted twice a node that refused the action, so they could return before
+  the last nodes answered, print nothing for them and lose their errors.
+  Every node selected is asked and has its row, a node that refused has its
+  error, and the command exits non-zero when any did.
 
 ## 3.0.2
 
