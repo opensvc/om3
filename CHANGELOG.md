@@ -248,6 +248,11 @@ says the actions an upgrade needs under **Upgrade**.
   can not wait for the node, asks it the action all the same, and waits for
   the others.
 
+* **An action with `--watch` no longer ends on a panic when there is nothing
+  to watch.** With the daemon down, or its event stream not opening, the
+  action was done, then the monitor `--watch` starts read a stream that was
+  not there, and the command printed a stack trace. It now prints the error.
+
 ## 3.0.2
 
 ### Changed

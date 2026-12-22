@@ -187,7 +187,13 @@ func Watch(o T) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	evReader, err := cli.NewGetEvents().SetSelector(o.ObjectSelector).SetLimit(0).WithReplay().GetReader(ctx)
-	return errors.Join(err, m.DoWatch(evReader, os.Stdout))
+	if err != nil {
+		// No stream, as with the daemon down: there is nothing to watch,
+		// and no reader to give the monitor, which would read it.
+		return err
+	}
+	defer func() { _ = evReader.Close() }()
+	return m.DoWatch(evReader, os.Stdout)
 }
 
 func DefaultHumanRenderer(data interface{}) string {
