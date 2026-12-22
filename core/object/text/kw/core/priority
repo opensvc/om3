@@ -12,7 +12,10 @@ whatever the number of actions running, and are not counted in
 as the one running the cluster nameservers when others set `wait_dns`: with
 all the slots held by the starts waiting for their dns record, the
 nameservers would only start once these starts have failed. Keep it for the
-few services the others need, as the limit protects the node.
+few services the others need, as the limit protects the node. The same goes
+for the commands refreshing the keys these services install, one at a time
+for each datastore: a refresh waiting behind the starts that wait for the
+service would hold it back too.
 
 Setting a priority through the api requires the prioritizer grant, and
 setting a negative one the root grant.

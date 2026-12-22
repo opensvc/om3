@@ -37,7 +37,8 @@ var (
 	}()
 
 	// runKeyInstall runs an install as the daemon runs the actions of its
-	// orchestrations: in one of the node.max_parallel slots, by priority.
+	// orchestrations: in one of the node.max_parallel slots, by priority,
+	// or at once and in none for a negative one.
 	runKeyInstall = runner.Run
 )
 
@@ -258,7 +259,8 @@ func (t *Manager) onDataStoreConfigFetched(p naming.Path) {
 
 // refreshInstalledKeys runs the install of the keys of the datastore p in
 // the local volumes, when a local instance may install them, in a runner
-// slot. It calls starting when the slot is acquired.
+// slot, or in none when the priority of that instance is negative. It calls
+// starting when the install starts.
 func (t *Manager) refreshInstalledKeys(ctx context.Context, p naming.Path, starting func()) {
 	log := t.objectLogger(p)
 	prio, ok := t.keyRefreshPriority(p)
