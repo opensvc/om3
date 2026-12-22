@@ -267,3 +267,51 @@ func TestTheRevertOfAShutdownDropsItsOrchestrationID(t *testing.T) {
 	revert(m)
 	assert.Equal(t, running, m.state.OrchestrationID, "the id of a global expect stays")
 }
+
+// A new request resets a failed instance to idle, on the node accepting it
+// and on the peers fetching its global expect: a failure an orchestration
+// that ended left never holds the next one, and the orchestrations need no
+// solution from the failures of the others.
+func TestANewRequestResetsAFailedInstance(t *testing.T) {
+	for _, state := range append([]instance.MonitorState{instance.MonitorStateBootFailed}, instance.MonitorStatesFailure...) {
+		for _, expect := range []instance.MonitorGlobalExpect{
+			instance.MonitorGlobalExpectDeleted,
+			instance.MonitorGlobalExpectPurged,
+			instance.MonitorGlobalExpectUnprovisioned,
+		} {
+			t.Run(state.String()+"/"+expect.String(), func(t *testing.T) {
+				newFailed := func() *Manager {
+					m := newTestManager(&pubSpy{})
+					m.scopeNodes = []string{"node1", "node2"}
+					m.instStatus[m.localhost] = instance.Status{Avail: status.Down, Provisioned: provisioned.True}
+					m.state.State = state
+					m.state.OrchestrationIsDone = true
+					return m
+				}
+				id := uuid.New()
+
+				accepting := newFailed()
+				accepting.onSetInstanceMonitor(&msgbus.SetInstanceMonitor{
+					Path:  accepting.path,
+					Node:  accepting.localhost,
+					Value: instance.MonitorUpdate{GlobalExpect: &expect, CandidateOrchestrationID: id},
+				})
+				require.Equal(t, expect, accepting.state.GlobalExpect, "the request is accepted")
+				assert.Equal(t, instance.MonitorStateIdle, accepting.state.State)
+				assert.False(t, accepting.state.OrchestrationIsDone)
+
+				fetching := newFailed()
+				fetching.instMonitor["node2"] = instance.Monitor{
+					State:                 instance.MonitorStateIdle,
+					GlobalExpect:          expect,
+					GlobalExpectUpdatedAt: time.Now(),
+					OrchestrationID:       id,
+				}
+				fetching.convergeGlobalExpectFromRemote()
+				require.Equal(t, expect, fetching.state.GlobalExpect, "the request is fetched")
+				assert.Equal(t, instance.MonitorStateIdle, fetching.state.State)
+				assert.False(t, fetching.state.OrchestrationIsDone)
+			})
+		}
+	}
+}

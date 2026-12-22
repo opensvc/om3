@@ -139,16 +139,13 @@ says the actions an upgrade needs under **Upgrade**.
   the second delete ends the orchestration failed, the instance `delete
   failed`.
 
-* **A delete that fails ends its orchestration.** The instance monitor of
-  an instance whose delete failed logged "orchestrateDeleted has no
-  solution from state delete failed", and kept the global expect and the
+* **A delete that fails ends its orchestration.** The instance monitor of an
+  instance whose delete failed logged "orchestrateDeleted has no solution
+  from state delete failed", and kept the global expect and the
   orchestration id: the orchestration stayed running, and every later
   request was refused, "orchestration ... already in progress". The
   orchestration now ends failed, the instance left `delete failed`, as a
-  purge ends on a `purge failed` and as 2.1 aborted the delete. A delete
-  asked again of an instance `delete failed` or `purge failed` is run, and
-  so is a purge of an instance `delete failed`: they were left with no
-  solution too.
+  purge ends on a `purge failed` and as 2.1 aborted the delete.
 
 * **A configuration write of an object being deleted or purged is
   refused.** Between the request of a delete or a purge and the removal of
@@ -171,15 +168,6 @@ says the actions an upgrade needs under **Upgrade**.
   fails with the error of the removal, and the orchestration ends failed
   on the `delete failed` of the instance. The logs, the var directory and
   a pending edit copy are still removed at best, with a warning.
-
-* **A purge asked of an instance `unprovision failed` or `purge failed`
-  is run.** From `unprovision failed`, the instance monitor logged
-  "orchestratePurged has no solution" and kept the global expect and the
-  orchestration id: the purge stayed running, and every later request was
-  refused. From a `purge failed` left by a purge that ended, the new purge
-  ended failed with nothing tried. The purge is now run again, as a delete
-  asked again is, and a purge that fails still ends on its own failure. A
-  `stop failed` still ends the purge.
 
 * **A service comes back after a node drain and unfreeze.** The instance
   monitor was not told of the shutdown a `node drain` runs, and kept the
