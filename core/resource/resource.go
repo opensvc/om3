@@ -1370,10 +1370,10 @@ func shutdown(ctx context.Context, r Driver) error {
 	if err := checkRequires(ctx, r); err != nil {
 		return fmt.Errorf("requires: %w", err)
 	}
-	if err := r.Trigger(ctx, trigger.Block, trigger.Pre, trigger.Shutdown); err != nil {
+	if err := r.Trigger(ctx, trigger.Block, trigger.Pre, trigger.Stop); err != nil {
 		return fmt.Errorf("trigger: %w", err)
 	}
-	if err := r.Trigger(ctx, trigger.NoBlock, trigger.Pre, trigger.Shutdown); err != nil {
+	if err := r.Trigger(ctx, trigger.NoBlock, trigger.Pre, trigger.Stop); err != nil {
 		r.Log().Warnf("trigger: %s (exitcode %d)", err, exitCode(err))
 	}
 	if err := createStoppedIfHasResourceSelector(ctx, r); err != nil {
@@ -1385,10 +1385,10 @@ func shutdown(ctx context.Context, r Driver) error {
 	if err := SCSIPersistentReservationStop(ctx, r); err != nil {
 		return err
 	}
-	if err := r.Trigger(ctx, trigger.Block, trigger.Post, trigger.Shutdown); err != nil {
+	if err := r.Trigger(ctx, trigger.Block, trigger.Post, trigger.Stop); err != nil {
 		return fmt.Errorf("trigger: %w", err)
 	}
-	if err := r.Trigger(ctx, trigger.NoBlock, trigger.Post, trigger.Shutdown); err != nil {
+	if err := r.Trigger(ctx, trigger.NoBlock, trigger.Post, trigger.Stop); err != nil {
 		r.Log().Warnf("trigger: %s (exitcode %d)", err, exitCode(err))
 	}
 	return nil

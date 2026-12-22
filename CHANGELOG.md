@@ -259,6 +259,16 @@ says the actions an upgrade needs under **Upgrade**.
   for the node, object and instance actions alike. The same goes for the
   selection of the nodes `--node` names, for the actions submitted to nodes.
 
+* **A shutdown of an instance runs the stop triggers of its resources.**
+  `pre_stop`, `blocking_pre_stop`, `post_stop` and `blocking_post_stop` ran
+  on a stop and not on a shutdown, as the ones of a node reboot, a `node
+  drain`, a `daemon shutdown` and an `instance shutdown`, with nothing said
+  in the logs. They run on both, as in 2.1.
+
+  **Upgrade:** a `blocking_pre_stop` or a `blocking_post_stop` that fails
+  now fails the shutdown of the instance, as it fails its stop. Check that
+  these commands do not depend on what a node going down no longer has.
+
 ## 3.0.2
 
 ### Changed
