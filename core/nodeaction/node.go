@@ -40,7 +40,14 @@ type (
 		// AsyncFunc submits the action and answers the orchestration it was
 		// accepted as, which is what a wait waits for, and the node that
 		// accepted it, which a wait asks.
-		AsyncFunc  func(context.Context) (api.OrchestrationQueued, error)
+		AsyncFunc func(context.Context) (api.OrchestrationQueued, error)
+
+		// AsyncNodeFunc submits the action to one of the nodes selected,
+		// each orchestrating it on its own, as a drain, and answers the
+		// orchestration that node accepted it as. Its error is what is
+		// wrong, with no node name: the node is said next to it.
+		AsyncNodeFunc func(context.Context, *client.T, string) (api.OrchestrationQueued, error)
+
 		LocalFunc  func() (any, error)
 		RemoteFunc func(context.Context, string) (any, error)
 
@@ -53,6 +60,10 @@ type (
 		// empty one included: the listing of the execs started is then not
 		// the default of an action submitted to nodes.
 		defaultOutputSet bool
+
+		// nodesRequired makes a node selector matching no node an error,
+		// where the action is done on no node and says nothing.
+		nodesRequired bool
 	}
 
 	// asyncResult is the answer to an orchestration request, in the shape an
@@ -105,11 +116,43 @@ func WithRemoteNodes(s string) funcopt.O {
 	})
 }
 
+// WithObjectSelector expands into the selection of objects a watch runs the
+// monitor on, after the action. The action itself is done on nodes.
+func WithObjectSelector(s string) funcopt.O {
+	return funcopt.F(func(i any) error {
+		t := i.(*T)
+		t.ObjectSelector = s
+		return nil
+	})
+}
+
 // WithAsyncFunc sets a function to run if the action is async
 func WithAsyncFunc(f func(context.Context) (api.OrchestrationQueued, error)) funcopt.O {
 	return funcopt.F(func(i any) error {
 		t := i.(*T)
 		t.AsyncFunc = f
+		return nil
+	})
+}
+
+// WithAsyncNodeFunc sets the function submitting, to each of the nodes
+// selected, an action the node orchestrates on its own. The results render
+// as a row per node: the orchestration id and whether it was accepted.
+func WithAsyncNodeFunc(f func(context.Context, *client.T, string) (api.OrchestrationQueued, error)) funcopt.O {
+	return funcopt.F(func(i any) error {
+		t := i.(*T)
+		t.AsyncNodeFunc = f
+		return nil
+	})
+}
+
+// WithNodesRequired makes a node selector matching no node an error: an
+// action on a node the cluster does not know, as a name mistyped, is not
+// done, and says so.
+func WithNodesRequired() funcopt.O {
+	return funcopt.F(func(i any) error {
+		t := i.(*T)
+		t.nodesRequired = true
 		return nil
 	})
 }
@@ -499,6 +542,9 @@ var ErrNoRemoteFunc = errors.New("this command runs on the local node only, the 
 // DoRemote posts the action to a peer node agent API, for synchronous
 // execution.
 func (t T) DoRemote() error {
+	if t.AsyncNodeFunc != nil {
+		return t.doAsyncNodes()
+	}
 	if t.RemoteFunc == nil {
 		return ErrNoRemoteFunc
 	}
@@ -572,6 +618,9 @@ func (t T) DoRemote() error {
 	}
 	if todo == 0 {
 		sessionLogs.Stop()
+		if t.nodesRequired {
+			return fmt.Errorf("no node matching %s", t.NodeSelector)
+		}
 		return nil
 	}
 	for {
