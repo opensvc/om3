@@ -301,6 +301,13 @@ says the actions an upgrade needs under **Upgrade**.
   now fails the shutdown of the instance, as it fails its stop. Check that
   these commands do not depend on what a node going down no longer has.
 
+* **An action with `--watch` that nobody took ends with its error.** Refused
+  by every node or object, or with a selector matching none, it started the
+  monitor all the same, which cleared the screen the refusals were said on,
+  and never ended. It starts the monitor only when a node or an object took
+  the action, the refusals of the others said first, for the node, object
+  and instance actions alike.
+
 ## 3.0.2
 
 ### Changed

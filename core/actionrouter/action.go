@@ -165,10 +165,38 @@ func Do(t Actioner) error {
 		// post action on context endpoint
 		errs = t.DoRemote()
 	}
-	if o.Watch {
-		errs = errors.Join(errs, Watch(o))
+	var took *taken
+	if !o.Watch || (errs != nil && !errors.As(errs, &took)) {
+		// An action that failed with nobody taking it changes nothing to
+		// watch: every node or object refused it, or the selector matched
+		// none. Its error is said now, and not once the monitor, which
+		// clears the screen and has no end of its own, is interrupted.
+		return errs
 	}
-	return errs
+	if errs != nil {
+		_, _ = fmt.Fprintln(os.Stderr, errs)
+	}
+	return errors.Join(errs, Watch(o))
+}
+
+// taken is the error of an action that somebody took, see Taken.
+type taken struct {
+	error
+}
+
+func (t *taken) Unwrap() error {
+	return t.error
+}
+
+// Taken marks err as the error of an action a node or an object took all the
+// same: the others refused it, or it failed as it ran. There is something to
+// watch, so Do starts the monitor of a watch after it. An error with no mark
+// is one of an action nobody took.
+func Taken(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &taken{err}
 }
 
 // Watch runs the event-driven monitor on the objects selected, until it is

@@ -479,7 +479,8 @@ func (t T) DoLocal() error {
 		HumanRenderer: func() string { return rsHumanRender(results) },
 		Colorize:      rawconfig.Colorize,
 	}.Print())
-	return errs
+	// The action ran, whatever came of it.
+	return actionrouter.Taken(errs)
 }
 
 // ErrNoLocalInstance is the error of a local action on objects the cluster
@@ -858,8 +859,7 @@ func (t T) DoAsync() error {
 		for i := 0; i < toWait; i++ {
 			select {
 			case <-ctx.Done():
-				errs = errors.Join(errs, ctx.Err())
-				return errs
+				return actionrouter.Taken(errors.Join(errs, ctx.Err()))
 			case err := <-waitC:
 				if err != nil {
 					errs = errors.Join(errs, err)
@@ -869,6 +869,9 @@ func (t T) DoAsync() error {
 	}
 	if postErrCount > 0 {
 		errs = errors.Join(errs, fmt.Errorf("actions rejected: %d", postErrCount))
+	}
+	if toWait > 0 {
+		return actionrouter.Taken(errs)
 	}
 	return errs
 }
@@ -1113,11 +1116,13 @@ func (t T) DoRemote() error {
 	// stream did not open: nothing reads it, and the command says it can
 	// not wait for that instance, in place of waiting for ever.
 	started := todo
+	refused := 0
 	for _, result := range results {
 		waitErr, unwatched := waitErrs[result.Nodename][result.Path]
 		switch {
 		case result.Error != nil || result.Panic != nil:
 			started--
+			refused++
 		case unwatched:
 			started--
 			errs = errors.Join(errs, waitErr)
@@ -1127,14 +1132,16 @@ func (t T) DoRemote() error {
 		for i := 0; i < started; i++ {
 			select {
 			case <-ctx.Done():
-				errs = errors.Join(errs, ctx.Err())
-				return errs
+				return actionrouter.Taken(errors.Join(errs, ctx.Err()))
 			case err := <-waitC:
 				if err != nil {
 					errs = errors.Join(errs, err)
 				}
 			}
 		}
+	}
+	if refused < todo {
+		return actionrouter.Taken(errs)
 	}
 	return errs
 }

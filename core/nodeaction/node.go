@@ -527,9 +527,9 @@ func (t T) DoAsync() error {
 			defer orchestrationLogs.Stop()
 		}
 		if t.WaitFunc != nil {
-			return t.WaitFunc(ctx, c, orchestrationID, acceptedBy)
+			return actionrouter.Taken(t.WaitFunc(ctx, c, orchestrationID, acceptedBy))
 		}
-		return actionrouter.WaitOrchestration(ctx, c, orchestrationID, acceptedBy)
+		return actionrouter.Taken(actionrouter.WaitOrchestration(ctx, c, orchestrationID, acceptedBy))
 	}
 
 	return err
@@ -665,11 +665,13 @@ func (t T) DoRemote() error {
 	// stream did not open: nothing reads it, and the command says it can
 	// not wait for that node, in place of waiting for ever.
 	started := todo
+	refused := 0
 	for _, result := range results {
 		waitErr, unwatched := waitErrs[result.Nodename]
 		switch {
 		case result.Error != nil || result.Panic != nil:
 			started--
+			refused++
 		case unwatched:
 			started--
 			errs = errors.Join(errs, waitErr)
@@ -679,14 +681,16 @@ func (t T) DoRemote() error {
 		for i := 0; i < started; i++ {
 			select {
 			case <-ctx.Done():
-				errs = errors.Join(errs, ctx.Err())
-				return errs
+				return actionrouter.Taken(errors.Join(errs, ctx.Err()))
 			case err := <-waitC:
 				if err != nil {
 					errs = errors.Join(errs, err)
 				}
 			}
 		}
+	}
+	if refused < todo {
+		return actionrouter.Taken(errs)
 	}
 	return errs
 }

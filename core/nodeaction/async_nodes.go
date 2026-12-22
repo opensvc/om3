@@ -172,5 +172,8 @@ func (t T) doAsyncNodes() error {
 	if rejected := len(rs) - len(accepted); rejected > 0 {
 		errs = errors.Join(errs, fmt.Errorf("actions rejected: %d", rejected))
 	}
+	if len(accepted) > 0 {
+		return actionrouter.Taken(errs)
+	}
 	return errs
 }
