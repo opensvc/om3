@@ -56,7 +56,20 @@ var (
 	// an orchestration asks: a restart is the node trying to get back
 	// what it lost, not a takeover fencing a node gone.
 	ResourceRestartVar = "OSVC_RESOURCE_RESTART"
+
+	// AnnounceProgressVar is set by the node monitor on the instance
+	// actions it runs itself, as the shutdown of a node drain: no
+	// instance monitor ran them, so the command announces its progress
+	// to the instance monitor, as the command of a user does.
+	AnnounceProgressVar = "OSVC_ANNOUNCE_PROGRESS"
 )
+
+// AnnouncesProgress says the command announces the progress of its action to
+// the instance monitor: the one that runs an action knows its progress, and
+// is the only one that does.
+func AnnouncesProgress() bool {
+	return !HasDaemonMonitorOrigin() || os.Getenv(AnnounceProgressVar) != ""
+}
 
 // IsResourceRestart says the command is a restart of resources the daemon
 // runs, see ResourceRestartVar.

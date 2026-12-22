@@ -181,6 +181,19 @@ says the actions an upgrade needs under **Upgrade**.
   asked again is, and a purge that fails still ends on its own failure. A
   `stop failed` still ends the purge.
 
+* **A service comes back after a node drain and unfreeze.** The instance
+  monitor was not told of the shutdown a `node drain` runs, and kept the
+  instance expected started while down. Once the node was unfrozen, it
+  restarted the resources with `restart` one by one, before the start of the
+  instance: one needing a resource with no `restart`, as a container the
+  filesystem it mounts, failed, and the instance stayed `start failed` until
+  an `om <path> instance clear`, and one needing nothing ran alone, the rest
+  of the instance down. A resource with `monitor = true` and no `restart`
+  had its `monitor_action` run at once, a `reboot` or a `crash` included.
+  The drain now tells the instance monitor, as a shutdown asked by a user
+  does, and the daemon starts the whole instance after the unfreeze, as 2.1
+  did.
+
 ## 3.0.2
 
 ### Changed

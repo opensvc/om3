@@ -36,7 +36,10 @@ func SetCmdPathForTest(s string) {
 }
 
 func (t *Manager) crmDrain() error {
-	return t.crmAction("drain", "*/svc/*", "instance", "shutdown")
+	// The instance monitors run none of these shutdowns: the command
+	// announces them, or an instance stays expected started, down, and
+	// has its resources restarted alone once the node is thawed.
+	return t.crmActionWithEnv("drain", []string{env.AnnounceProgressVar + "=1"}, "*/svc/*", "instance", "shutdown")
 }
 
 func (t *Manager) crmFreeze() error {

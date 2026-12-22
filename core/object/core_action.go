@@ -194,8 +194,8 @@ func (t *actor) announceProgressing(ctx context.Context) error {
 // * set to "started" via InstanceMonitorUpdated event handler
 // * set to "" if progress is idle
 func (t *actor) announceProgress(ctx context.Context, progress string) error {
-	if env.HasDaemonMonitorOrigin() {
-		// no need to announce if the daemon started this action
+	if !env.AnnouncesProgress() {
+		// no need to announce if the instance monitor started this action
 		return nil
 	}
 	if progress == "" {
