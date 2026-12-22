@@ -422,6 +422,15 @@ func RecordedProvisioned(r Driver) bool {
 	return err == nil && v
 }
 
+// UnprovisionerSkipped says an unprovision of the resource stops it and does
+// not run its unprovisioner: its unprovision is disabled, or its provisioned
+// state is recorded, and false. The stop is then all the unprovision does
+// to the resource, which an UnprovisionStoper sparing the unprovisioner a
+// step must still do.
+func UnprovisionerSkipped(r Driver) bool {
+	return r.IsUnprovisionDisabled() || recordedNotProvisioned(r)
+}
+
 // recordedNotProvisioned says the provisioned state of the resource is
 // recorded, and false. A resource with no record, as one having no
 // provisioned state, is not.

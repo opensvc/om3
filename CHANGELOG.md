@@ -194,6 +194,17 @@ says the actions an upgrade needs under **Upgrade**.
   does, and the daemon starts the whole instance after the unfreeze, as 2.1
   did.
 
+* **The unprovision of a zpool no longer fails on "pool is busy".** On the
+  nodes other than the leader, the unprovision exported the pool, imported
+  it again, then destroyed it. The import makes the devices of the zvols the
+  pool still holds, which udev opens for a moment, and a destroy in that
+  moment was refused, leaving the instance `unprovision failed`. The pool is
+  no longer exported before its destroy, and a destroy refused because the
+  pool is busy is tried again, 10 times at a 1 second interval, as the
+  destroy of a zvol is. A pool the unprovision does not destroy, recorded
+  not provisioned or with `unprovision = false`, is exported on every node,
+  the leader included.
+
 ## 3.0.2
 
 ### Changed
