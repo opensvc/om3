@@ -1,0 +1,13 @@
+A command or script to execute once after the `stop` action of the instance,
+after the last resource is stopped.
+
+Errors fail the action.
+
+It does not run after an action that failed.
+
+It runs on a `shutdown` too, and whatever the resources the stop selects.
+The stops other actions do run none: a rollback, an `unprovision`, the stop
+ending a `provision` off the placement leader.
+
+The resources do not inherit this trigger: a resource runs the
+`blocking_post_stop` of its own section, around its own action.

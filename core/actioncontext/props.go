@@ -29,6 +29,14 @@ type (
 		// the action it is a step of, not for it.
 		StepOf string
 
+		// Triggers names the action whose triggers of the DEFAULT section
+		// the action runs, once, around its resources: pre_<Triggers>
+		// before the first, post_<Triggers> after the last, and their
+		// blocking_ variants. It is empty for an action running none, as
+		// the steps of another action: the stop ending a provision runs
+		// no stop trigger, the user asked for a provision.
+		Triggers string
+
 		Rollback        bool
 		PG              bool
 		TimeoutKeywords []string
@@ -122,6 +130,7 @@ var (
 	}
 	Provision = Properties{
 		Name:            "provision",
+		Triggers:        "provision",
 		Target:          "provisioned",
 		Progress:        "provisioning",
 		Failure:         "provision failed",
@@ -148,11 +157,13 @@ var (
 	// before it, and the action of a task that ended well after it as a
 	// failure.
 	Run = Properties{
-		Name: "run",
-		PG:   true,
+		Name:     "run",
+		Triggers: "run",
+		PG:       true,
 	}
 	Shutdown = Properties{
 		Name:            "shutdown",
+		Triggers:        "stop",
 		Target:          "shutdown",
 		Progress:        "shutting",
 		Failure:         "shutdown failed",
@@ -173,6 +184,7 @@ var (
 	}
 	Start = Properties{
 		Name:            "start",
+		Triggers:        "start",
 		Target:          "started",
 		Progress:        "starting",
 		Failure:         "start failed",
@@ -193,6 +205,7 @@ var (
 	}
 	Stop = Properties{
 		Name:            "stop",
+		Triggers:        "stop",
 		Target:          "stopped",
 		Progress:        "stopping",
 		Failure:         "stop failed",
@@ -292,6 +305,7 @@ var (
 	}
 	Unprovision = Properties{
 		Name:            "unprovision",
+		Triggers:        "unprovision",
 		Target:          "unprovisioned",
 		Progress:        "unprovisioning",
 		Failure:         "unprovision failed",

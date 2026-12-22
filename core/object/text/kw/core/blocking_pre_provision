@@ -1,0 +1,10 @@
+A command or script to execute once before the `provision` action of the
+instance, before the first resource is provisioned.
+
+Errors interrupt the action, before any resource is acted on.
+
+It runs on every node provisioning its instance, leader or not, and whatever
+the resources the provision selects.
+
+The resources do not inherit this trigger: a resource runs the
+`blocking_pre_provision` of its own section, around its own action.

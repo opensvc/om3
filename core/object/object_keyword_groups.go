@@ -175,6 +175,15 @@ var (
 		Order: 90,
 	}
 
+	// objectGroupTriggers has an id of its own: triggers is the group of
+	// the triggers of a resource, one every resource has.
+	objectGroupTriggers = keywords.Group{
+		ID:    "action_triggers",
+		Name:  "Triggers",
+		Text:  keywords.NewText(fs, "text/group/action_triggers"),
+		Order: 65,
+	}
+
 	objectGroups = []keywords.Group{
 		objectGroupIdentity,
 		objectGroupVolume,
@@ -193,6 +202,7 @@ var (
 		objectGroupPG,
 		objectGroupDeployment,
 		objectGroupActions,
+		objectGroupTriggers,
 		objectGroupClaim,
 		objectGroupACME,
 		objectGroupStore,

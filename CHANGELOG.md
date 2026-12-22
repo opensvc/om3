@@ -78,6 +78,32 @@ says the actions an upgrade needs under **Upgrade**.
   images of a release are no longer published with a vulnerability `om` or
   `ox` can call and a later version fixes.
 
+* **The triggers of the `DEFAULT` section run once around the action of the
+  instance, as in 2.1.** `pre_stop`, `blocking_pre_stop`, `post_stop` and
+  `blocking_post_stop`, and the ones of `start`, `provision`, `unprovision`
+  and `run`, set in the `DEFAULT` section of a svc or a vol, are the triggers
+  of the object: the pre ones run before the first resource, the post ones
+  after the last, once, whatever the resources the action selects, the
+  blocking one first as around a resource. A shutdown runs the stop ones.
+  The resources no longer inherit them: each resource setting none of its
+  own ran the `DEFAULT` one, so a `DEFAULT.pre_stop` ran once per resource,
+  and nothing ran around the action. A `blocking_pre_*` that fails stops
+  the action before any resource. A `blocking_post_*` that fails fails it,
+  a start or a provision being rolled back as on the error of a resource.
+  The others warn. The steps of another action run none: a rollback, the
+  stop ending a provision off the placement leader, the start and the stop
+  a provision and an unprovision do of the resources. They are keywords,
+  which `om <path> config doc --kw DEFAULT.pre_stop` documents, need the
+  root grant as the ones of a resource, and run with the environment of the
+  action and an empty `OPENSVC_RID`.
+
+  **Upgrade:** a service relying on the inheritance, a trigger set in
+  `DEFAULT` for every resource to run, sets it in the section of each
+  resource instead. A trigger left in `DEFAULT` runs once per action, on a
+  start or a stop of some resources too, as the restart of a resource by
+  the daemon, and on every run of a task. Its blocking variants now fail
+  the action as a whole.
+
 ### Fixed
 
 * **The key and configuration commands of `om` work on an object held by
