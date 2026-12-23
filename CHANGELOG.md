@@ -267,6 +267,12 @@ says the actions an upgrade needs under **Upgrade**.
   the start order, as 2.1 did. On the other instances, the standby resources
   are still restarted alone, by a `startstandby`.
 
+* **A service stopped is not started back by a restart left waiting.** A
+  resource waiting for its `restart_delay` when its service was stopped was
+  started at the end of the delay, as a container with
+  `restart_delay = 10s` ten seconds after an `om <path> stop`. The daemon now
+  drops the restarts waiting when it no longer expects the instance started.
+
 * **A freeze no longer ends the restarts of a resource.** An instance or a
   node frozen while a resource waited for its `restart_delay` had the restart
   cancelled, and the resource was not restarted after the unfreeze, nor its

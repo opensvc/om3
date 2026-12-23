@@ -344,21 +344,13 @@ func (t *Manager) orchestrateResourceRestart() {
 	// the one started, whatever stopped it: its resources stopped alone,
 	// the object moved. Restarting them, or the monitor action of one,
 	// would run the object twice, or act on a node it does not run on.
-	//
-	// A regular restart armed before the peer took the object over is
-	// dropped too: still scheduled, the plan would skip it as such rather
-	// than drop it, and its timer would start the resources here. The
-	// standby resources run on every node: their restarts stay, and the
-	// ones dropped with the regular ones are planned again below, as
-	// standby, the retry they took given back.
 	if t.state.LocalExpect == instance.MonitorLocalExpectStarted {
 		if peer := t.failoverRunsOnPeer(); peer != "" {
 			t.disableMonitor("the object runs on %s", peer)
-			if t.dropScheduledRestarts(&t.regularResourceOrchestrate, fmt.Sprintf("the object runs on %s", peer)) {
-				t.change = true
-			}
 		}
 	}
+
+	t.dropRestartsOfOtherLocalExpect()
 
 	started := t.state.LocalExpect == instance.MonitorLocalExpectStarted
 
@@ -529,6 +521,7 @@ func (t *Manager) resourceRestart(resourceRids []string, standby bool) {
 		}
 		return
 	}
+	t.dropRestartsOfOtherLocalExpect()
 	for _, rid := range resourceRids {
 		rmon := t.state.Resources.Get(rid)
 		if rmon == nil {
@@ -652,6 +645,33 @@ func (t *Manager) isValidMonitorAction(action instance.MonitorAction) bool {
 	default:
 		t.log.Infof("unsupported monitor action: %s", action)
 		return false
+	}
+}
+
+// dropRestartsOfOtherLocalExpect drops the restarts scheduled for a local
+// expect the instance no longer has. Still scheduled, the plan would skip
+// their resources as such rather than drop them, and their timers would:
+//
+//   - start the regular resources of an instance stopped meanwhile, or of an
+//     object a peer took over,
+//
+//   - restart apart, by a startstandby, the standby resources the regular
+//     ones of an instance started meanwhile need.
+//
+// The standby resources dropped are planned again on the same pass, for the
+// local expect of now, the retry they took given back.
+func (t *Manager) dropRestartsOfOtherLocalExpect() {
+	or := &t.regularResourceOrchestrate
+	switch t.state.LocalExpect {
+	case instance.MonitorLocalExpectStarted:
+		or = &t.standbyResourceOrchestrate
+	case instance.MonitorLocalExpectEvicted:
+		// The monitor action of one resource is on its way, or is none:
+		// the restarts of the others stay.
+		return
+	}
+	if t.dropScheduledRestarts(or, fmt.Sprintf("local expect is %s", t.state.LocalExpect)) {
+		t.change = true
 	}
 }
 
