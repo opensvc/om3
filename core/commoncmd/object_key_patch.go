@@ -123,7 +123,7 @@ func PatchObjectData(ctx context.Context, c *client.T, p naming.Path, data api.P
 		return err
 	}
 	if resp.JSON200 == nil {
-		return objectProblemError(p, "", resp, resp.Body)
+		return ObjectProblemError(p, "", resp, resp.Body)
 	}
 	PrintKeysWarnings(p, resp.JSON200.Warnings)
 	return nil

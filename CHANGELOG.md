@@ -268,6 +268,11 @@ says the actions an upgrade needs under **Upgrade**.
   does, and the daemon starts the whole instance after the unfreeze, as 2.1
   did.
 
+* **`ox tui` says when an action is refused.** A `:do` action the daemon
+  refused, or that did not reach it, showed nothing, a resize excepted: the
+  errors bar now says what is wrong, as the command line does, with how many
+  requests failed when several objects, instances or nodes are selected.
+
 * **A standby resource of a started instance is restarted with the others.**
   The daemon restarted a resource with `standby = true` by a `startstandby`
   apart from the `start` of the others, in no sure order. Down together, a
