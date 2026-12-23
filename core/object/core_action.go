@@ -905,10 +905,6 @@ func (t *actor) doAction(ctx context.Context, fn resourceset.DoFunc) error {
 		return err
 	}
 
-	// the action is done without error ... start a new timeout for status eval
-	ctxWithTimeout, cancelCtxWithTimeout = t.withStatusTimeout(ctx)
-	defer cancelCtxWithTimeout()
-
 	if err := t.finalSync(ctx); err != nil {
 		// The instance was stopped for a destination to start on its copy of
 		// the data, older than the instance's: started back here, the object
@@ -921,6 +917,12 @@ func (t *actor) doAction(ctx context.Context, fn resourceset.DoFunc) error {
 		t.announceFailure(ctxWithTimeout)
 		return err
 	}
+
+	// The action is done without error: start a new timeout for the status
+	// evaluation. It starts after the final sync, which can copy data for
+	// minutes: started before, it left the evaluation no time.
+	ctxWithTimeout, cancelCtxWithTimeout = t.withStatusTimeout(ctx)
+	defer cancelCtxWithTimeout()
 
 	if action.Order.IsDesc() {
 		t.PGClean(ctxWithTimeout)

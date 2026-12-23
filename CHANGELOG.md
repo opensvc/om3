@@ -7,6 +7,18 @@ operator sees. What 3.0 changes coming from 2.1 is in
 Each release lists its changes under Added, Changed, Fixed and Removed, and
 says the actions an upgrade needs under **Upgrade**.
 
+## 3.0.4
+
+### Fixed
+
+* **The stop of a switch with a final sync no longer fails on the status
+  timeout.** The `status_timeout` of the status evaluation that closes a
+  stop started before the final sync of the data to the destination. A
+  final sync longer than `status_timeout` (1m by default) left no time to
+  the evaluation: no status was written, and the stop failed with
+  "context deadline exceeded". The timeout now starts after the final
+  sync.
+
 ## 3.0.3
 
 ### Added
