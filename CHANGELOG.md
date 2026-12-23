@@ -19,6 +19,18 @@ says the actions an upgrade needs under **Upgrade**.
   "context deadline exceeded". The timeout now starts after the final
   sync.
 
+* **A status evaluation past its deadline no longer records a resource
+  not provisioned.** A resource with no provisioned flag yet asks its
+  driver for its provisioned state, and the status records the answer.
+  At the status deadline, the command of the driver was killed, and some
+  drivers answered false with no error: the flag recorded the resource
+  not provisioned for good. The daemon then no longer started the
+  instance on the node, as "the instance provisioned state is false",
+  until a `provision --state-only`. A status found up with an ended
+  context could also set the flag true. A provisioned flag is now
+  neither written nor changed once the context of the status or of the
+  action has ended.
+
 ## 3.0.3
 
 ### Added
