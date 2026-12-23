@@ -136,8 +136,8 @@ says the actions an upgrade needs under **Upgrade**.
   volume extended while the extents following it are taken, or on another
   physical volume, has more than one segment. Its `disk.lv` resource was
   reported `down` though active, a stop left it active, an unprovision left
-  it in the volume group, and a resize failed, all finding that it does not
-  exist. The devices it is on were not found either.
+  it in the volume group, and a resize left it as it was, with no error, all
+  finding that it does not exist. The devices it is on were not found either.
 
 * **The key and configuration commands of `om` work on an object held by
   other nodes only.** On a node with no instance of the object, a `cfg` or
