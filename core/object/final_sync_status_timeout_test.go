@@ -24,7 +24,8 @@ import (
 )
 
 // slowFinalSync is a sync driver that replicates to every node, and whose
-// update lasts longer than the status_timeout of the test object.
+// update lasts longer than the post_action_status_timeout of the test
+// object.
 type slowFinalSync struct {
 	resource.T
 	resource.Restart
@@ -46,11 +47,12 @@ func (t *slowFinalSync) Update(ctx context.Context) error {
 	return nil
 }
 
-// The status evaluation that closes a stop has the whole status_timeout,
-// counted after the final sync of the stop. Counted before, a final sync
-// longer than status_timeout left no time to the evaluation: no status was
-// written, and the stop of a switch failed.
-func TestTheFinalSyncDoesNotUseTheStatusTimeout(t *testing.T) {
+// The status evaluation that closes a stop has the whole
+// post_action_status_timeout, counted after the final sync of the stop.
+// Counted before, a final sync longer than post_action_status_timeout left
+// no time to the evaluation: no status was written, and the stop of a
+// switch failed.
+func TestTheFinalSyncDoesNotUseThePostActionStatusTimeout(t *testing.T) {
 	testhelper.Setup(t)
 	id := driver.NewID(driver.GroupSync, "testslowfinalsync")
 	driver.Register(id, func() resource.Driver { return &slowFinalSync{id: id} })
@@ -61,7 +63,7 @@ func TestTheFinalSyncDoesNotUseTheStatusTimeout(t *testing.T) {
 	p, err := naming.ParsePath("test/svc/finalsync")
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Dir(p.ConfigFile()), 0o755))
-	conf := "[DEFAULT]\nstatus_timeout = 1s\n\n[sync#1]\ntype = testslowfinalsync\n"
+	conf := "[DEFAULT]\npost_action_status_timeout = 1s\n\n[sync#1]\ntype = testslowfinalsync\n"
 	require.NoError(t, os.WriteFile(p.ConfigFile(), []byte(conf), 0o644))
 	o, err := object.NewSvc(p)
 	require.NoError(t, err)

@@ -9,6 +9,18 @@ says the actions an upgrade needs under **Upgrade**.
 
 ## 3.0.4
 
+### Changed
+
+* **`DEFAULT.status_timeout` is renamed `post_action_status_timeout`.** The
+  name read as the limit of every instance status evaluation, which the
+  keyword never was: it limits only the status evaluation that closes an
+  action, as a start or a stop, after its success or after its rollback.
+  Its default stays 1m.
+
+  **Upgrade:** a configuration that set `status_timeout` to limit the
+  evaluation that closes an action sets `post_action_status_timeout`
+  instead.
+
 ### Fixed
 
 * **An action on a parallel subset no longer waits forever when a
@@ -17,12 +29,12 @@ says the actions an upgrade needs under **Upgrade**.
   warning, as in a serial subset.
 
 * **The stop of a switch with a final sync no longer fails on the status
-  timeout.** The `status_timeout` of the status evaluation that closes a
-  stop started before the final sync of the data to the destination. A
-  final sync longer than `status_timeout` (1m by default) left no time to
-  the evaluation: no status was written, and the stop failed with
-  "context deadline exceeded". The timeout now starts after the final
-  sync.
+  timeout.** The `post_action_status_timeout` of the status evaluation
+  that closes a stop started before the final sync of the data to the
+  destination. A final sync longer than `post_action_status_timeout` (1m
+  by default) left no time to the evaluation: no status was written, and
+  the stop failed with "context deadline exceeded". The timeout now starts
+  after the final sync.
 
 * **A status evaluation past its deadline no longer records a resource
   not provisioned.** A resource with no provisioned flag yet asks its

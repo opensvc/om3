@@ -148,8 +148,11 @@ func (t *actor) withRollbackTimeout(ctx context.Context) (context.Context, func(
 	}
 }
 
-func (t *actor) withStatusTimeout(ctx context.Context) (context.Context, func()) {
-	return t.withTimeoutFromKeywords(ctx, []string{"status_timeout", "timeout"})
+// withPostActionStatusTimeout limits ctx to post_action_status_timeout,
+// for the status evaluation that closes an action. The keyword has a
+// default value, 1m, so it has no fallback to timeout.
+func (t *actor) withPostActionStatusTimeout(ctx context.Context) (context.Context, func()) {
+	return t.withTimeoutFromKeywords(ctx, []string{"post_action_status_timeout"})
 }
 
 func (t *actor) withActionTimeout(ctx context.Context) (context.Context, func()) {
@@ -898,7 +901,7 @@ func (t *actor) doAction(ctx context.Context, fn resourceset.DoFunc) error {
 				}
 			}
 		}
-		ctxWithTimeout, cancelCtxWithTimeout = t.withStatusTimeout(ctx)
+		ctxWithTimeout, cancelCtxWithTimeout = t.withPostActionStatusTimeout(ctx)
 		defer cancelCtxWithTimeout()
 		_, _ = t.statusEval(ctxWithTimeout)
 		t.announceFailure(ctxWithTimeout)
@@ -911,7 +914,7 @@ func (t *actor) doAction(ctx context.Context, fn resourceset.DoFunc) error {
 		// keeps the newest data rather than move without it.
 		t.log.Errorf("%s: start the instance back", err)
 		t.startBack(ctx)
-		ctxWithTimeout, cancelCtxWithTimeout = t.withStatusTimeout(ctx)
+		ctxWithTimeout, cancelCtxWithTimeout = t.withPostActionStatusTimeout(ctx)
 		defer cancelCtxWithTimeout()
 		_, _ = t.statusEval(ctxWithTimeout)
 		t.announceFailure(ctxWithTimeout)
@@ -921,7 +924,7 @@ func (t *actor) doAction(ctx context.Context, fn resourceset.DoFunc) error {
 	// The action is done without error: start a new timeout for the status
 	// evaluation. It starts after the final sync, which can copy data for
 	// minutes: started before, it left the evaluation no time.
-	ctxWithTimeout, cancelCtxWithTimeout = t.withStatusTimeout(ctx)
+	ctxWithTimeout, cancelCtxWithTimeout = t.withPostActionStatusTimeout(ctx)
 	defer cancelCtxWithTimeout()
 
 	if action.Order.IsDesc() {

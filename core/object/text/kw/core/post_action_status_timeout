@@ -1,0 +1,24 @@
+The maximum duration of the instance status evaluation that closes an
+action.
+
+The actions that act on the resources of the instance end with a status
+evaluation: start, stop, provision, unprovision, boot, shutdown, freeze,
+run, the syncs and the other actions on the resources. This keyword
+limits that evaluation, after a success of the action or after its
+failure, once the rollback is done. After a stop that sends a final sync,
+the duration counts from the end of the final sync.
+
+The status evaluations on the failure paths that come before the action
+on the resources, as a failed pre trigger, an aborted start or a failed
+sync preparation, are limited by the action timeout instead, for example
+`start_timeout`.
+
+For example, different timeouts limit the total duration of a start action:
+
+* `start_timeout` limits the duration of the start action on the resources.
+
+* `stop_timeout` limits the duration of the rollback of the start, which a
+  start error triggers.
+
+* `post_action_status_timeout` limits the duration of the status
+  evaluation that closes the start, after its success or its rollback.
