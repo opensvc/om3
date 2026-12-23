@@ -267,6 +267,12 @@ says the actions an upgrade needs under **Upgrade**.
   the start order, as 2.1 did. On the other instances, the standby resources
   are still restarted alone, by a `startstandby`.
 
+* **A freeze no longer ends the restarts of a resource.** An instance or a
+  node frozen while a resource waited for its `restart_delay` had the restart
+  cancelled, and the resource was not restarted after the unfreeze, nor its
+  `monitor_action` run, until something else started it. The restart is now
+  planned again after the unfreeze, with the retries it had left.
+
 * **The unprovision of a zpool no longer fails on "pool is busy".** On the
   nodes other than the leader, the unprovision exported the pool, imported
   it again, then destroyed it. The import makes the devices of the zvols the
