@@ -1,6 +1,7 @@
 package imon
 
 import (
+	"sort"
 	"testing"
 	"time"
 
@@ -260,18 +261,21 @@ func TestADroppedRestartGivesBackItsRetry(t *testing.T) {
 // included: a restart armed is cancelled, as on a node frozen. A blocked
 // instance still up keeps its restarts.
 func TestNoRestartOfABlockedInstanceDown(t *testing.T) {
-	arm := func(local status.T) (*Manager, chan struct{}) {
+	arm := func(local status.T, localExpect instance.MonitorLocalExpect, standby bool) (*Manager, chan struct{}) {
 		m := newRestartTestManager(local, status.Down)
+		m.state.LocalExpect = localExpect
 		m.regularResourceOrchestrate.log = m.log
 		m.standbyResourceOrchestrate.log = m.log
 		m.regularResourceOrchestrate.scheduled = map[string]bool{}
-		m.standbyResourceOrchestrate.scheduled = map[string]bool{"disk#1": true}
+		m.standbyResourceOrchestrate.scheduled = map[string]bool{}
 		fired := make(chan struct{}, 1)
-		m.standbyResourceOrchestrate.scheduler = time.AfterFunc(50*time.Millisecond, func() { fired <- struct{}{} })
+		or := m.orchestrationResource(standby)
+		or.scheduled = map[string]bool{"disk#1": true}
+		or.scheduler = time.AfterFunc(50*time.Millisecond, func() { fired <- struct{}{} })
 		setKillers(m, false)
 		return m, fired
 	}
-	m, fired := arm(status.Down)
+	m, fired := arm(status.Down, instance.MonitorLocalExpectNone, true)
 	m.orchestrateResourceRestart()
 	assert.Nil(t, m.standbyResourceOrchestrate.scheduler, "blocked and down: the standby restart is cancelled")
 	select {
@@ -280,10 +284,10 @@ func TestNoRestartOfABlockedInstanceDown(t *testing.T) {
 	case <-time.After(150 * time.Millisecond):
 	}
 
-	m, _ = arm(status.Warn)
+	m, _ = arm(status.Warn, instance.MonitorLocalExpectStarted, false)
 	m.orchestrateResourceRestart()
-	assert.NotNil(t, m.standbyResourceOrchestrate.scheduler, "blocked and up: its restarts stay")
-	m.standbyResourceOrchestrate.cancelSchedule()
+	assert.NotNil(t, m.regularResourceOrchestrate.scheduler, "blocked and up: its restarts stay")
+	m.regularResourceOrchestrate.cancelSchedule()
 }
 
 // A resource whose own provisioned state is false, as one a provision rolled
@@ -307,4 +311,167 @@ func TestAResourceNotProvisionedIsNotRestarted(t *testing.T) {
 	needRestart, _, err = m.orchestrateResourcePlan("disk#1", rcfg, rmon, down, false)
 	assert.NoError(t, err)
 	assert.True(t, needRestart, "provisioned")
+}
+
+// newStandbyRestartTestManager returns the manager of a local instance wanted
+// started or not, its standby disk#1 and its regular app#1 down, both to
+// restart.
+func newStandbyRestartTestManager(peer status.T, localExpect instance.MonitorLocalExpect) *Manager {
+	m := newRestartTestManager(status.Down, peer)
+	m.cmdC = make(chan any, 2)
+	m.state.LocalExpect = localExpect
+	m.regularResourceOrchestrate.log = m.log
+	m.standbyResourceOrchestrate.log = m.log
+	m.regularResourceOrchestrate.scheduled = make(map[string]bool)
+	m.standbyResourceOrchestrate.scheduled = make(map[string]bool)
+	m.instConfig.ActorConfig = &instance.ActorConfig{
+		Resources: instance.ResourceConfigs{
+			"disk#1": {IsStandby: true, Restart: 2},
+			"app#1":  {Restart: 1},
+		},
+	}
+	m.state.Resources = instance.ResourceMonitors{}
+	m.state.Resources.Set("disk#1", instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 2}})
+	m.state.Resources.Set("app#1", instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 1}})
+	local := m.instStatus["node1"]
+	local.Resources = instance.ResourceStatuses{
+		"disk#1": resource.Status{Status: status.StandbyDown, IsStandby: true},
+		"app#1":  resource.Status{Status: status.Down},
+	}
+	m.instStatus["node1"] = local
+	return m
+}
+
+// restartCommands returns the restarts the timers asked for.
+func restartCommands(m *Manager) (l []cmdResourceRestart) {
+	for {
+		select {
+		case i := <-m.cmdC:
+			c := i.(cmdResourceRestart)
+			sort.Strings(c.rids)
+			l = append(l, c)
+		case <-time.After(100 * time.Millisecond):
+			return l
+		}
+	}
+}
+
+// On an instance started, one start restarts the standby resources with the
+// regular ones, which may need them: apart, the regular restart could run
+// first, and use its retries on a standby resource still down.
+func TestAStandbyResourceOfAStartedInstanceIsRestartedWithTheOthers(t *testing.T) {
+	m := newStandbyRestartTestManager(status.Down, instance.MonitorLocalExpectStarted)
+	m.orchestrateResourceRestart()
+	assert.Equal(t, []cmdResourceRestart{{rids: []string{"app#1", "disk#1"}, standby: false}}, restartCommands(m))
+
+	// Scheduled in the regular group, it is not planned again.
+	m.orchestrateResourceRestart()
+	assert.Empty(t, restartCommands(m))
+	assert.Equal(t, 1, m.state.Resources.Get("disk#1").Restart.Remaining)
+}
+
+// On an instance not started, only the standby resources are restarted, as
+// standby.
+func TestAStandbyResourceOfAnInstanceNotStartedIsRestartedAsStandby(t *testing.T) {
+	m := newStandbyRestartTestManager(status.Down, instance.MonitorLocalExpectNone)
+	m.orchestrateResourceRestart()
+	assert.Equal(t, []cmdResourceRestart{{rids: []string{"disk#1"}, standby: true}}, restartCommands(m))
+}
+
+// The standby resource of a restart dropped because a peer took the object
+// over is planned again as standby, the dropped restart using no retry.
+func TestTheStandbyResourceOfADroppedRestartIsRestartedAsStandby(t *testing.T) {
+	m := newStandbyRestartTestManager(status.Up, instance.MonitorLocalExpectStarted)
+	m.regularResourceOrchestrate.scheduled = map[string]bool{"app#1": true, "disk#1": true}
+	m.state.Resources.Get("disk#1").Restart.Remaining = 1
+	m.state.Resources.Get("app#1").Restart.Remaining = 0
+	m.orchestrateResourceRestart()
+	assert.Equal(t, instance.MonitorLocalExpectNone, m.state.LocalExpect)
+	assert.Empty(t, m.regularResourceOrchestrate.scheduled)
+	assert.Equal(t, []cmdResourceRestart{{rids: []string{"disk#1"}, standby: true}}, restartCommands(m))
+	assert.Equal(t, 1, m.state.Resources.Get("disk#1").Restart.Remaining, "one retry taken out of two")
+	assert.Equal(t, 1, m.state.Resources.Get("app#1").Restart.Remaining, "the retry is given back")
+}
+
+// A standby restart scheduled before the instance started is planned again
+// with the regular ones, its timer stopped: apart, it could run after them.
+func TestAStandbyRestartScheduledBeforeTheStartJoinsTheOthers(t *testing.T) {
+	m := newStandbyRestartTestManager(status.Down, instance.MonitorLocalExpectStarted)
+	fired := make(chan struct{}, 1)
+	m.standbyResourceOrchestrate.scheduled = map[string]bool{"disk#1": true}
+	m.standbyResourceOrchestrate.scheduler = time.AfterFunc(50*time.Millisecond, func() { fired <- struct{}{} })
+	m.state.Resources.Set("disk#1", instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 1}})
+	m.orchestrateResourceRestart()
+	assert.Equal(t, []cmdResourceRestart{{rids: []string{"app#1", "disk#1"}, standby: false}}, restartCommands(m))
+	assert.Empty(t, fired, "the timer is stopped")
+	assert.Empty(t, m.standbyResourceOrchestrate.scheduled)
+	assert.Equal(t, 1, m.state.Resources.Get("disk#1").Restart.Remaining, "one retry taken out of two")
+}
+
+// The restarts waiting for their delay when the instance is stopped do not
+// start it back: the regular ones are dropped, the standby ones planned again
+// as standby.
+func TestARestartScheduledBeforeTheStopIsDropped(t *testing.T) {
+	m := newStandbyRestartTestManager(status.Down, instance.MonitorLocalExpectStarted)
+	fired := make(chan struct{}, 1)
+	m.regularResourceOrchestrate.scheduled = map[string]bool{"app#1": true, "disk#1": true}
+	m.regularResourceOrchestrate.scheduler = time.AfterFunc(50*time.Millisecond, func() { fired <- struct{}{} })
+	m.state.Resources.Set("disk#1", instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 1}})
+	m.state.Resources.Set("app#1", instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 0}})
+	m.disableMonitor("orchestrate stop")
+	m.orchestrateResourceRestart()
+	assert.Equal(t, []cmdResourceRestart{{rids: []string{"disk#1"}, standby: true}}, restartCommands(m))
+	assert.Empty(t, fired, "the timer is stopped")
+	assert.Empty(t, m.regularResourceOrchestrate.scheduled)
+	assert.Equal(t, 1, m.state.Resources.Get("app#1").Restart.Remaining, "the retry is given back")
+}
+
+// A restart whose timer ends once the instance is stopped, before the pass
+// dropping it, starts nothing.
+func TestARestartFiringOnceTheInstanceIsStoppedIsDropped(t *testing.T) {
+	m := newStandbyRestartTestManager(status.Down, instance.MonitorLocalExpectNone)
+	m.state.State = instance.MonitorStateIdle
+	m.regularResourceOrchestrate.scheduled = map[string]bool{"app#1": true}
+	m.state.Resources.Set("app#1", instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 0}})
+	m.resourceRestart([]string{"app#1"}, false)
+	assert.Equal(t, instance.MonitorStateIdle, m.state.State, "no start")
+	assert.True(t, m.regularResourceOrchestrate.restartedAt.IsZero())
+	assert.Equal(t, 1, m.state.Resources.Get("app#1").Restart.Remaining, "the retry is given back")
+}
+
+// A freeze stops the timers of the restarts. The resources are planned again
+// once unfrozen, with the retry the restarts dropped had taken: kept as
+// scheduled with no timer, they were skipped until seen up.
+func TestARestartDroppedByAFreezeIsPlannedAgain(t *testing.T) {
+	freeze := map[string]func(m *Manager, at time.Time){
+		"instance": func(m *Manager, at time.Time) {
+			local := m.instStatus["node1"]
+			local.FrozenAt = at
+			m.instStatus["node1"] = local
+		},
+		"node": func(m *Manager, at time.Time) {
+			m.nodeStatus["node1"] = node.Status{FrozenAt: at}
+		},
+	}
+	for name, setFrozenAt := range freeze {
+		t.Run(name, func(t *testing.T) {
+			m := newStandbyRestartTestManager(status.Down, instance.MonitorLocalExpectStarted)
+			fired := make(chan struct{}, 1)
+			m.regularResourceOrchestrate.scheduled = map[string]bool{"app#1": true}
+			m.regularResourceOrchestrate.scheduler = time.AfterFunc(50*time.Millisecond, func() { fired <- struct{}{} })
+			m.state.Resources.Set("app#1", instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 0}})
+
+			setFrozenAt(m, time.Now())
+			m.orchestrateResourceRestart()
+			assert.Empty(t, m.regularResourceOrchestrate.scheduled)
+			assert.Equal(t, 1, m.state.Resources.Get("app#1").Restart.Remaining, "the retry is given back")
+			assert.Empty(t, restartCommands(m))
+			assert.Empty(t, fired, "the timer is stopped")
+
+			setFrozenAt(m, time.Time{})
+			m.orchestrateResourceRestart()
+			assert.Equal(t, []cmdResourceRestart{{rids: []string{"app#1", "disk#1"}, standby: false}}, restartCommands(m))
+			assert.Equal(t, 0, m.state.Resources.Get("app#1").Restart.Remaining)
+		})
+	}
 }

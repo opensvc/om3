@@ -257,6 +257,28 @@ says the actions an upgrade needs under **Upgrade**.
   does, and the daemon starts the whole instance after the unfreeze, as 2.1
   did.
 
+* **A standby resource of a started instance is restarted with the others.**
+  The daemon restarted a resource with `standby = true` by a `startstandby`
+  apart from the `start` of the others, in no sure order. Down together, a
+  container could be restarted before the standby filesystem it mounts, use
+  its retries on it, and stay down, or have its `monitor_action` run. A
+  standby drbd was left secondary too, where a start promotes it. On an
+  instance the daemon expects started, one `start` now restarts them all, in
+  the start order, as 2.1 did. On the other instances, the standby resources
+  are still restarted alone, by a `startstandby`.
+
+* **A service stopped is not started back by a restart left waiting.** A
+  resource waiting for its `restart_delay` when its service was stopped was
+  started at the end of the delay, as a container with
+  `restart_delay = 10s` ten seconds after an `om <path> stop`. The daemon now
+  drops the restarts waiting when it no longer expects the instance started.
+
+* **A freeze no longer ends the restarts of a resource.** An instance or a
+  node frozen while a resource waited for its `restart_delay` had the restart
+  cancelled, and the resource was not restarted after the unfreeze, nor its
+  `monitor_action` run, until something else started it. The restart is now
+  planned again after the unfreeze, with the retries it had left.
+
 * **The unprovision of a zpool no longer fails on "pool is busy".** On the
   nodes other than the leader, the unprovision exported the pool, imported
   it again, then destroyed it. The import makes the devices of the zvols the

@@ -1801,21 +1801,7 @@ func (t *Manager) initResourceMonitor() {
 	}
 	// Stop any pending restart timers before init. We may be called after
 	// instance config refreshed with some previous resource restart scheduled.
-	t.cancelResourceOrchestrateSchedules()
-
-	logDropped := func(or *orchestrationResource) {
-		if or != nil && or.scheduled != nil {
-			dropped := make([]string, 0)
-			for rid := range or.scheduled {
-				dropped = append(dropped, rid)
-			}
-			if len(dropped) > 0 {
-				or.log.Infof("instance config has been updated: drop previously scheduled restarts %v", dropped)
-			}
-		}
-	}
-	logDropped(&t.regularResourceOrchestrate)
-	logDropped(&t.standbyResourceOrchestrate)
+	t.cancelResourceOrchestrateSchedules("instance config has been updated")
 
 	t.regularResourceOrchestrate.scheduled = make(map[string]bool)
 	t.standbyResourceOrchestrate.scheduled = make(map[string]bool)

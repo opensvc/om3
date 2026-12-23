@@ -26,16 +26,16 @@ type (
 	// orchestrationResource manages the resource orchestration state, scheduling,
 	// and actions for restart/monitoring.
 	orchestrationResource struct {
-		// scheduler represents a timer used to schedule the restart of a group
-		// of resources with same standby value.
+		// scheduler represents a timer used to schedule the restart of the
+		// resources of the group: see restartsAsStandby.
 		scheduler *time.Timer
 
 		// scheduled tracks the set of resources identified by their IDs that
 		// are currently scheduled for a specific action.
 		scheduled map[string]bool
 
-		// standby indicates whether the resource is in a standby mode,
-		// or in regular mode (non-standby).
+		// standby indicates whether the resources of the group are
+		// restarted with startstandby, or with start.
 		standby bool
 
 		// restartedAt is when the exec of the last restart ended, on the
@@ -259,33 +259,28 @@ func (t *Manager) orchestrateResourceRestart() {
 	// freezing it, as v2 did: a restart would race its actions, and the
 	// restarts already scheduled are dropped, not to fire in their middle.
 	if reason := restartBlockedByGlobalExpect(t.state.GlobalExpect); reason != "" {
-		if t.dropScheduledRestarts(&t.standbyResourceOrchestrate, reason) {
-			t.change = true
-		}
-		if t.dropScheduledRestarts(&t.regularResourceOrchestrate, reason) {
-			t.change = true
-		}
+		t.cancelResourceOrchestrateSchedules(reason)
 		return
 	}
 
 	// ignore if the instance status does not exist
 	if _, ok := t.instStatus[t.localhost]; !ok {
 		t.log.Infof("skip restart: missing instance status")
-		t.cancelResourceOrchestrateSchedules()
+		t.cancelResourceOrchestrateSchedules("missing instance status")
 		return
 	}
 
 	// ignore if the node is frozen
 	if t.nodeStatus[t.localhost].IsFrozen() {
 		t.log.Tracef("skip restart: node is frozen")
-		t.cancelResourceOrchestrateSchedules()
+		t.cancelResourceOrchestrateSchedules("node is frozen")
 		return
 	}
 
 	// ignore if the node is not idle
 	if t.nodeMonitor[t.localhost].State != node.MonitorStateIdle {
 		t.log.Tracef("skip restart: node is %s", t.nodeMonitor[t.localhost].State)
-		t.cancelResourceOrchestrateSchedules()
+		t.cancelResourceOrchestrateSchedules(fmt.Sprintf("node is %s", t.nodeMonitor[t.localhost].State))
 		return
 	}
 
@@ -294,7 +289,7 @@ func (t *Manager) orchestrateResourceRestart() {
 	// keeps its restarts: a blocked instance is never stopped here.
 	if issue, _ := t.tombstoneIssue(); issue != "" && !t.instStatus[t.localhost].Avail.Is(status.Up, status.Warn) {
 		t.log.Tracef("skip restart: %s", issue)
-		t.cancelResourceOrchestrateSchedules()
+		t.cancelResourceOrchestrateSchedules(issue)
 		return
 	}
 
@@ -310,14 +305,14 @@ func (t *Manager) orchestrateResourceRestart() {
 	// ignore if the instance is frozen
 	if t.instStatus[t.localhost].IsFrozen() {
 		t.log.Tracef("skip restart: instance is frozen")
-		t.cancelResourceOrchestrateSchedules()
+		t.cancelResourceOrchestrateSchedules("instance is frozen")
 		return
 	}
 
 	// ignore if the instance is not provisioned
 	if instanceStatus := t.instStatus[t.localhost]; instanceStatus.Provisioned.IsOneOf(provisioned.False, provisioned.Mixed, provisioned.Undef) {
 		t.log.Tracef("skip restart: provisioned is %s", instanceStatus.Provisioned)
-		t.cancelResourceOrchestrateSchedules()
+		t.cancelResourceOrchestrateSchedules(fmt.Sprintf("provisioned is %s", instanceStatus.Provisioned))
 		return
 	}
 
@@ -325,7 +320,7 @@ func (t *Manager) orchestrateResourceRestart() {
 	instMonitor, ok := t.GetInstanceMonitor(t.localhost)
 	if !ok {
 		t.log.Tracef("skip restart: no instance monitor")
-		t.cancelResourceOrchestrateSchedules()
+		t.cancelResourceOrchestrateSchedules("no instance monitor")
 		return
 	}
 
@@ -349,19 +344,13 @@ func (t *Manager) orchestrateResourceRestart() {
 	// the one started, whatever stopped it: its resources stopped alone,
 	// the object moved. Restarting them, or the monitor action of one,
 	// would run the object twice, or act on a node it does not run on.
-	//
-	// A regular restart armed before the peer took the object over is
-	// dropped too: still scheduled, the plan would skip it as such rather
-	// than drop it, and its timer would start the resources here. The
-	// standby resources run on every node, their restarts stay.
 	if t.state.LocalExpect == instance.MonitorLocalExpectStarted {
 		if peer := t.failoverRunsOnPeer(); peer != "" {
 			t.disableMonitor("the object runs on %s", peer)
-			if t.regularResourceOrchestrate.dropAllScheduled(fmt.Sprintf("the object runs on %s", peer)) {
-				t.change = true
-			}
 		}
 	}
+
+	t.dropRestartsOfOtherLocalExpect()
 
 	started := t.state.LocalExpect == instance.MonitorLocalExpectStarted
 
@@ -379,16 +368,16 @@ func (t *Manager) orchestrateResourceRestart() {
 		needRestart, needMonitorAction, err := t.orchestrateResourcePlan(rid, rcfg, rmon, rstat, started)
 		if err != nil {
 			t.log.Errorf("orchestrate resource plan for resource %s: %s", rid, err)
-			t.cancelResourceOrchestrateSchedules()
+			t.cancelResourceOrchestrateSchedules("plan error")
 			return
 		} else if needMonitorAction && t.pauseMonitorSwitch(rid) {
-			t.cancelResourceOrchestrateSchedules()
+			t.cancelResourceOrchestrateSchedules("monitor action held")
 		} else if needMonitorAction {
 			t.setLocalExpect(instance.MonitorLocalExpectEvicted, "monitor action evicting: %s", disableMonitorMsg)
 			t.doMonitorAction(rid, t.initialMonitorAction)
-			t.cancelResourceOrchestrateSchedules()
+			t.cancelResourceOrchestrateSchedules("monitor action called")
 		} else if needRestart {
-			if rcfg.IsStandby {
+			if restartsAsStandby(rcfg, started) {
 				todoStandby.Add(rid)
 			} else {
 				todoRestart.Add(rid)
@@ -410,16 +399,16 @@ func (t *Manager) orchestrateResourceRestart() {
 			needRestart, needMonitorAction, err := t.orchestrateResourcePlan(rid, rcfg, rmon, rstat, started)
 			if err != nil {
 				t.log.Errorf("orchestrate resource plan for resource %s: %s", rid, err)
-				t.cancelResourceOrchestrateSchedules()
+				t.cancelResourceOrchestrateSchedules("plan error")
 				return
 			} else if needMonitorAction && t.pauseMonitorSwitch(rid) {
-				t.cancelResourceOrchestrateSchedules()
+				t.cancelResourceOrchestrateSchedules("monitor action held")
 			} else if needMonitorAction {
 				t.setLocalExpect(instance.MonitorLocalExpectEvicted, "monitor action evicting: %s", disableMonitorMsg)
 				t.doMonitorAction(rid, t.initialMonitorAction)
-				t.cancelResourceOrchestrateSchedules()
+				t.cancelResourceOrchestrateSchedules("monitor action called")
 			} else if needRestart {
-				if rcfg.IsStandby {
+				if restartsAsStandby(rcfg, started) {
 					todoStandby.Add(rid)
 				} else {
 					todoRestart.Add(rid)
@@ -532,6 +521,7 @@ func (t *Manager) resourceRestart(resourceRids []string, standby bool) {
 		}
 		return
 	}
+	t.dropRestartsOfOtherLocalExpect()
 	for _, rid := range resourceRids {
 		rmon := t.state.Resources.Get(rid)
 		if rmon == nil {
@@ -658,6 +648,51 @@ func (t *Manager) isValidMonitorAction(action instance.MonitorAction) bool {
 	}
 }
 
+// dropRestartsOfOtherLocalExpect drops the restarts scheduled for a local
+// expect the instance no longer has. Still scheduled, the plan would skip
+// their resources as such rather than drop them, and their timers would:
+//
+//   - start the regular resources of an instance stopped meanwhile, or of an
+//     object a peer took over,
+//
+//   - restart apart, by a startstandby, the standby resources the regular
+//     ones of an instance started meanwhile need.
+//
+// The standby resources dropped are planned again on the same pass, for the
+// local expect of now, the retry they took given back.
+func (t *Manager) dropRestartsOfOtherLocalExpect() {
+	or := &t.regularResourceOrchestrate
+	switch t.state.LocalExpect {
+	case instance.MonitorLocalExpectStarted:
+		or = &t.standbyResourceOrchestrate
+	case instance.MonitorLocalExpectEvicted:
+		// The monitor action of one resource is on its way, or is none:
+		// the restarts of the others stay.
+		return
+	}
+	if t.dropScheduledRestarts(or, fmt.Sprintf("local expect is %s", t.state.LocalExpect)) {
+		t.change = true
+	}
+}
+
+// restartsAsStandby says the resource is restarted with startstandby, which
+// makes of a standby resource what a node not running the object needs of it.
+//
+// On an instance started, the start of the instance did more, as the promotion
+// of a drbd, and the regular resources need it: a standby resource is
+// restarted there as they are, by the same start, as v2 did. Two commands
+// would run in no sure order, a regular resource using its retries on a
+// standby one still down.
+func restartsAsStandby(rcfg *instance.ResourceConfig, started bool) bool {
+	return rcfg.IsStandby && !started
+}
+
+// isRestartScheduled says a restart of the resource is scheduled, in one group
+// or the other: the instance may have started, or stopped being so, since.
+func (t *Manager) isRestartScheduled(rid string) bool {
+	return t.regularResourceOrchestrate.alreadyScheduled(rid) || t.standbyResourceOrchestrate.alreadyScheduled(rid)
+}
+
 // orchestrationResource selects and returns the appropriate orchestration resource
 // based on the standby mode flag provided.
 func (t *Manager) orchestrationResource(standby bool) *orchestrationResource {
@@ -668,9 +703,16 @@ func (t *Manager) orchestrationResource(standby bool) *orchestrationResource {
 	}
 }
 
-func (t *Manager) cancelResourceOrchestrateSchedules() {
-	t.standbyResourceOrchestrate.cancelSchedule()
-	t.regularResourceOrchestrate.cancelSchedule()
+// cancelResourceOrchestrateSchedules drops the restarts scheduled, with their
+// timers. Kept scheduled with no timer, a resource would be skipped as such
+// by the next plans, and restarted no more.
+func (t *Manager) cancelResourceOrchestrateSchedules(reason string) {
+	if t.dropScheduledRestarts(&t.standbyResourceOrchestrate, reason) {
+		t.change = true
+	}
+	if t.dropScheduledRestarts(&t.regularResourceOrchestrate, reason) {
+		t.change = true
+	}
 }
 
 // orchestrateResourcePlan determines the plan for resource from its configuration and state.
@@ -688,10 +730,13 @@ func (t *Manager) orchestrateResourcePlan(rid string, rcfg *instance.ResourceCon
 		return
 	}
 
-	or := t.orchestrationResource(rcfg.IsStandby)
+	or := t.orchestrationResource(restartsAsStandby(rcfg, started))
 
 	dropScheduled := func(rid string, reason string) {
-		if changed := or.dropScheduled(rid, reason); changed {
+		if t.regularResourceOrchestrate.dropScheduled(rid, reason) {
+			t.change = true
+		}
+		if t.standbyResourceOrchestrate.dropScheduled(rid, reason) {
 			t.change = true
 		}
 	}
@@ -734,7 +779,7 @@ func (t *Manager) orchestrateResourcePlan(rid string, rcfg *instance.ResourceCon
 		or.log.Tracef("planFor rid %s skipped: %s", rid, reason)
 		dropScheduled(rid, reason)
 		resetRemaining(rid, reason)
-	case or.alreadyScheduled(rid):
+	case t.isRestartScheduled(rid):
 		or.log.Tracef("planFor rid %s skipped: already scheduled", rid)
 	case t.monitorActionCalled():
 		or.log.Tracef("planFor rid %s skipped: monitor action has been already called", rid)
