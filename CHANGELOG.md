@@ -11,6 +11,11 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **An action on a parallel subset no longer waits forever when a
+  resource fails to be configured.** The action waited for its timeout,
+  and never ended when it had none. The resource is now skipped with a
+  warning, as in a serial subset.
+
 * **The stop of a switch with a final sync no longer fails on the status
   timeout.** The `status_timeout` of the status evaluation that closes a
   stop started before the final sync of the data to the destination. A

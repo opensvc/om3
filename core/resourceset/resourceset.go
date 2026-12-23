@@ -239,6 +239,14 @@ func (t T) doParallel(ctx context.Context, l ResourceLister, resources resource.
 			c <- fn(ctx, r)
 		} else if err = l.ReconfigureResource(r); err == nil {
 			c <- fn(ctx, r)
+		} else {
+			// As doSerial does: record the configuration error on the
+			// resource, and run fn, which skips the resource with a
+			// warning. Before, nothing was sent on c, and the wait below
+			// lasted until ctx ended, which is never for an action with
+			// no timeout.
+			r.SetConfigurationError(err)
+			c <- fn(ctx, r)
 		}
 		select {
 		case <-ctx.Done():
