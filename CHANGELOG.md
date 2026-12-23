@@ -7,6 +7,17 @@ operator sees. What 3.0 changes coming from 2.1 is in
 Each release lists its changes under Added, Changed, Fixed and Removed, and
 says the actions an upgrade needs under **Upgrade**.
 
+## 3.0.4
+
+### Fixed
+
+* **The `fs.bind` and `fs.none` drivers are no longer reported unusable.**
+  `config validate` warned of an "unusable driver on this node" for every
+  bind mount, which mounted fine, and did not check the other keywords of its
+  section. `node drivers` listed both drivers as not available. The agent
+  looked for them in the filesystems of the kernel, where a bind mount, an
+  option of `mount`, is not.
+
 ## 3.0.3
 
 ### Added

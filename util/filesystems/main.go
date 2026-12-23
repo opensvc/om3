@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/opensvc/om3/v3/util/command"
@@ -192,7 +193,16 @@ func (t *T) SetLog(log *plog.Logger) {
 	t.log = log
 }
 
+// IsCapable says the node can mount the filesystems of type t.
+//
+// The bind and none types are not ones the kernel knows, in its list of
+// filesystems or as a module: they mount a directory or a file at another
+// place, by a mount option every linux has.
 func IsCapable(ctx context.Context, t string) bool {
+	switch t {
+	case "bind", "none":
+		return runtime.GOOS == "linux"
+	}
 	fs := FromType(t)
 	if i, ok := fs.(IsCapabler); ok {
 		if !i.IsCapable() {
