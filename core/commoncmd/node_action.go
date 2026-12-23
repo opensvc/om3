@@ -102,7 +102,7 @@ func NodeFreeze(g OptsGlobal, a OptsAsync, nodeSelector string) error {
 			return nil, fmt.Errorf("%s: %w", nodename, err)
 		}
 		if resp.JSON200 == nil {
-			return nil, nodeProblemError(nodename, resp, resp.Body)
+			return nil, NodeProblemError(nodename, resp, resp.Body)
 		}
 		return *resp.JSON200, nil
 	})
@@ -118,7 +118,7 @@ func NodeUnfreeze(g OptsGlobal, a OptsAsync, nodeSelector string) error {
 			return nil, fmt.Errorf("%s: %w", nodename, err)
 		}
 		if resp.JSON200 == nil {
-			return nil, nodeProblemError(nodename, resp, resp.Body)
+			return nil, NodeProblemError(nodename, resp, resp.Body)
 		}
 		return *resp.JSON200, nil
 	})
@@ -135,7 +135,7 @@ func NodeDequeue(g OptsGlobal, a OptsAsync, nodeSelector string) error {
 			return nil, fmt.Errorf("%s: %w", nodename, err)
 		}
 		if resp.JSON200 == nil {
-			return nil, nodeProblemError(nodename, resp, resp.Body)
+			return nil, NodeProblemError(nodename, resp, resp.Body)
 		}
 		return *resp.JSON200, nil
 	})

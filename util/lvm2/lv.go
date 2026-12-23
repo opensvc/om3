@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -144,7 +145,6 @@ func (t *LV) change(ctx context.Context, args []string) error {
 }
 
 func (t *LV) Show(ctx context.Context) (*LVInfo, error) {
-	data := ShowData{}
 	fqn := t.FQN()
 	cmd := command.New(
 		command.WithContext(ctx),
@@ -165,13 +165,35 @@ func (t *LV) Show(ctx context.Context) (*LVInfo, error) {
 		}
 		return nil, err
 	}
-	if err := json.Unmarshal(cmd.Stdout(), &data); err != nil {
+	rows, err := lvRows(cmd.Stdout())
+	if err != nil {
 		return nil, err
 	}
-	if len(data.Report) == 1 && len(data.Report[0].LV) == 1 {
-		return &data.Report[0].LV[0], nil
+	if len(rows) == 0 {
+		return nil, fmt.Errorf("%w: %s", ErrExist, fqn)
 	}
-	return nil, fmt.Errorf("%w: %s", ErrExist, fqn)
+	// The rows differ by the fields of their segment only, and SegType is
+	// the one a caller reads: a thin volume, or a thin pool, has a single
+	// segment.
+	return &rows[0], nil
+}
+
+// lvRows returns the rows of a json report of lvs on one volume.
+//
+// lvs prints a row per segment of the volume when a field asked is one of the
+// segments, as segtype and devices are. A volume extended has several, when
+// the extents following its last ones are not free, or on another physical
+// volume.
+func lvRows(b []byte) ([]LVInfo, error) {
+	data := ShowData{}
+	if err := json.Unmarshal(b, &data); err != nil {
+		return nil, err
+	}
+	l := make([]LVInfo, 0)
+	for _, report := range data.Report {
+		l = append(l, report.LV...)
+	}
+	return l, nil
 }
 
 func (t *LV) Attrs(ctx context.Context) (LVAttrs, error) {
@@ -214,8 +236,6 @@ func (t *LV) IsActive(ctx context.Context) (bool, error) {
 }
 
 func (t *LV) Devices(ctx context.Context) (device.L, error) {
-	l := make(device.L, 0)
-	data := ShowData{}
 	fqn := t.FQN()
 	cmd := command.New(
 		command.WithContext(ctx),
@@ -229,37 +249,45 @@ func (t *LV) Devices(ctx context.Context) (device.L, error) {
 	if err := cmd.Run(); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(cmd.Stdout(), &data); err != nil {
+	rows, err := lvRows(cmd.Stdout())
+	if err != nil {
 		return nil, err
 	}
-	if len(data.Report) == 0 {
-		return nil, fmt.Errorf("%s: no report", cmd)
-	}
-	switch len(data.Report[0].LV) {
-	case 0:
+	if len(rows) == 0 {
 		return nil, fmt.Errorf("lv %s not found", fqn)
-	case 1:
-		// expected
-	default:
-		return nil, fmt.Errorf("lv %s has multiple matches", fqn)
 	}
-	devices := strings.Split(data.Report[0].LV[0].Devices, ",")
-	devices = append(devices, strings.Split(data.Report[0].LV[0].MetadataDevices, ",")...)
-	for _, s := range devices {
-		if s == "" {
-			continue
-		}
-		path := strings.Split(s, "(")[0]
-		if !strings.HasPrefix(path, "/") {
-			// implicitly a lv name in the same vg
-			// convert to a DeviceMapper devpath
-			// (rmeta are not exposed as /dev/<vg>/<lv>)
-			path = DMDevPath(t.VGName, path)
-		}
-		dev := device.New(path, device.WithLogger(t.Log()))
-		l = append(l, dev)
+	l := make(device.L, 0)
+	for _, path := range t.devicePaths(rows) {
+		l = append(l, device.New(path, device.WithLogger(t.Log())))
 	}
 	return l, nil
+}
+
+// devicePaths returns the paths of the devices the segments of the volume are
+// on, each once: the segments of a volume extended in its volume group are
+// often on the same physical volume.
+func (t *LV) devicePaths(rows []LVInfo) []string {
+	l := make([]string, 0)
+	for _, row := range rows {
+		devices := strings.Split(row.Devices, ",")
+		devices = append(devices, strings.Split(row.MetadataDevices, ",")...)
+		for _, s := range devices {
+			if s == "" {
+				continue
+			}
+			path := strings.Split(s, "(")[0]
+			if !strings.HasPrefix(path, "/") {
+				// implicitly a lv name in the same vg
+				// convert to a DeviceMapper devpath
+				// (rmeta are not exposed as /dev/<vg>/<lv>)
+				path = DMDevPath(t.VGName, path)
+			}
+			if !slices.Contains(l, path) {
+				l = append(l, path)
+			}
+		}
+	}
+	return l
 }
 
 // Create makes the logical volume, of the size given as the configuration

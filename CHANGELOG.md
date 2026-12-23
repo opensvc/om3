@@ -9,6 +9,19 @@ says the actions an upgrade needs under **Upgrade**.
 
 ## 3.0.3
 
+### Added
+
+* **`ox tui` shuts instances down, and lowers their stopped flag.** With
+  instances selected, `:do shutdown` stops them with their standby
+  resources, which `:do stop` leaves up, and takes `--force`, `--master` and
+  `--slaves`. The daemon starts the standby resources back, whatever their
+  `restart`, which it reads as 2 at least, unless the instance or its node is
+  frozen. `:do unstop` lowers the flags a stop raised, on the instance and on
+  its resources, and leaves the start to the daemon. With resources
+  selected, it lowers their flags only, for the daemon to restart them. They
+  are what `ox <path> instance shutdown` and `ox <path> instance unstop`,
+  with `--rid` for resources, do.
+
 ### Changed
 
 * **`om <path> key list` lists the keys as `ox` does.** It prints a row per
@@ -118,6 +131,13 @@ says the actions an upgrade needs under **Upgrade**.
   requires the root grant, where the prioritizer one was enough.
 
 ### Fixed
+
+* **A logical volume of several segments is no longer reported down.** A
+  volume extended while the extents following it are taken, or on another
+  physical volume, has more than one segment. Its `disk.lv` resource was
+  reported `down` though active, a stop left it active, an unprovision left
+  it in the volume group, and a resize left it as it was, with no error, all
+  finding that it does not exist. The devices it is on were not found either.
 
 * **The key and configuration commands of `om` work on an object held by
   other nodes only.** On a node with no instance of the object, a `cfg` or
@@ -256,6 +276,11 @@ says the actions an upgrade needs under **Upgrade**.
   The drain now tells the instance monitor, as a shutdown asked by a user
   does, and the daemon starts the whole instance after the unfreeze, as 2.1
   did.
+
+* **`ox tui` says when an action is refused.** A `:do` action the daemon
+  refused, or that did not reach it, showed nothing, a resize excepted: the
+  errors bar now says what is wrong, as the command line does, with how many
+  requests failed when several objects, instances or nodes are selected.
 
 * **A standby resource of a started instance is restarted with the others.**
   The daemon restarted a resource with `standby = true` by a `startstandby`

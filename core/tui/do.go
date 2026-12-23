@@ -102,12 +102,14 @@ func init() {
 		"provision":   flagged((*App).actionInstanceProvision),
 		"refresh":     plain((*App).actionInstanceRefresh),
 		"restart":     flagged((*App).actionInstanceRestart).confirmed(serviceInterruptionMessage),
+		"shutdown":    flagged((*App).actionInstanceShutdown).confirmed(serviceInterruptionMessage),
 		"start":       flagged((*App).actionInstanceStart),
 		"stop":        flagged((*App).actionInstanceStop).confirmed(serviceInterruptionMessage),
 		"switch":      flagged((*App).actionInstanceSwitch).confirmed(serviceInterruptionMessage),
 		"takeover":    flagged((*App).actionInstanceSwitch).confirmed(serviceInterruptionMessage),
 		"unfreeze":    flagged((*App).actionInstanceUnfreeze),
 		"unprovision": flagged((*App).actionInstanceUnprovision).confirmedBy(unprovisionConfirmation),
+		"unstop":      plain((*App).actionInstanceUnstop),
 	}
 	doResource = doActions[selResources]{
 		"disable":     plain((*App).actionResourceDisable).confirmed(serviceInterruptionMessage),
@@ -118,6 +120,7 @@ func init() {
 		"start":       flagged((*App).actionResourceStart),
 		"stop":        flagged((*App).actionResourceStop).confirmed(serviceInterruptionMessage),
 		"unprovision": flagged((*App).actionResourceUnprovision).confirmedBy(unprovisionConfirmation),
+		"unstop":      plain((*App).actionResourceUnstop),
 	}
 }
 

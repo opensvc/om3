@@ -1134,56 +1134,70 @@ func (t *App) actionNodeDaemon(nodes map[string]any, words []string) {
 		return
 	}
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for node, _ := range nodes {
-		_, _ = t.client.PostDaemonRestart(ctx, node)
+		answers.node(node)(t.client.PostDaemonRestartWithResponse(ctx, node))
 	}
 }
 
 func (t *App) actionNodeDrain(nodes map[string]any) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for node, _ := range nodes {
-		_, _ = t.client.PostPeerActionDrainWithResponse(ctx, node)
+		answers.node(node)(t.client.PostPeerActionDrainWithResponse(ctx, node))
 	}
 }
 
 func (t *App) actionNodeFreeze(nodes map[string]any) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for node, _ := range nodes {
-		_, _ = t.client.PostPeerActionFreezeWithResponse(ctx, node, nil)
+		answers.node(node)(t.client.PostPeerActionFreezeWithResponse(ctx, node, nil))
 	}
 }
 
 func (t *App) actionNodeUnfreeze(nodes map[string]any) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for node, _ := range nodes {
-		_, _ = t.client.PostPeerActionUnfreezeWithResponse(ctx, node, nil)
+		answers.node(node)(t.client.PostPeerActionUnfreezeWithResponse(ctx, node, nil))
 	}
 }
 
 func (t *App) actionAbort(paths map[string]any) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for path := range paths {
 		p, err := naming.ParsePath(path)
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostObjectActionAbortWithResponse(ctx, p.Namespace, p.Kind, p.Name)
+		answers.object(p, "")(t.client.PostObjectActionAbortWithResponse(ctx, p.Namespace, p.Kind, p.Name))
 	}
 }
 
 func (t *App) actionRestart(paths map[string]any, body *api.PostObjectActionRestart) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for path := range paths {
 		p, err := naming.ParsePath(path)
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostObjectActionRestartWithResponse(ctx, p.Namespace, p.Kind, p.Name, *body)
+		answers.object(p, "")(t.client.PostObjectActionRestartWithResponse(ctx, p.Namespace, p.Kind, p.Name, *body))
 	}
 }
 
 func (t *App) actionInstanceRefresh(keys map[[2]string]any) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for key := range keys {
 		path := key[0]
 		node := key[1]
@@ -1191,12 +1205,14 @@ func (t *App) actionInstanceRefresh(keys map[[2]string]any) {
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostInstanceActionStatusWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, nil)
+		answers.object(p, node)(t.client.PostInstanceActionStatusWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, nil))
 	}
 }
 
 func (t *App) actionInstanceRestart(keys map[[2]string]any, params *api.PostInstanceActionRestartParams) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for key := range keys {
 		path := key[0]
 		node := key[1]
@@ -1204,12 +1220,14 @@ func (t *App) actionInstanceRestart(keys map[[2]string]any, params *api.PostInst
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostInstanceActionRestartWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, params)
+		answers.object(p, node)(t.client.PostInstanceActionRestartWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, params))
 	}
 }
 
 func (t *App) actionInstanceStart(keys map[[2]string]any, params *api.PostInstanceActionStartParams) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for key := range keys {
 		path := key[0]
 		node := key[1]
@@ -1217,12 +1235,14 @@ func (t *App) actionInstanceStart(keys map[[2]string]any, params *api.PostInstan
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostInstanceActionStartWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, params)
+		answers.object(p, node)(t.client.PostInstanceActionStartWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, params))
 	}
 }
 
 func (t *App) actionInstanceClear(keys map[[2]string]any) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for key, _ := range keys {
 		path := key[0]
 		node := key[1]
@@ -1230,12 +1250,14 @@ func (t *App) actionInstanceClear(keys map[[2]string]any) {
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostInstanceClearWithResponse(ctx, node, p.Namespace, p.Kind, p.Name)
+		answers.object(p, node)(t.client.PostInstanceClearWithResponse(ctx, node, p.Namespace, p.Kind, p.Name))
 	}
 }
 
 func (t *App) actionInstanceStop(keys map[[2]string]any, params *api.PostInstanceActionStopParams) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for key, _ := range keys {
 		path := key[0]
 		node := key[1]
@@ -1243,12 +1265,49 @@ func (t *App) actionInstanceStop(keys map[[2]string]any, params *api.PostInstanc
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostInstanceActionStopWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, params)
+		answers.object(p, node)(t.client.PostInstanceActionStopWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, params))
+	}
+}
+
+// actionInstanceShutdown stops the instances selected, their standby resources
+// included, which a stop leaves up.
+func (t *App) actionInstanceShutdown(keys map[[2]string]any, params *api.PostInstanceActionShutdownParams) {
+	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
+	for key := range keys {
+		path := key[0]
+		node := key[1]
+		p, err := naming.ParsePath(path)
+		if err != nil {
+			continue
+		}
+		answers.object(p, node)(t.client.PostInstanceActionShutdownWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, params))
+	}
+}
+
+// actionInstanceUnstop lowers the flags a stop raised on the instances
+// selected and on their resources, and starts nothing: the start is left to
+// the daemon.
+func (t *App) actionInstanceUnstop(keys map[[2]string]any) {
+	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
+	for key := range keys {
+		path := key[0]
+		node := key[1]
+		p, err := naming.ParsePath(path)
+		if err != nil {
+			continue
+		}
+		answers.object(p, node)(t.client.PostInstanceActionUnstopWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, nil))
 	}
 }
 
 func (t *App) actionInstanceProvision(keys map[[2]string]any, params *api.PostInstanceActionProvisionParams) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for key, _ := range keys {
 		path := key[0]
 		node := key[1]
@@ -1256,12 +1315,14 @@ func (t *App) actionInstanceProvision(keys map[[2]string]any, params *api.PostIn
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostInstanceActionProvisionWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, params)
+		answers.object(p, node)(t.client.PostInstanceActionProvisionWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, params))
 	}
 }
 
 func (t *App) actionInstanceUnprovision(keys map[[2]string]any, params *api.PostInstanceActionUnprovisionParams) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for key, _ := range keys {
 		path := key[0]
 		node := key[1]
@@ -1269,12 +1330,14 @@ func (t *App) actionInstanceUnprovision(keys map[[2]string]any, params *api.Post
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostInstanceActionUnprovisionWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, params)
+		answers.object(p, node)(t.client.PostInstanceActionUnprovisionWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, params))
 	}
 }
 
 func (t *App) actionInstanceFreeze(keys map[[2]string]any, params *api.PostInstanceActionFreezeParams) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for key, _ := range keys {
 		path := key[0]
 		node := key[1]
@@ -1282,12 +1345,14 @@ func (t *App) actionInstanceFreeze(keys map[[2]string]any, params *api.PostInsta
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostInstanceActionFreezeWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, params)
+		answers.object(p, node)(t.client.PostInstanceActionFreezeWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, params))
 	}
 }
 
 func (t *App) actionInstanceUnfreeze(keys map[[2]string]any, params *api.PostInstanceActionUnfreezeParams) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for key, _ := range keys {
 		path := key[0]
 		node := key[1]
@@ -1295,7 +1360,7 @@ func (t *App) actionInstanceUnfreeze(keys map[[2]string]any, params *api.PostIns
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostInstanceActionUnfreezeWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, params)
+		answers.object(p, node)(t.client.PostInstanceActionUnfreezeWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, params))
 	}
 }
 
@@ -1303,6 +1368,8 @@ func (t *App) actionInstanceUnfreeze(keys map[[2]string]any, params *api.PostIns
 // is what a takeover is too.
 func (t *App) actionInstanceSwitch(keys map[[2]string]any, flags *api.PostObjectActionSwitch) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	m := make(map[string][]string)
 	for key, _ := range keys {
 		path := key[0]
@@ -1322,7 +1389,7 @@ func (t *App) actionInstanceSwitch(keys map[[2]string]any, flags *api.PostObject
 		}
 		body := *flags
 		body.Destination = nodes
-		_, _ = t.client.PostObjectActionSwitchWithResponse(ctx, p.Namespace, p.Kind, p.Name, body)
+		answers.object(p, "")(t.client.PostObjectActionSwitchWithResponse(ctx, p.Namespace, p.Kind, p.Name, body))
 	}
 }
 
@@ -1344,6 +1411,8 @@ func groupByInstance(in map[[3]string]any) map[[2]string][]string {
 
 func (t *App) actionResourceRestart(keys map[[3]string]any, flags *api.PostInstanceActionRestartParams) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for key, rids := range groupByInstance(keys) {
 		path := key[0]
 		node := key[1]
@@ -1354,12 +1423,14 @@ func (t *App) actionResourceRestart(keys map[[3]string]any, flags *api.PostInsta
 		rid := strings.Join(rids, ",")
 		params := *flags
 		params.Rid = &rid
-		_, _ = t.client.PostInstanceActionRestartWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, &params)
+		answers.object(p, node)(t.client.PostInstanceActionRestartWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, &params))
 	}
 }
 
 func (t *App) actionResourceEnable(keys map[[3]string]any) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for key, rids := range groupByInstance(keys) {
 		path := key[0]
 		p, err := naming.ParsePath(path)
@@ -1371,12 +1442,14 @@ func (t *App) actionResourceEnable(keys map[[3]string]any) {
 			unset[i] = rid + ".disable"
 		}
 		params := api.PatchObjectConfigParams{Unset: &unset}
-		_, _ = t.client.PatchObjectConfigWithResponse(ctx, p.Namespace, p.Kind, p.Name, &params)
+		answers.object(p, "")(t.client.PatchObjectConfigWithResponse(ctx, p.Namespace, p.Kind, p.Name, &params))
 	}
 }
 
 func (t *App) actionResourceDisable(keys map[[3]string]any) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for key, rids := range groupByInstance(keys) {
 		path := key[0]
 		p, err := naming.ParsePath(path)
@@ -1388,7 +1461,7 @@ func (t *App) actionResourceDisable(keys map[[3]string]any) {
 			set[i] = rid + ".disable=true"
 		}
 		params := api.PatchObjectConfigParams{Set: &set}
-		_, _ = t.client.PatchObjectConfigWithResponse(ctx, p.Namespace, p.Kind, p.Name, &params)
+		answers.object(p, "")(t.client.PatchObjectConfigWithResponse(ctx, p.Namespace, p.Kind, p.Name, &params))
 	}
 }
 
@@ -1396,6 +1469,8 @@ func (t *App) actionResourceDisable(keys map[[3]string]any) {
 // task asking a confirmation, the TUI having no prompt to answer it with.
 func (t *App) actionResourceRun(keys map[[3]string]any, flags *api.PostInstanceActionRunParams) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for key, rids := range groupByInstance(keys) {
 		path := key[0]
 		node := key[1]
@@ -1408,7 +1483,7 @@ func (t *App) actionResourceRun(keys map[[3]string]any, flags *api.PostInstanceA
 		params := *flags
 		params.Rid = &rid
 		params.Confirm = &confirm
-		_, _ = t.client.PostInstanceActionRunWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, &params)
+		answers.object(p, node)(t.client.PostInstanceActionRunWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, &params))
 	}
 }
 
@@ -1417,6 +1492,8 @@ func (t *App) actionResourceRun(keys map[[3]string]any, flags *api.PostInstanceA
 // provisioned by hand.
 func (t *App) actionResourceProvision(keys map[[3]string]any, flags *api.PostInstanceActionProvisionParams) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for key, rids := range groupByInstance(keys) {
 		path := key[0]
 		node := key[1]
@@ -1427,7 +1504,7 @@ func (t *App) actionResourceProvision(keys map[[3]string]any, flags *api.PostIns
 		rid := strings.Join(rids, ",")
 		params := *flags
 		params.Rid = &rid
-		_, _ = t.client.PostInstanceActionProvisionWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, &params)
+		answers.object(p, node)(t.client.PostInstanceActionProvisionWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, &params))
 	}
 }
 
@@ -1435,6 +1512,8 @@ func (t *App) actionResourceProvision(keys map[[3]string]any, flags *api.PostIns
 // --state-only, it only marks them unprovisioned.
 func (t *App) actionResourceUnprovision(keys map[[3]string]any, flags *api.PostInstanceActionUnprovisionParams) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for key, rids := range groupByInstance(keys) {
 		path := key[0]
 		node := key[1]
@@ -1446,12 +1525,14 @@ func (t *App) actionResourceUnprovision(keys map[[3]string]any, flags *api.PostI
 		rid := strings.Join(rids, ",")
 		params := *flags
 		params.Rid = &rid
-		_, _ = t.client.PostInstanceActionUnprovisionWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, &params)
+		answers.object(p, node)(t.client.PostInstanceActionUnprovisionWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, &params))
 	}
 }
 
 func (t *App) actionResourceStart(keys map[[3]string]any, flags *api.PostInstanceActionStartParams) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for key, rids := range groupByInstance(keys) {
 		path := key[0]
 		node := key[1]
@@ -1462,12 +1543,14 @@ func (t *App) actionResourceStart(keys map[[3]string]any, flags *api.PostInstanc
 		rid := strings.Join(rids, ",")
 		params := *flags
 		params.Rid = &rid
-		_, _ = t.client.PostInstanceActionStartWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, &params)
+		answers.object(p, node)(t.client.PostInstanceActionStartWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, &params))
 	}
 }
 
 func (t *App) actionResourceStop(keys map[[3]string]any, flags *api.PostInstanceActionStopParams) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for key, rids := range groupByInstance(keys) {
 		path := key[0]
 		node := key[1]
@@ -1478,106 +1561,144 @@ func (t *App) actionResourceStop(keys map[[3]string]any, flags *api.PostInstance
 		rid := strings.Join(rids, ",")
 		params := *flags
 		params.Rid = &rid
-		_, _ = t.client.PostInstanceActionStopWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, &params)
+		answers.object(p, node)(t.client.PostInstanceActionStopWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, &params))
+	}
+}
+
+// actionResourceUnstop lowers the flags a stop raised on the resources
+// selected, for the daemon to restart them, and leaves the flag of their
+// instance.
+func (t *App) actionResourceUnstop(keys map[[3]string]any) {
+	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
+	for key, rids := range groupByInstance(keys) {
+		path := key[0]
+		node := key[1]
+		p, err := naming.ParsePath(path)
+		if err != nil {
+			continue
+		}
+		rid := strings.Join(rids, ",")
+		params := api.PostInstanceActionUnstopParams{Rid: &rid}
+		answers.object(p, node)(t.client.PostInstanceActionUnstopWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, &params))
 	}
 }
 
 func (t *App) actionStop(paths map[string]any, params *api.PostObjectActionStopParams) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for path, _ := range paths {
 		p, err := naming.ParsePath(path)
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostObjectActionStopWithResponse(ctx, p.Namespace, p.Kind, p.Name, params)
+		answers.object(p, "")(t.client.PostObjectActionStopWithResponse(ctx, p.Namespace, p.Kind, p.Name, params))
 	}
 }
 
 func (t *App) actionPurge(paths map[string]any) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for path, _ := range paths {
 		p, err := naming.ParsePath(path)
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostObjectActionPurgeWithResponse(ctx, p.Namespace, p.Kind, p.Name, nil)
+		answers.object(p, "")(t.client.PostObjectActionPurgeWithResponse(ctx, p.Namespace, p.Kind, p.Name, nil))
 	}
 }
 
 func (t *App) actionDelete(paths map[string]any) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for path, _ := range paths {
 		p, err := naming.ParsePath(path)
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostObjectActionDeleteWithResponse(ctx, p.Namespace, p.Kind, p.Name, nil)
+		answers.object(p, "")(t.client.PostObjectActionDeleteWithResponse(ctx, p.Namespace, p.Kind, p.Name, nil))
 	}
 }
 
 func (t *App) actionStart(paths map[string]any) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for path, _ := range paths {
 		p, err := naming.ParsePath(path)
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostObjectActionStartWithResponse(ctx, p.Namespace, p.Kind, p.Name)
+		answers.object(p, "")(t.client.PostObjectActionStartWithResponse(ctx, p.Namespace, p.Kind, p.Name))
 	}
 }
 
 func (t *App) actionProvision(paths map[string]any) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for path, _ := range paths {
 		p, err := naming.ParsePath(path)
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostObjectActionProvisionWithResponse(ctx, p.Namespace, p.Kind, p.Name, nil)
+		answers.object(p, "")(t.client.PostObjectActionProvisionWithResponse(ctx, p.Namespace, p.Kind, p.Name, nil))
 	}
 }
 
 func (t *App) actionUnprovision(paths map[string]any) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for path, _ := range paths {
 		p, err := naming.ParsePath(path)
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostObjectActionUnprovisionWithResponse(ctx, p.Namespace, p.Kind, p.Name, nil)
+		answers.object(p, "")(t.client.PostObjectActionUnprovisionWithResponse(ctx, p.Namespace, p.Kind, p.Name, nil))
 	}
 }
 
 func (t *App) actionFreeze(paths map[string]any) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for path, _ := range paths {
 		p, err := naming.ParsePath(path)
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostObjectActionFreezeWithResponse(ctx, p.Namespace, p.Kind, p.Name)
+		answers.object(p, "")(t.client.PostObjectActionFreezeWithResponse(ctx, p.Namespace, p.Kind, p.Name))
 	}
 }
 
 func (t *App) actionUnfreeze(paths map[string]any) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for path, _ := range paths {
 		p, err := naming.ParsePath(path)
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostObjectActionUnfreezeWithResponse(ctx, p.Namespace, p.Kind, p.Name)
+		answers.object(p, "")(t.client.PostObjectActionUnfreezeWithResponse(ctx, p.Namespace, p.Kind, p.Name))
 	}
 }
 
 func (t *App) actionSwitch(paths map[string]any, body *api.PostObjectActionSwitch) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for path, _ := range paths {
 		p, err := naming.ParsePath(path)
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostObjectActionSwitchWithResponse(ctx, p.Namespace, p.Kind, p.Name, *body)
+		answers.object(p, "")(t.client.PostObjectActionSwitchWithResponse(ctx, p.Namespace, p.Kind, p.Name, *body))
 	}
 }
 
@@ -1586,13 +1707,10 @@ func (t *App) actionSwitch(paths map[string]any, body *api.PostObjectActionSwitc
 // The size is optional. Naming none asks for the size the volume is already
 // configured to hold, which is how a resize that stopped part way is
 // finished.
-//
-// A resize is refused for reasons the user has to read: a size that only
-// shrinks, a namespace over what it may claim of the pool, a resize already
-// running. So this one says what came back, where an action nothing can
-// refuse for a reason of its own does not.
 func (t *App) actionResize(paths map[string]any, args []string) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	body := api.PostObjectActionResize{}
 	if len(args) > 0 {
 		size := args[0]
@@ -1604,52 +1722,35 @@ func (t *App) actionResize(paths map[string]any, args []string) {
 		if err != nil {
 			continue
 		}
-		resp, err := t.client.PostObjectActionResizeWithResponse(ctx, p.Namespace, p.Kind, p.Name, &params, body)
-		if err != nil {
-			t.errorf("%s: %s", path, err)
-			continue
-		}
-		switch {
-		case resp.JSON200 != nil:
-		case resp.JSON400 != nil:
-			t.errorf("%s: %s", path, *resp.JSON400)
-		case resp.JSON401 != nil:
-			t.errorf("%s: %s", path, *resp.JSON401)
-		case resp.JSON403 != nil:
-			t.errorf("%s: %s", path, *resp.JSON403)
-		case resp.JSON404 != nil:
-			t.errorf("%s: %s", path, *resp.JSON404)
-		case resp.JSON408 != nil:
-			t.errorf("%s: %s", path, *resp.JSON408)
-		case resp.JSON409 != nil:
-			t.errorf("%s: %s", path, *resp.JSON409)
-		case resp.JSON500 != nil:
-			t.errorf("%s: %s", path, *resp.JSON500)
-		default:
-			t.errorf("%s: unexpected response: %s", path, resp.Status())
-		}
+		answers.object(p, "")(t.client.PostObjectActionResizeWithResponse(ctx, p.Namespace, p.Kind, p.Name, &params, body))
 	}
 }
 
 func (t *App) actionGiveback(paths map[string]any) {
 	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
 	for path, _ := range paths {
 		p, err := naming.ParsePath(path)
 		if err != nil {
 			continue
 		}
-		_, _ = t.client.PostObjectActionGivebackWithResponse(ctx, p.Namespace, p.Kind, p.Name)
+		answers.object(p, "")(t.client.PostObjectActionGivebackWithResponse(ctx, p.Namespace, p.Kind, p.Name))
 	}
 }
 
 func (t *App) actionClusterFreeze() {
 	ctx := context.Background()
-	_, _ = t.client.PostClusterActionFreezeWithResponse(ctx)
+	answers := t.newAnswers()
+	defer answers.report()
+	answers.node("cluster")(t.client.PostClusterActionFreezeWithResponse(ctx))
 }
 
 func (t *App) actionClusterUnfreeze() {
 	ctx := context.Background()
-	_, _ = t.client.PostClusterActionUnfreezeWithResponse(ctx)
+	answers := t.newAnswers()
+	defer answers.report()
+	answers.node("cluster")(t.client.PostClusterActionUnfreezeWithResponse(ctx))
 }
 
 func (t *App) onRuneH(event *tcell.EventKey) {
@@ -1695,11 +1796,12 @@ func (t *App) onRuneH(event *tcell.EventKey) {
        start, stop, switch, unfreeze, unprovision, restart  
 
      instance actions:
-       clear, delete, freeze, provision, refresh, start, stop, switch,
-       unfreeze, unprovision  
+       clear, freeze, provision, refresh, restart, shutdown, start, stop,
+       switch, takeover, unfreeze, unprovision, unstop
 
      resource actions:
-       disable, enable, provision, run, start, stop, unprovision  
+       disable, enable, provision, restart, run, start, stop, unprovision,
+       unstop
 
      node actions:
        drain freeze, unfreeze

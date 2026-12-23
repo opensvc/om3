@@ -11,7 +11,7 @@ import (
 	"github.com/opensvc/om3/v3/daemon/api"
 )
 
-// objectProblemError returns the error of the answer of the daemon to a
+// ObjectProblemError returns the error of the answer of the daemon to a
 // request on the object p, which is no success, for a user to read:
 // "<path>: <detail>", with "node <nodename>: " before the detail when the
 // request was for one node.
@@ -26,7 +26,7 @@ import (
 // An object no node holds, answered 404 "Not found", is an
 // xerrors.ObjectNotFound, for the command to exit as it does for an object
 // its selection does not find.
-func objectProblemError(p naming.Path, nodename string, resp apiResponse, body []byte) error {
+func ObjectProblemError(p naming.Path, nodename string, resp apiResponse, body []byte) error {
 	var problem api.Problem
 	_ = json.Unmarshal(body, &problem)
 	status := resp.StatusCode()
@@ -61,7 +61,7 @@ func problemText(problem api.Problem, resp apiResponse) string {
 }
 
 // nodeProblemText returns what is wrong in the answer of the daemon to a
-// request on a node, which is no success, as objectProblemError does for an
+// request on a node, which is no success, as ObjectProblemError does for an
 // object, with no node name: a result table says the node in its own column.
 func nodeProblemText(resp apiResponse, body []byte) string {
 	var problem api.Problem
@@ -69,11 +69,11 @@ func nodeProblemText(resp apiResponse, body []byte) string {
 	return problemText(problem, resp)
 }
 
-// nodeProblemError returns the error of the answer of the daemon to a
+// NodeProblemError returns the error of the answer of the daemon to a
 // request on the node nodename, which is no success, for a user to read:
-// "<nodename>: <detail>". Nothing is logged, as in objectProblemError. The
+// "<nodename>: <detail>". Nothing is logged, as in ObjectProblemError. The
 // node is not repeated before a detail starting with its name.
-func nodeProblemError(nodename string, resp apiResponse, body []byte) error {
+func NodeProblemError(nodename string, resp apiResponse, body []byte) error {
 	text := nodeProblemText(resp, body)
 	if strings.HasPrefix(text, nodename+": ") {
 		return fmt.Errorf("%s", text)

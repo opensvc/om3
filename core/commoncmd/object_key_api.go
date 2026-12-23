@@ -30,7 +30,7 @@ func ObjectDataKeys(ctx context.Context, c *client.T, p naming.Path, match strin
 		return nil, err
 	}
 	if resp.JSON200 == nil {
-		return nil, objectProblemError(p, "", resp, resp.Body)
+		return nil, ObjectProblemError(p, "", resp, resp.Body)
 	}
 	return resp.JSON200.Items, nil
 }
@@ -69,7 +69,7 @@ func ObjectDataKey(ctx context.Context, c *client.T, p naming.Path, name string)
 	if resp.StatusCode() == http.StatusOK {
 		return resp.Body, nil
 	}
-	return nil, objectProblemError(p, "", resp, resp.Body)
+	return nil, ObjectProblemError(p, "", resp, resp.Body)
 }
 
 // PutObjectDataKey changes the value of the key name of the datastore p to
@@ -86,7 +86,7 @@ func PutObjectDataKey(ctx context.Context, c *client.T, p naming.Path, name, fil
 		return err
 	}
 	if resp.StatusCode() != http.StatusOK {
-		return objectProblemError(p, "", resp, resp.Body)
+		return ObjectProblemError(p, "", resp, resp.Body)
 	}
 	return KeysWarningsOf(p, bytes.NewReader(resp.Body))
 }
@@ -134,7 +134,7 @@ func objectInstances(ctx context.Context, c *client.T, p naming.Path) (api.Insta
 		return nil, err
 	}
 	if resp.JSON200 == nil {
-		return nil, objectProblemError(p, "", resp, resp.Body)
+		return nil, ObjectProblemError(p, "", resp, resp.Body)
 	}
 	if len(resp.JSON200.Items) == 0 {
 		return nil, fmt.Errorf("%s: %w", p, xerrors.InstanceNotFound)
@@ -151,7 +151,7 @@ func InstanceConfigValidate(ctx context.Context, c *client.T, p naming.Path, nod
 		return nil, fmt.Errorf("%s: node %s: %w", p, node, err)
 	}
 	if resp.JSON200 == nil {
-		return nil, objectProblemError(p, node, resp, resp.Body)
+		return nil, ObjectProblemError(p, node, resp, resp.Body)
 	}
 	return resp.JSON200.Items, nil
 }

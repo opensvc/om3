@@ -163,7 +163,7 @@ func TestObjectProblemError(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			err := objectProblemError(p, tc.node, fakeResponse(tc.status), []byte(tc.body))
+			err := ObjectProblemError(p, tc.node, fakeResponse(tc.status), []byte(tc.body))
 			assert.EqualError(t, err, tc.want)
 			assert.NotErrorIs(t, err, xerrors.ObjectNotFound)
 		})
@@ -173,7 +173,7 @@ func TestObjectProblemError(t *testing.T) {
 	// find, whatever the wording of the daemon.
 	for _, detail := range []string{"object ns1/sec/k1 not found", "object not found: ns1/sec/k1"} {
 		body := fmt.Sprintf(`{"title":"Not found","detail":%q,"status":404}`, detail)
-		err := objectProblemError(p, "", fakeResponse(404), []byte(body))
+		err := ObjectProblemError(p, "", fakeResponse(404), []byte(body))
 		require.ErrorIs(t, err, xerrors.ObjectNotFound)
 		assert.EqualError(t, err, "ns1/sec/k1: object not found")
 	}
