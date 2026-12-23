@@ -9,6 +9,17 @@ says the actions an upgrade needs under **Upgrade**.
 
 ## 3.0.3
 
+### Added
+
+* **`ox tui` shuts instances down, and lowers their stopped flag.** With
+  instances selected, `:do shutdown` stops them with their standby
+  resources, which `:do stop` leaves up, and takes `--force`, `--master` and
+  `--slaves`. The daemon starts the standby resources back, whatever their
+  `restart`, which it reads as 2 at least, unless the instance or its node is
+  frozen. `:do unstop` lowers the flags a stop raised, on the instance and on
+  its resources, and leaves the start to the daemon. They are what `ox <path>
+  instance shutdown` and `ox <path> instance unstop` do.
+
 ### Changed
 
 * **`om <path> key list` lists the keys as `ox` does.** It prints a row per

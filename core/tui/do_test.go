@@ -17,6 +17,8 @@ func TestDoFlagsAreTheAPIBooleans(t *testing.T) {
 		want []string
 	}{
 		{"instance provision", doInstance["provision"].flags(), []string{"--adopt", "--disable-rollback", "--force", "--leader", "--master", "--preflight", "--slaves", "--state-only"}},
+		{"instance shutdown", doInstance["shutdown"].flags(), []string{"--force", "--master", "--slaves"}},
+		{"instance unstop", doInstance["unstop"].flags(), nil},
 		{"instance stop", doInstance["stop"].flags(), []string{"--force", "--interrupt-syncs", "--master", "--slaves"}},
 		{"instance takeover", doInstance["takeover"].flags(), []string{"--interrupt-syncs", "--live"}},
 		{"resource run", doResource["run"].flags(), []string{"--force", "--master", "--slaves"}},

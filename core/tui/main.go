@@ -1247,6 +1247,37 @@ func (t *App) actionInstanceStop(keys map[[2]string]any, params *api.PostInstanc
 	}
 }
 
+// actionInstanceShutdown stops the instances selected, their standby resources
+// included, which a stop leaves up.
+func (t *App) actionInstanceShutdown(keys map[[2]string]any, params *api.PostInstanceActionShutdownParams) {
+	ctx := context.Background()
+	for key := range keys {
+		path := key[0]
+		node := key[1]
+		p, err := naming.ParsePath(path)
+		if err != nil {
+			continue
+		}
+		_, _ = t.client.PostInstanceActionShutdownWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, params)
+	}
+}
+
+// actionInstanceUnstop lowers the flags a stop raised on the instances
+// selected and on their resources, and starts nothing: the start is left to
+// the daemon.
+func (t *App) actionInstanceUnstop(keys map[[2]string]any) {
+	ctx := context.Background()
+	for key := range keys {
+		path := key[0]
+		node := key[1]
+		p, err := naming.ParsePath(path)
+		if err != nil {
+			continue
+		}
+		_, _ = t.client.PostInstanceActionUnstopWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, nil)
+	}
+}
+
 func (t *App) actionInstanceProvision(keys map[[2]string]any, params *api.PostInstanceActionProvisionParams) {
 	ctx := context.Background()
 	for key, _ := range keys {
