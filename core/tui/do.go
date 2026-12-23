@@ -120,6 +120,7 @@ func init() {
 		"start":       flagged((*App).actionResourceStart),
 		"stop":        flagged((*App).actionResourceStop).confirmed(serviceInterruptionMessage),
 		"unprovision": flagged((*App).actionResourceUnprovision).confirmedBy(unprovisionConfirmation),
+		"unstop":      plain((*App).actionResourceUnstop),
 	}
 }
 

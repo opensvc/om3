@@ -103,6 +103,25 @@ func TestAnswersAreReportedTogether(t *testing.T) {
 	}
 }
 
+// The unstop of resources names them: with no rid, it would lower the flag of
+// the instance too.
+func TestResourceUnstopNamesTheResources(t *testing.T) {
+	var got []string
+	app := newAnswersApp(t, func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Method+" "+r.URL.Path+" rid="+r.URL.Query().Get("rid"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{}`)
+	})
+	app.actionResourceUnstop(selResources{{"svc1", "n1", "fs#1"}: nil})
+	want := "POST /api/node/name/n1/instance/path/root/svc/svc1/action/unstop rid=fs#1"
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if l := shownErrors(app); len(l) != 0 {
+		t.Errorf("got %q", l)
+	}
+}
+
 // A daemon that does not answer, or answers no problem, is said too.
 func TestAnswersWithNoProblem(t *testing.T) {
 	sel := selInstances{{"svc1", "n1"}: nil}

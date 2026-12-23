@@ -17,8 +17,10 @@ says the actions an upgrade needs under **Upgrade**.
   `--slaves`. The daemon starts the standby resources back, whatever their
   `restart`, which it reads as 2 at least, unless the instance or its node is
   frozen. `:do unstop` lowers the flags a stop raised, on the instance and on
-  its resources, and leaves the start to the daemon. They are what `ox <path>
-  instance shutdown` and `ox <path> instance unstop` do.
+  its resources, and leaves the start to the daemon. With resources
+  selected, it lowers their flags only, for the daemon to restart them. They
+  are what `ox <path> instance shutdown` and `ox <path> instance unstop`,
+  with `--rid` for resources, do.
 
 ### Changed
 

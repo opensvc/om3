@@ -1565,6 +1565,26 @@ func (t *App) actionResourceStop(keys map[[3]string]any, flags *api.PostInstance
 	}
 }
 
+// actionResourceUnstop lowers the flags a stop raised on the resources
+// selected, for the daemon to restart them, and leaves the flag of their
+// instance.
+func (t *App) actionResourceUnstop(keys map[[3]string]any) {
+	ctx := context.Background()
+	answers := t.newAnswers()
+	defer answers.report()
+	for key, rids := range groupByInstance(keys) {
+		path := key[0]
+		node := key[1]
+		p, err := naming.ParsePath(path)
+		if err != nil {
+			continue
+		}
+		rid := strings.Join(rids, ",")
+		params := api.PostInstanceActionUnstopParams{Rid: &rid}
+		answers.object(p, node)(t.client.PostInstanceActionUnstopWithResponse(ctx, node, p.Namespace, p.Kind, p.Name, &params))
+	}
+}
+
 func (t *App) actionStop(paths map[string]any, params *api.PostObjectActionStopParams) {
 	ctx := context.Background()
 	answers := t.newAnswers()
@@ -1780,7 +1800,8 @@ func (t *App) onRuneH(event *tcell.EventKey) {
        switch, takeover, unfreeze, unprovision, unstop
 
      resource actions:
-       disable, enable, provision, restart, run, start, stop, unprovision
+       disable, enable, provision, restart, run, start, stop, unprovision,
+       unstop
 
      node actions:
        drain freeze, unfreeze
