@@ -33,6 +33,13 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **The `fs.bind` and `fs.none` drivers are no longer reported unusable.**
+  `config validate` warned of an "unusable driver on this node" for every
+  bind mount, which mounted fine, and did not check the other keywords of its
+  section. `node drivers` listed both drivers as not available. The agent
+  looked for them in the filesystems of the kernel, where a bind mount, an
+  option of `mount`, is not.
+
 * **A status command that never returns no longer keeps the status lock
   forever.** A resource status command that waited on a container engine
   that does not respond, as a docker command on a frozen engine, kept
