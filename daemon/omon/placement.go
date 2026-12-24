@@ -35,7 +35,7 @@ func placementState(kind naming.Kind, avail status.T, monitors map[string]instan
 		if monitor.IsLeader && !instStatus.Avail.Is(status.Up, status.NotApplicable) {
 			return placement.NonOptimal
 		}
-		if !monitor.IsLeader && !instStatus.Avail.Is(status.Down, status.StandbyUp, status.StandbyDown, status.NotApplicable) {
+		if !monitor.IsLeader && !instStatus.Avail.Is(status.Down, status.Standby, status.NotApplicable) {
 			return placement.NonOptimal
 		}
 		state = placement.Optimal

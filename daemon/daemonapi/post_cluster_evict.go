@@ -160,7 +160,7 @@ func notDrainedReason(nodename string) string {
 			continue
 		}
 		switch instanceStatus.Avail {
-		case status.Up, status.Warn, status.StandbyUpWithUp:
+		case status.Up, status.Warn:
 			up = append(up, p.String())
 		}
 	}

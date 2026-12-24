@@ -251,7 +251,7 @@ var (
 
 	KWProvisionRequires = keywords.Keyword{
 		Attr:       "ProvisionRequires",
-		Example:    "ip#0 fs#0(down,stdby down)",
+		Example:    "ip#0 fs#0(down,n/a)",
 		Option:     "provision_requires",
 		References: &keywords.References{Shape: keywords.ReferencesRequires},
 		Text:       keywords.NewText(fs, "text/kw/provision_requires"),
@@ -280,7 +280,7 @@ var (
 
 	KWRunRequires = keywords.Keyword{
 		Attr:       "RunRequires",
-		Example:    "ip#0 fs#0(down,stdby down)",
+		Example:    "ip#0 fs#0(down,n/a)",
 		Option:     "run_requires",
 		References: &keywords.References{Shape: keywords.ReferencesRequires},
 		Text:       keywords.NewText(fs, "text/kw/run_requires"),
@@ -323,17 +323,18 @@ var (
 	}
 
 	KWStandby = keywords.Keyword{
-		Attr:      "Standby",
-		Converter: converters.Bool,
-		Option:    "standby",
-		Scopable:  true,
-		Text:      keywords.NewText(fs, "text/kw/standby"),
-		Group:     GroupAvailability.ID,
+		Attr:        "Standby",
+		Converter:   converters.Bool,
+		Option:      "standby",
+		Scopable:    true,
+		Text:        keywords.NewText(fs, "text/kw/standby"),
+		DefaultText: keywords.NewText(fs, "text/kw/standby.default"),
+		Group:       GroupAvailability.ID,
 	}
 
 	KWStartRequires = keywords.Keyword{
 		Attr:       "StartRequires",
-		Example:    "ip#0 fs#0(down,stdby down)",
+		Example:    "ip#0 fs#0(down,n/a)",
 		Option:     "start_requires",
 		References: &keywords.References{Shape: keywords.ReferencesRequires},
 		Text:       keywords.NewText(fs, "text/kw/start_requires"),
@@ -342,7 +343,7 @@ var (
 
 	KWStopRequires = keywords.Keyword{
 		Attr:       "StopRequires",
-		Example:    "ip#0 fs#0(down,stdby down)",
+		Example:    "ip#0 fs#0(down,n/a)",
 		Option:     "stop_requires",
 		References: &keywords.References{Shape: keywords.ReferencesRequires},
 		Text:       keywords.NewText(fs, "text/kw/stop_requires"),
@@ -363,7 +364,7 @@ var (
 	KWUpdateRequires = keywords.Keyword{
 		Aliases:    []string{"sync_requires", "sync_update_requires", "sync_nodes_requires", "sync_drp_requires"},
 		Attr:       "UpdateRequires",
-		Example:    "ip#0 fs#0(down,stdby down)",
+		Example:    "ip#0 fs#0(down,n/a)",
 		Option:     "update_requires",
 		References: &keywords.References{Shape: keywords.ReferencesRequires},
 		Text:       keywords.NewText(fs, "text/kw/update_requires"),
@@ -381,7 +382,7 @@ var (
 
 	KWUnprovisionRequires = keywords.Keyword{
 		Attr:       "UnprovisionRequires",
-		Example:    "ip#0 fs#0(down,stdby down)",
+		Example:    "ip#0 fs#0(down,n/a)",
 		Option:     "unprovision_requires",
 		References: &keywords.References{Shape: keywords.ReferencesRequires},
 		Text:       keywords.NewText(fs, "text/kw/unprovision_requires"),

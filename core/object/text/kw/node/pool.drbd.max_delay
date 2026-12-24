@@ -1,0 +1,4 @@
+How long the replicas of the volumes the pool creates may miss writes before
+their instance is marked as breaching its recovery point objective, set as the
+`max_delay` keyword of their `disk.drbd` resource. None by default: any lag is
+marked.

@@ -43,9 +43,9 @@ Object Flags:
 
 Instance Flags:
   O       Up
-  S       Standby up
+  o       Standby: the standby resources are up, the others down
   X       Down
-  s       Standby down
+  x       Down, a standby resource included
   !       Warning
   P       Unprovisioned
   *       Frozen

@@ -281,10 +281,10 @@ type (
 		priors []string
 
 		// restartStandbyOnly says the forced restart running found the
-		// local instance stdby up, its standby resources the only ones
+		// local instance standby, its standby resources the only ones
 		// up: its start is a start of these, the instance left as it was
-		// found. The avail after the shutdown does not tell, stdby down
-		// either way.
+		// found. The avail after the shutdown does not tell, down either
+		// way.
 		restartStandbyOnly bool
 
 		sub *pubsub.Subscription

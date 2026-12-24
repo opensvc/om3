@@ -77,7 +77,7 @@ func keyReceiverRIDs(st *instance.Status) (rids []string, up bool) {
 		}
 		rids = append(rids, rid)
 		switch {
-		case rst.Status.Is(status.Up, status.StandbyUp):
+		case rst.Status.Is(status.Up, status.Standby):
 			up = true
 		case rst.Status == status.NotApplicable && rst.Type == fsDirectoryType:
 			up = true

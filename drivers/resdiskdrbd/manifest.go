@@ -37,6 +37,8 @@ var (
 			ProvisioningRequired: true,
 			Scopable:             true,
 			Text:                 keywords.NewText(fs, "text/kw/disk"),
+			RestsOn:              true,
+			References:           &keywords.References{Groups: []string{"disk", "volume"}, Shape: keywords.ReferencesRID},
 		},
 		{
 			Attr:         "Addr",
@@ -69,6 +71,15 @@ var (
 			Text:         keywords.NewText(fs, "text/kw/max_peers"),
 		},
 		{
+			Attr:      "MaxDelay",
+			Converter: converters.Duration,
+			Default:   "0s",
+			Example:   "10m",
+			Option:    "max_delay",
+			Group:     resdisk.GroupReplication.ID,
+			Text:      keywords.NewText(fs, "text/kw/max_delay"),
+		},
+		{
 			Attr:         "Network",
 			Example:      "benet1",
 			Option:       "network",
@@ -86,6 +97,16 @@ var (
 		},
 	}
 )
+
+// kwStandby is the standby keyword of every resource, true by default: a
+// replica down on the nodes not running the object replicates nothing.
+var kwStandby = func() keywords.Keyword {
+	kw := manifest.KWStandby
+	kw.Default = "true"
+	kw.DefaultText = ""
+	kw.Text = keywords.NewText(fs, "text/kw/standby")
+	return kw
+}()
 
 func init() {
 	driver.Register(drvID, New)
@@ -105,6 +126,7 @@ func (t *T) Manifest() *manifest.T {
 		manifest.ContextNodes,
 	)
 	m.AddKeywords(resdisk.BaseKeywords...)
+	m.AddKeywords(&kwStandby)
 	m.AddKeywords(kws...)
 	m.AddGroups(resdisk.GroupDevice, resdisk.GroupCreation, resdisk.GroupReplication, resdisk.GroupAccess)
 	return m

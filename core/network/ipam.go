@@ -214,7 +214,7 @@ func loadInstanceStatus(p naming.Path) (instance.Status, error) {
 	f := filepath.Join(p.VarDir(), "status.json")
 	status, err := instance.LoadStatusFile(f)
 	if errors.Is(err, instance.ErrStatusFileFormat) {
-		return instance.LoadLevel1StatusFile(f)
+		return instance.LoadOldStatusFile(f)
 	}
 	return status, err
 }

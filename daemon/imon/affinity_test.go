@@ -85,7 +85,7 @@ func TestHardAntiAffinityExcludesStartCandidates(t *testing.T) {
 	affine := naming.Path{Kind: naming.KindSvc, Name: "affine-hard-anti"}
 	m := newAffinityTestManager(instance.ActorConfig{HardAntiAffinity: naming.Paths{affine}})
 
-	setAffine(t, affine, map[string]status.T{"node1": status.Up, "node2": status.StandbyUp})
+	setAffine(t, affine, map[string]status.T{"node1": status.Up, "node2": status.Standby})
 	assert.False(t, m.isStartCandidateLeader(true), "node1 is no candidate, the anti affine object being up there")
 	assert.Equal(t, "node2", m.nextPlacedAtCandidate(), "a standby up anti affine instance excludes nothing")
 
@@ -189,7 +189,7 @@ func TestHardAffinityWithAnObjectUpWithStandby(t *testing.T) {
 	b := naming.Path{Kind: naming.KindSvc, Name: "stdby-b"}
 	setAffineConfig(t, a, priority.Default, b)
 	setAffineConfig(t, b, priority.Default, a)
-	setAffine(t, b, map[string]status.T{"node1": status.StandbyDown, "node2": status.StandbyUpWithUp, "node3": status.StandbyDown})
+	setAffine(t, b, map[string]status.T{"node1": status.Down, "node2": status.Up, "node3": status.Down})
 	m := newAffinityTestManager(instance.ActorConfig{HardAffinity: naming.Paths{b}})
 	m.path = a
 	assert.Nil(t, m.hardAffinityCycle(b), "stdby-b runs on node2")

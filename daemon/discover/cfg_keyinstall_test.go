@@ -60,7 +60,7 @@ func TestMayInstallKeysOf(t *testing.T) {
 		{"uses other datastores", upVolume, uses("testigw/sec/db", "testigw/vol/data"), mtime, noTemplate, false},
 		{"uses nothing", upVolume, uses(), mtime, noTemplate, false},
 		{"an fs up", withResources(map[string]status.T{"fs#1": status.Up}), uses("testigw/sec/web-tls"), mtime, noTemplate, true},
-		{"a volume standby up", withResources(map[string]status.T{"volume#1": status.StandbyUp}), uses("testigw/sec/web-tls"), mtime, noTemplate, true},
+		{"a volume standby", withResources(map[string]status.T{"volume#1": status.Standby}), uses("testigw/sec/web-tls"), mtime, noTemplate, true},
 		{"a volume down", withResources(map[string]status.T{"volume#1": status.Down}), uses("testigw/sec/web-tls"), mtime, noTemplate, false},
 		{"a directory, whose status does not apply", withTypedResources(map[string]resource.Status{"fs#1": {Type: "fs.directory", Status: status.NotApplicable}}), uses("testigw/sec/web-tls"), mtime, noTemplate, true},
 		{"a filesystem whose status does not apply, as with no device", withTypedResources(map[string]resource.Status{"fs#1": {Type: "fs.host", Status: status.NotApplicable}}), uses("testigw/sec/web-tls"), mtime, noTemplate, false},

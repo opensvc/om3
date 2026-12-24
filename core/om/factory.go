@@ -4381,11 +4381,15 @@ the usual, and the markers of the notes about it.
 
 Status icons, of the instances and the resources:
 
-  O  up                  X  down              o  standby up
+  O  up                  X  down              o  standby
   x  standby down        !  warn              /  n/a
   ?  undefined
 
-A down or a standby up is gray where the object runs the instances it
+An instance is standby with its standby resources up and the others down, a
+resource in a passive role, as a secondary drbd. A standby resource down, and
+an instance down with one, are x.
+
+A down or a standby is gray where the object runs the instances it
 expects, and red where it misses some. An instance icon is followed by the om
 mon marks: ! when its overall is warn, R when a resource runs, L when a copy
 breaches its rpo, # on a drp node, ^ on its ha leader, the instance the

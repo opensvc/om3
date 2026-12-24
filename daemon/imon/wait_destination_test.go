@@ -54,7 +54,7 @@ func TestSetWaitDestination(t *testing.T) {
 	require.Equal(t, instance.MonitorStateWaitDestination, m.state.State)
 
 	m.instStatus["node2"] = instance.Status{Avail: status.Down, Resources: instance.ResourceStatuses{
-		"volume#1": {Status: status.StandbyUp},
+		"volume#1": {Status: status.Standby},
 	}}
 	require.False(t, m.setWaitDestination(), "ready: the stop goes on")
 	require.Equal(t, instance.MonitorStateIdle, m.state.State)

@@ -52,6 +52,18 @@ type (
 		Port     int         `json:"port"`
 		Network  string      `json:"network"`
 		Template string      `json:"template"`
+
+		// MaxDelay is how long the replica of a node may miss writes
+		// before it breaches its recovery point objective.
+		MaxDelay *time.Duration `json:"max_delay"`
+
+		// late is the record of the lateness of the replica of this node,
+		// lateSources the peers there now having the writes it misses, and
+		// latePeers the peers missing the writes of this node, as read by
+		// the last status evaluation.
+		late        *lateRecord
+		lateSources []string
+		latePeers   []string
 	}
 	DRBDDriver interface {
 		Adjust(context.Context) error
@@ -259,6 +271,12 @@ func (t *T) StartStandby(ctx context.Context) error {
 	return dev.Secondary(ctx)
 }
 
+// LatePeers implements resource.LatePeerser, as read by the last status
+// evaluation.
+func (t *T) LatePeers(context.Context) []string {
+	return t.latePeers
+}
+
 // StartBlocker implements resource.StartBlockerer: a disk not up to date
 // refuses a promotion. A resync from a peer up to date lifts it, but on a
 // disk the node does not have.
@@ -278,7 +296,16 @@ func (t *T) StartBlocker(ctx context.Context) *resource.StartBlocker {
 			Reason: fmt.Sprintf("drbd %s state unknown: %s", t.Res, err),
 		}
 	}
-	if st.IsUpToDate() || st.Role == "Primary" {
+	if st.Role == "Primary" {
+		return nil
+	}
+	if st.IsUpToDate() {
+		// A replica cut from its primary reads its disk up to date, and
+		// drbd promotes it without the writes it misses. The resync from
+		// the peer having them lifts it.
+		if reason := t.lateReason(st); reason != "" {
+			return &resource.StartBlocker{Reason: reason, Resync: true}
+		}
 		return nil
 	}
 	diskless := false
@@ -437,6 +464,11 @@ func (t *T) Status(ctx context.Context) status.T {
 		return status.Undef
 	}
 	if !isDefined {
+		if t.isConfigured() {
+			t.evalLate(ctx, nil)
+		} else if err := t.saveLate(nil); err != nil {
+			t.StatusLog().Error("late record: %s", err)
+		}
 		return status.Down
 	}
 	role, err := dev.Role(ctx)
@@ -451,13 +483,18 @@ func (t *T) Status(ctx context.Context) status.T {
 		t.StatusLog().Error("dstates: %s", err)
 		return status.Undef
 	}
+	st, statusErr := dev.Status(ctx)
+	if statusErr == nil {
+		t.latePeers = latePeers(st)
+		t.evalLate(ctx, &st)
+	}
 	switch states[0] {
 	case "Diskless", "DUnknown", "Unconfigured":
 		return status.Down
 	}
 
-	if st, err := dev.Status(ctx); err != nil {
-		t.StatusLog().Error("status: %s", err)
+	if statusErr != nil {
+		t.StatusLog().Error("status: %s", statusErr)
 	} else {
 		for _, s := range statusWarnings(t.Res, st) {
 			t.StatusLog().Warn("%s", s)
@@ -468,7 +505,7 @@ func (t *T) Status(ctx context.Context) status.T {
 	case "Primary":
 		return status.Up
 	case "Secondary":
-		return status.StandbyUp
+		return status.Standby
 	default:
 		t.StatusLog().Warn("unexpected drbd resource %s role: %s", t.Res, role)
 		return status.Warn

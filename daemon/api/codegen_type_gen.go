@@ -1163,13 +1163,12 @@ func (e ScheduleListKind) Valid() bool {
 
 // Defines values for Status.
 const (
-	StatusDown      Status = "down"
-	StatusNa        Status = "n/a"
-	StatusStdbyDown Status = "stdby down"
-	StatusStdbyUp   Status = "stdby up"
-	StatusUndef     Status = "undef"
-	StatusUp        Status = "up"
-	StatusWarn      Status = "warn"
+	StatusDown    Status = "down"
+	StatusNa      Status = "n/a"
+	StatusStandby Status = "standby"
+	StatusUndef   Status = "undef"
+	StatusUp      Status = "up"
+	StatusWarn    Status = "warn"
 )
 
 // Valid indicates whether the value is a known member of the Status enum.
@@ -1179,9 +1178,7 @@ func (e Status) Valid() bool {
 		return true
 	case StatusNa:
 		return true
-	case StatusStdbyDown:
-		return true
-	case StatusStdbyUp:
+	case StatusStandby:
 		return true
 	case StatusUndef:
 		return true
@@ -1475,7 +1472,7 @@ func (e GetStoreSnapshotsParamsOrder) Valid() bool {
 
 // ArbitratorStatus defines model for ArbitratorStatus.
 type ArbitratorStatus struct {
-	// Status Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
+	// Status Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down.
 	Status Status `json:"status"`
 	Url    string `json:"url"`
 	Weight int    `json:"weight"`
@@ -2150,7 +2147,7 @@ type DiskListKind string
 // Driver defines model for Driver.
 type Driver struct {
 	// AliasOf The driver this one is another name of, kept for the configurations written with it, and not to be offered for new ones. Empty for a driver that is no alias.
-	AliasOf string `json:"aliasOf"`
+	AliasOf string `json:"alias_of"`
 
 	// Available True when the node has what the driver needs, as its capabilities say. A virtual driver is available when one of the drivers it selects is.
 	Available bool `json:"available"`
@@ -2168,8 +2165,8 @@ type Driver struct {
 	// Name The driver id, <group>.<type>, or <group> for a driver of no type, as volume.
 	Name string `json:"name"`
 
-	// ProvisionGrant The grant only the provision of the resource needs, beyond grant: the one a keyword the provision fails without (provisioningRequired) needs whatever its value. A user not holding it may still use the driver on what a sysadmin provisioned, with provision = false. Empty when the provision needs no more than grant.
-	ProvisionGrant string `json:"provisionGrant"`
+	// ProvisionGrant The grant only the provision of the resource needs, beyond grant: the one a keyword the provision fails without (provisioning_required) needs whatever its value. A user not holding it may still use the driver on what a sysadmin provisioned, with provision = false. Empty when the provision needs no more than grant.
+	ProvisionGrant string `json:"provision_grant"`
 
 	// Selects The drivers a virtual driver selects among on a node, in the order it prefers them, as container.oci selects container.docker, then container.podman. Empty for a driver that is no virtual one.
 	Selects []string `json:"selects"`
@@ -2466,8 +2463,8 @@ type KeywordDefinitionItem struct {
 	Candidates    []string `json:"candidates"`
 	Converter     string   `json:"converter"`
 	Default       string   `json:"default"`
-	DefaultOption string   `json:"defaultOption"`
-	DefaultText   string   `json:"defaultText"`
+	DefaultOption string   `json:"default_option"`
+	DefaultText   string   `json:"default_text"`
 	Depends       []string `json:"depends"`
 	Deprecated    string   `json:"deprecated"`
 	Example       string   `json:"example"`
@@ -2476,10 +2473,10 @@ type KeywordDefinitionItem struct {
 	Grant string `json:"grant"`
 
 	// GrantAlways True when the keyword needs the grant whatever its value, false when some values need it and others do not, or when grant is empty.
-	GrantAlways bool `json:"grantAlways"`
+	GrantAlways bool `json:"grant_always"`
 
 	// GrantDoc The sentence the keyword documentation shows about the grant, which says when only some values need it. Empty when grant is.
-	GrantDoc string `json:"grantDoc"`
+	GrantDoc string `json:"grant_doc"`
 
 	// Group The id of the group of the keyword, the topic a wizard shows it under, as "addressing". Never empty: a keyword not grouped yet is of the "other" group. The groups of the keywords of a list are described in its groups.
 	Group        string   `json:"group"`
@@ -2490,19 +2487,19 @@ type KeywordDefinitionItem struct {
 	Provisioning bool     `json:"provisioning"`
 
 	// ProvisioningRequired True when the provision of the resource fails without a value, as the size of a logical volume or the devices of a md. Only set on a provisioning keyword with no default the provision works with. Unlike required, a resource configured on what a sysadmin provisioned runs without it.
-	ProvisioningRequired bool `json:"provisioningRequired"`
+	ProvisioningRequired bool `json:"provisioning_required"`
 
 	// Recorded True when the value names a thing that now exists, and was written into the configuration when that thing was made: the id an object was created with, the uuid an md array was created with. A configuration copied to make another thing must not carry it, so these are reset when an object is cloned.
 	Recorded bool `json:"recorded"`
 
 	// RedactSecret True when the keyword value is a secret, hidden by the config show --redact-secrets flag.
-	RedactSecret bool `json:"redactSecret"`
+	RedactSecret bool `json:"redact_secret"`
 
 	// References Set when the value of the keyword names resources of the object, by their section name, for a designer to offer the sections of the configuration. Absent when the keyword names none.
 	References *KeywordReferences `json:"references,omitempty"`
 
 	// ReplacedBy The name of the keyword to use instead of this deprecated one.
-	ReplacedBy string `json:"replacedBy"`
+	ReplacedBy string `json:"replaced_by"`
 	Required   bool   `json:"required"`
 	Scopable   bool   `json:"scopable"`
 	Section    string `json:"section"`
@@ -2511,7 +2508,7 @@ type KeywordDefinitionItem struct {
 	Since string `json:"since"`
 
 	// StopToChange True when the value says what the resource holds on a node once started, as a mount point or an address: a change is refused while the resource is up on a node, as its stop would act on the new value and leave what the former one set up.
-	StopToChange bool     `json:"stopToChange"`
+	StopToChange bool     `json:"stop_to_change"`
 	Text         string   `json:"text"`
 	Types        []string `json:"types"`
 }
@@ -2589,11 +2586,11 @@ type KeywordReferences struct {
 	// Groups The driver groups of the resources the value may name, as "container". Empty when it may name a resource of any group.
 	Groups []string `json:"groups"`
 
-	// Shape How the value writes the resources it names. rid is one resource id, as "container#1". rids is a list of resource ids separated by whitespaces, as "fs#1 volume#1". requires is the form of the *_requires keywords, resource ids each followed by the states it is required in, as "ip#0 fs#0(down,stdby down)".
+	// Shape How the value writes the resources it names. rid is one resource id, as "container#1". rids is a list of resource ids separated by whitespaces, as "fs#1 volume#1". requires is the form of the *_requires keywords, resource ids each followed by the states it is required in, as "ip#0 fs#0(down,n/a)".
 	Shape KeywordReferencesShape `json:"shape"`
 }
 
-// KeywordReferencesShape How the value writes the resources it names. rid is one resource id, as "container#1". rids is a list of resource ids separated by whitespaces, as "fs#1 volume#1". requires is the form of the *_requires keywords, resource ids each followed by the states it is required in, as "ip#0 fs#0(down,stdby down)".
+// KeywordReferencesShape How the value writes the resources it names. rid is one resource id, as "container#1". rids is a list of resource ids separated by whitespaces, as "fs#1 volume#1". requires is the form of the *_requires keywords, resource ids each followed by the states it is required in, as "ip#0 fs#0(down,n/a)".
 type KeywordReferencesShape string
 
 // KeywordStrategyItem One way to configure a group among its alternatives. A configuration setting a keyword the strategy excludes next to one it uses is warned of by the validation.
@@ -2609,7 +2606,7 @@ type KeywordStrategyItem struct {
 	Requires []string `json:"requires"`
 
 	// RequiresUnless The options of the keywords saying what the required ones would, as the network of an address says the dev it is plumbed on: a section setting one of them misses no required keyword. Empty when the required keywords are required whatever else is set.
-	RequiresUnless []string `json:"requiresUnless"`
+	RequiresUnless []string `json:"requires_unless"`
 	Text           string   `json:"text"`
 
 	// Uses The options of the keywords the strategy sets.
@@ -3021,7 +3018,7 @@ type NodesInfo = nodesinfo.M
 
 // ObjectActor defines model for ObjectActor.
 type ObjectActor struct {
-	// Avail Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
+	// Avail Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down.
 	Avail Status      `json:"avail"`
 	Flex  *FlexConfig `json:"flex,omitempty"`
 
@@ -3030,7 +3027,7 @@ type ObjectActor struct {
 	Instances   InstanceMap  `json:"instance"`
 	Orchestrate Orchestrate  `json:"orchestrate"`
 
-	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
+	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down.
 	Overall Status `json:"overall"`
 
 	// PlacementPolicy object placement policy
@@ -3142,7 +3139,7 @@ type ObjectStore struct {
 
 // ObjectSvc defines model for ObjectSvc.
 type ObjectSvc struct {
-	// Avail Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
+	// Avail Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down.
 	Avail Status      `json:"avail"`
 	Flex  *FlexConfig `json:"flex,omitempty"`
 
@@ -3151,7 +3148,7 @@ type ObjectSvc struct {
 	Instances   InstanceMap  `json:"instance"`
 	Orchestrate Orchestrate  `json:"orchestrate"`
 
-	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
+	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down.
 	Overall Status `json:"overall"`
 
 	// PlacementPolicy object placement policy
@@ -3178,7 +3175,7 @@ type ObjectUsr = ObjectCore
 
 // ObjectVol defines model for ObjectVol.
 type ObjectVol struct {
-	// Avail Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
+	// Avail Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down.
 	Avail Status      `json:"avail"`
 	Flex  *FlexConfig `json:"flex,omitempty"`
 
@@ -3187,7 +3184,7 @@ type ObjectVol struct {
 	Instances   InstanceMap  `json:"instance"`
 	Orchestrate Orchestrate  `json:"orchestrate"`
 
-	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
+	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down.
 	Overall Status `json:"overall"`
 
 	// PlacementPolicy object placement policy
@@ -3537,7 +3534,7 @@ type PostObjectActionResize struct {
 type PostObjectActionRestart struct {
 	// Force Restart the standby resources too, which a restart leaves
 	// running: the instances are shut down rather than stopped, then
-	// started. An instance found stdby up, as the one of a failover
+	// started. An instance found standby, as the one of a failover
 	// object on a node not running it, gets its standby resources
 	// started only, a start there bringing the object up on a second
 	// node.
@@ -3930,7 +3927,7 @@ type ScheduleListKind string
 // Scope defines model for Scope.
 type Scope = []string
 
-// Status Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
+// Status Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down.
 type Status string
 
 // StoreClusterStats defines model for StoreClusterStats.

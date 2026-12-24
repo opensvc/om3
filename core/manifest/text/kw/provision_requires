@@ -3,4 +3,4 @@ action.
 
 A condition is expressed as `<rid>(<state>,...)`.
 
-If states are omitted, `up,stdby up` is used as the default expected states.
+If states are omitted, `up,standby` is used as the default expected states.

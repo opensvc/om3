@@ -355,7 +355,7 @@ func (t *vol) HoldersExcept(ctx context.Context, exceptPath naming.Path) (naming
 					continue
 				}
 			}
-			if resourceStatus := r.Status(ctx); resourceStatus.Is(status.Down, status.StandbyDown, status.NotApplicable, status.Undef) {
+			if resourceStatus := r.Status(ctx); resourceStatus.Is(status.Down, status.NotApplicable, status.Undef) {
 				continue
 			}
 			l = append(l, p)

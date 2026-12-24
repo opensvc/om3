@@ -13,7 +13,6 @@ import (
 	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/object"
-	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/testhelper"
 	"github.com/opensvc/om3/v3/util/hostname"
 
@@ -89,9 +88,6 @@ perm = 755
 
 			st := r.Status(context.Background())
 			require.Equal(t, "up", st.String())
-			if standby {
-				require.Equal(t, status.StandbyUpWithUp, st, "the avail of the volume, evaluated in the process")
-			}
 			var warned bool
 			for _, e := range r.StatusLog().Entries() {
 				if strings.Contains(e.String(), "permissions are") {

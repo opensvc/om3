@@ -97,7 +97,6 @@ func (t *T) BlkTranslate(name string, size int64, shared bool) ([]string, error)
 	p := fmt.Sprintf("%s/%s.img", t.Head(), name)
 	data := []string{
 		"disk#0.type=loop",
-		"disk#0.name=" + name,
 		"disk#0.size={DEFAULT.size}",
 		"disk#0.file=" + p,
 	}

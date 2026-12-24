@@ -128,6 +128,8 @@ type (
 		SetObject(any)
 		SetPG(*pg.Config)
 		SetRID(string) error
+		SetStandby(standby bool, builtOnIt string)
+		StandbyFor() string
 		Status(context.Context) status.T
 		StatusLog() StatusLogger
 		TagSet() TagSet
@@ -183,6 +185,10 @@ type (
 		EnableProvision         bool
 		EnableUnprovision       bool
 
+		// standbyFor is the standby resource built on this one, which
+		// makes it standby with no standby keyword of its own.
+		standbyFor string
+
 		configurationError error
 		statusLog          StatusLog
 		log                *plog.Logger
@@ -200,6 +206,13 @@ type (
 	// local tells it the state moved.
 	PeerDependentStatuser interface {
 		StatusDependsOnPeers() bool
+	}
+
+	// LatePeerser is a replicated resource able to say which peers miss
+	// writes this node has. A peer cut from the node writing does not know
+	// it by itself.
+	LatePeerser interface {
+		LatePeers(context.Context) []string
 	}
 
 	// ConfigErrorer is a resource able to say its configuration is wrong
@@ -313,6 +326,10 @@ type (
 		// peer instances change, so the daemon evaluates it again when a
 		// peer instance status changes.
 		DependsOnPeers bool `json:"depends_on_peers,omitempty"`
+
+		// LatePeers are the nodes whose replica of the data of this
+		// resource misses writes this node has.
+		LatePeers []string `json:"late_peers,omitempty"`
 
 		// StartBlocker says what would refuse a start of the resource on
 		// this node now, nil when nothing would.
@@ -481,6 +498,17 @@ func (t *Status) IsEncapFlag() string {
 	return "."
 }
 
+// StandsBy says the resource counts as a standby one in the status of its
+// instance: it is meant to be up with the instance down.
+//
+// A drbd is so as a secondary only. A primary has the active role, which no
+// peer can take meanwhile: with the instance down it is an anomaly, as any
+// other resource left up, and with nothing else in the instance it is what
+// being up is.
+func (t Status) StandsBy() bool {
+	return t.IsStandby && !(t.Type == "disk.drbd" && t.Status == status.Up)
+}
+
 // IsStandbyFlag returns a one character representation of the IsStandby state.
 func (t *Status) IsStandbyFlag() string {
 	if t.IsStandby {
@@ -538,9 +566,27 @@ func (t *T) IsUnprovisionDisabled() bool {
 	return !t.EnableUnprovision
 }
 
-// IsStandby returns true if the resource definition contains standby=true.
+// IsStandby returns true if the resource definition contains standby=true, or
+// when a standby resource of the object is built on this one.
 func (t *T) IsStandby() bool {
-	return t.Standby
+	return t.Standby || t.standbyFor != ""
+}
+
+// SetStandby says whether the resource is standby, and the standby resource
+// built on it when it is standby for that one rather than by its own standby
+// keyword.
+func (t *T) SetStandby(standby bool, builtOnIt string) {
+	t.Standby = standby && builtOnIt == ""
+	t.standbyFor = ""
+	if standby {
+		t.standbyFor = builtOnIt
+	}
+}
+
+// StandbyFor returns the standby resource built on this one which makes it
+// standby, and an empty string when its own standby keyword does.
+func (t *T) StandbyFor() string {
+	return t.standbyFor
 }
 
 // IsStopped returns true if the stopped flag file exists.
@@ -1504,15 +1550,10 @@ func evalStatus(ctx context.Context, r Driver) (status.T, error) {
 					r.StatusLog().Warn("unmanaged start")
 				}
 			}
-			if r.IsStandby() {
-				switch {
-				case s == status.Up:
-					s = status.StandbyUp
-				case s == status.Down:
-					s = status.StandbyDown
-				}
-			}
 		}
+	}
+	if rid := r.StandbyFor(); rid != "" {
+		tags = append(tags, "standby for "+rid)
 	}
 	if tags != nil {
 		r.StatusLog().Info("%s", strings.Join(tags, ", "))
@@ -1697,6 +1738,14 @@ func getStartBlocker(ctx context.Context, r Driver) *StartBlocker {
 	return nil
 }
 
+// getLatePeers returns the peers whose replica misses writes this node has.
+func getLatePeers(ctx context.Context, r Driver) []string {
+	if i, ok := r.(LatePeerser); ok && !r.IsDisabled() {
+		return i.LatePeers(ctx)
+	}
+	return nil
+}
+
 // GetStatus returns the resource Status for embedding into the instance.Status.
 func GetStatus(ctx context.Context, r Driver) Status {
 	// EvalStatus must be called before formatResourceLabel (it uses context,
@@ -1724,6 +1773,7 @@ func GetStatus(ctx context.Context, r Driver) Status {
 		RPOBreachedAt: r.StatusLog().RPOBreachAt(),
 
 		DependsOnPeers: StatusDependsOnPeers(r),
+		LatePeers:      getLatePeers(ctx, r),
 
 		StartBlocker: getStartBlocker(ctx, r),
 		ConfigError:  configError,
@@ -1871,6 +1921,7 @@ func (t *Status) DeepCopy() *Status {
 	n.Datastores = deepcopy.Slice(t.Datastores)
 	n.Volumes = deepcopy.Slice(t.Volumes)
 	n.Holds = deepcopy.Slice(t.Holds)
+	n.LatePeers = deepcopy.Slice(t.LatePeers)
 	n.Info = deepcopy.Any(t.Info)
 	if t.StartBlocker != nil {
 		startBlocker := *t.StartBlocker
@@ -2069,7 +2120,7 @@ func (t Files) Lookup(name string) (File, bool) {
 // it is made on, while it is up, by the paths they are named by and the
 // devices these resolve to: a configuration names a device by any of them.
 func getRuntimeHolds(ctx context.Context, r Driver, st status.T) Holds {
-	if !st.Is(status.Up, status.StandbyUp) {
+	if !st.Is(status.Up, status.Standby) {
 		return nil
 	}
 	devs := make(device.L, 0)

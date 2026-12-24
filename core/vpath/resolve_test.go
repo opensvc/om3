@@ -41,7 +41,7 @@ func TestResolveForms(t *testing.T) {
 	ctx := context.Background()
 	o := fakeObject{
 		"volume#1": fakeResource{head: "/srv/web-cfg.ns1.vol.c1", avail: status.Up},
-		"fs#2":     fakeResource{head: "/srv/data", avail: status.StandbyUp},
+		"fs#2":     fakeResource{head: "/srv/data", avail: status.Up},
 		"ip#1":     fakeNoHead{},
 		"volume#9": fakeResource{head: "/srv/down", avail: status.Down},
 	}

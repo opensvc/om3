@@ -99,3 +99,32 @@ func TestABlockVolumeOfADrbdPoolHasNoFilesystem(t *testing.T) {
 func TestTheDrbdPoolMakesSharedVolumesOnly(t *testing.T) {
 	assert.True(t, pool.IsSharedOnly(NewPooler()))
 }
+
+// The delay the pool accepts is the one of the drbd resource of its volumes,
+// whatever backs it, and is not set when the pool says none.
+func TestTheDrbdPoolSetsTheMaxDelayOfItsVolumes(t *testing.T) {
+	for want, conf := range map[string]fakeConfig{
+		"disk#2.max_delay=10m": {"vg": "data", "max_delay": "10m"},
+		"disk#4.max_delay=1h":  {"path": "/srv/pool", "max_delay": "1h"},
+	} {
+		kws, err := newTestPool(t, conf).BlkTranslate("v1", 1<<30, true)
+		require.NoError(t, err)
+		assert.Contains(t, kws, want)
+	}
+	kws, err := newTestPool(t, fakeConfig{"vg": "data"}).BlkTranslate("v1", 1<<30, true)
+	require.NoError(t, err)
+	for _, kw := range kws {
+		assert.NotContains(t, kw, "max_delay")
+	}
+}
+
+// The loop driver has no name keyword: the validation of every volume of a
+// pool on files warned of an unknown one.
+func TestTheLoopOfADrbdPoolVolumeHasNoName(t *testing.T) {
+	kws, err := newTestPool(t, fakeConfig{"path": "/srv/pool"}).BlkTranslate("v1", 1<<30, true)
+	require.NoError(t, err)
+	assert.Contains(t, kws, "disk#1.type=loop")
+	for _, kw := range kws {
+		assert.NotContains(t, kw, "disk#1.name=")
+	}
+}

@@ -386,7 +386,7 @@ func (t *Manager) orchestrateResourceRestart() {
 	}
 
 	for encapRID, encapStatus := range t.instStatus[t.localhost].Encap {
-		if rStatus, ok := t.instStatus[t.localhost].Resources[encapRID]; ok && !rStatus.Status.Is(status.Up, status.StandbyUp) {
+		if rStatus, ok := t.instStatus[t.localhost].Resources[encapRID]; ok && !rStatus.Status.Is(status.Up, status.Standby) {
 			continue
 		}
 		for rid, rstat := range encapStatus.Resources {
@@ -719,7 +719,8 @@ func (t *Manager) cancelResourceOrchestrateSchedules(reason string) {
 // It returns flags indicating if a restart, or a monitor action is needed.
 // the monitor action is needed when all the following conditions are met:
 //
-//	    the resource status is not in [NotApplicable, Undef, Up, StandbyUp]
+//	    the resource status is not in [NotApplicable, Undef, Up], nor Standby
+//	    where that is its place: see isPassiveInPlace
 //	    the started is true or the resource configuration is standby
 //	    the remaining restarts is 0
 //		the `monitor` value is true
@@ -774,7 +775,7 @@ func (t *Manager) orchestrateResourcePlan(rid string, rcfg *instance.ResourceCon
 		or.log.Tracef("planFor rid %s skipped: %s", rid, reason)
 		dropScheduled(rid, reason)
 		resetRemaining(rid, reason)
-	case rStatus.Status.Is(status.NotApplicable, status.Undef, status.Up, status.StandbyUp):
+	case rStatus.Status.Is(status.NotApplicable, status.Undef, status.Up), t.isPassiveInPlace(rid, rStatus.Status, started):
 		reason := fmt.Sprintf("status is %s", rStatus.Status)
 		or.log.Tracef("planFor rid %s skipped: %s", rid, reason)
 		dropScheduled(rid, reason)
@@ -800,6 +801,36 @@ func (t *Manager) orchestrateResourcePlan(rid string, rcfg *instance.ResourceCon
 		dropScheduled(rid, "not standby or instance is not started")
 	}
 	return
+}
+
+// isPassiveInPlace says the resource is in a passive role, as a secondary drbd,
+// and is to stay so.
+//
+// It is, on an instance not started, and on one with nothing running but its
+// standby resources: the action of an object stops its volumes too, whose
+// monitor still expects them started the time to see them down.
+//
+// On an instance started and running, a start gives it the active role back,
+// unless a peer has it: the start would be refused, or take it from the peer.
+// The live move of a guest leaves its volumes so for a while: the drbd is active
+// on the destination, and passive on the source, the volume of the source not
+// stopped yet.
+func (t *Manager) isPassiveInPlace(rid string, s status.T, started bool) bool {
+	if s != status.Standby {
+		return false
+	}
+	if !started || !t.instStatus[t.localhost].IsRunning() {
+		return true
+	}
+	for node, instStatus := range t.instStatus {
+		if node == t.localhost {
+			continue
+		}
+		if rstat, ok := instStatus.Resources[rid]; ok && rstat.Status == status.Up {
+			return true
+		}
+	}
+	return false
 }
 
 // cancelSchedule stops and clears any active scheduler associated with the

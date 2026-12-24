@@ -49,10 +49,10 @@ func QuiesceAll(ctx context.Context, l []Driver) (func(context.Context) error, e
 	return resume, nil
 }
 
-// isUp says the status bus knows the resource rid up, as a standby one.
+// isUp says the status bus knows the resource rid up, in a passive role included.
 func isUp(sb *statusbus.ObjT, rid string) bool {
 	if sb == nil {
 		return false
 	}
-	return sb.Get(rid).Is(status.Up, status.StandbyUp)
+	return sb.Get(rid).Is(status.Up, status.Standby)
 }

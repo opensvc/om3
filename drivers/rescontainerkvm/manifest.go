@@ -69,6 +69,8 @@ var (
 			Provisioning: true,
 			Converter:    converters.List,
 			Text:         keywords.NewText(fs, "text/kw/disk"),
+			RestsOn:      true,
+			References:   &keywords.References{Groups: []string{"disk", "volume"}, Shape: keywords.ReferencesRIDs},
 			Example:      "disk#1 disk#2",
 		},
 		{

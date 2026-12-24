@@ -343,7 +343,7 @@ func FlagForce(flags *pflag.FlagSet, p *bool) {
 // FlagRestartForce is the force of an orchestrated restart, which restarts
 // the standby resources too, where a restart leaves them running.
 func FlagRestartForce(flags *pflag.FlagSet, p *bool) {
-	flags.BoolVar(p, "force", false, "restart the standby resources too: shut the instances down rather than stop them, then start them, or start only the standby resources of an instance found stdby up")
+	flags.BoolVar(p, "force", false, "restart the standby resources too: shut the instances down rather than stop them, then start them, or start only the standby resources of an instance found standby")
 }
 
 // FlagForceAway is the force of a purge, a delete or an unprovision to go on

@@ -130,7 +130,7 @@ func (t *actor) Provision(ctx context.Context) (err error) {
 // instance is not running. A resource provisioned and down does, and an
 // instance standing by with a disk up is not taken for a running one.
 func runningBeforeProvision(before instance.Status) bool {
-	avail := status.NotApplicable
+	var avail status.Aggregate
 	for rid, rs := range before.Resources {
 		if rs.IsOptional || rs.IsDisabled || rs.IsEncap {
 			continue
@@ -144,9 +144,9 @@ func runningBeforeProvision(before instance.Status) bool {
 				continue
 			}
 		}
-		avail.Add(rs.Status)
+		avail.Add(rs.Status, rs.StandsBy())
 	}
-	return avail == status.Up
+	return avail.Status() == status.Up
 }
 
 // lockedStatusBeforeProvision evaluates the status of the instance, all its
@@ -165,7 +165,7 @@ func (t *actor) lockedStatusBeforeProvision(ctx context.Context) (instance.Statu
 func (t *actor) lockedProvisionStop(ctx context.Context, before instance.Status) error {
 	ctx = actioncontext.WithProps(ctx, actioncontext.ProvisionStop)
 	return t.action(ctx, func(ctx context.Context, r resource.Driver) error {
-		if rs, ok := before.Resources[r.RID()]; ok && rs.Status.Is(status.Up, status.StandbyUp) {
+		if rs, ok := before.Resources[r.RID()]; ok && rs.Status.Is(status.Up, status.Standby) {
 			t.log.Attr("rid", r.RID()).Tracef("%s: leave started, it was %s before the provision", r.RID(), rs.Status)
 			return nil
 		}

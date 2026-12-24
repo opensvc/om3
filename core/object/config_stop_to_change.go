@@ -199,7 +199,7 @@ func resourceUpOn(section string, group driver.Group, statuses map[string]*insta
 		if !ok {
 			continue
 		}
-		if rstat.Status.Is(status.Down, status.StandbyDown, status.NotApplicable) {
+		if rstat.Status.Is(status.Down, status.NotApplicable) {
 			continue
 		}
 		if rstat.Status == status.Undef && rstat.ConfigError != "" {

@@ -20,21 +20,21 @@ func newForcedRestartOrchestrationTestManager(state instance.MonitorState, avail
 	return m
 }
 
-// An instance with standby resources is stdby down once shut down, never
+// An instance with standby resources is down once shut down, never
 // down: a shutdown that failed leaving it so did shut it down, and the forced
 // restart goes on to its start.
 func TestAForcedRestartGoesOnFromAShutdownFailureOfAStandbyDownInstance(t *testing.T) {
-	m := newForcedRestartOrchestrationTestManager(instance.MonitorStateShutdownFailure, status.StandbyDown)
+	m := newForcedRestartOrchestrationTestManager(instance.MonitorStateShutdownFailure, status.Down)
 	m.orchestrateRestarted()
 	require.False(t, m.state.OrchestrationIsDone)
 	require.Equal(t, instance.MonitorStateShutdownSuccess, m.state.State)
 }
 
-// The start of a forced restart of an instance found stdby up is a start of
-// the standby resources: one that failed leaving the instance stdby up did
+// The start of a forced restart of an instance found standby is a start of
+// the standby resources: one that failed leaving the instance standby did
 // what a successful one does, and the instance is restarted.
 func TestAForcedRestartSucceedsOnAStartFailureOfAStandbyUpInstance(t *testing.T) {
-	m := newForcedRestartOrchestrationTestManager(instance.MonitorStateStartFailure, status.StandbyUp)
+	m := newForcedRestartOrchestrationTestManager(instance.MonitorStateStartFailure, status.Standby)
 	m.restartStandbyOnly = true
 	m.orchestrateRestarted()
 	require.True(t, m.state.OrchestrationIsDone, "the orchestration must end")
@@ -43,10 +43,10 @@ func TestAForcedRestartSucceedsOnAStartFailureOfAStandbyUpInstance(t *testing.T)
 }
 
 // The start of a forced restart of an instance found up is a start of the
-// instance: one that failed leaving it stdby up left its other resources
+// instance: one that failed leaving it standby left its other resources
 // down, and the restart ends failed.
 func TestAForcedRestartFailsOnAStartFailureOfAnInstanceFoundUpLeftStandbyUp(t *testing.T) {
-	m := newForcedRestartOrchestrationTestManager(instance.MonitorStateStartFailure, status.StandbyUp)
+	m := newForcedRestartOrchestrationTestManager(instance.MonitorStateStartFailure, status.Standby)
 	m.orchestrateRestarted()
 	require.True(t, m.state.OrchestrationIsDone, "the orchestration must end")
 	require.Equal(t, instance.MonitorStateStartFailure, m.state.State, "the failure must linger")
@@ -67,7 +67,7 @@ func crmActions(t *testing.T) *[]string {
 // A forced restart is for the standby resources to be restarted too: the
 // instance found up is shut down, then started, all of it. It used to get its
 // standby resources started only, and was said restarted with the others
-// down. The instance found stdby up, as the one of a failover object on the
+// down. The instance found standby, as the one of a failover object on the
 // node not running it, gets its standby resources started and no more.
 func TestAForcedRestartStartsWhatItFoundUp(t *testing.T) {
 	for _, c := range []struct {
@@ -76,7 +76,7 @@ func TestAForcedRestartStartsWhatItFoundUp(t *testing.T) {
 	}{
 		{status.Up, "start"},
 		{status.Warn, "start"},
-		{status.StandbyUp, "startstandby"},
+		{status.Standby, "startstandby"},
 	} {
 		t.Run(c.avail.String(), func(t *testing.T) {
 			m := newForcedRestartOrchestrationTestManager(instance.MonitorStateReady, c.avail)
@@ -84,9 +84,9 @@ func TestAForcedRestartStartsWhatItFoundUp(t *testing.T) {
 			m.orchestrateRestarted()
 			require.Equal(t, []instance.MonitorState{instance.MonitorStateShutdownProgress}, *queued)
 
-			// Shut down, the instance is stdby down whatever it was.
+			// Shut down, the instance is down whatever it was.
 			m.state.State = instance.MonitorStateShutdownSuccess
-			m.instStatus[m.localhost] = instance.Status{Avail: status.StandbyDown, Provisioned: provisioned.True}
+			m.instStatus[m.localhost] = instance.Status{Avail: status.Down, Provisioned: provisioned.True}
 			calls := crmActions(t)
 			m.orchestrateRestarted()
 			require.Equal(t, []string{m.path.String() + " instance " + c.action}, *calls)
@@ -95,7 +95,7 @@ func TestAForcedRestartStartsWhatItFoundUp(t *testing.T) {
 	}
 }
 
-// A restart forced after one of an instance found stdby up decides again
+// A restart forced after one of an instance found standby decides again
 // what to start, from the avail it finds.
 func TestAForcedRestartDecidesWhatToStartEachTime(t *testing.T) {
 	m := newForcedRestartOrchestrationTestManager(instance.MonitorStateReady, status.Up)

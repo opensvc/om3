@@ -87,7 +87,7 @@ func runningNode(path naming.Path, filter string, items []api.ResourceItem) (str
 			continue
 		}
 		switch item.Data.Status.Status {
-		case status.Up, status.StandbyUp, status.Warn:
+		case status.Up, status.Standby, status.Warn:
 			running[item.Meta.Node] = nil
 		}
 	}

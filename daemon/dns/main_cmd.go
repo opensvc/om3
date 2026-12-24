@@ -477,7 +477,7 @@ func (t *Manager) stageInstance(path naming.Path, node string, value instance.St
 	//
 	// Frozen does not enter into it: a frozen object stays fully usable by
 	// its clients, and freezing does not change the availability this reads.
-	isInstanceServing := c.Value.Avail.Is(status.Up, status.Warn, status.StandbyUpWithUp)
+	isInstanceServing := c.Value.Avail.Is(status.Up, status.Warn)
 
 	for rid, rstat := range c.Value.Resources {
 		// answersForObject says whether this address is one the object's own
@@ -496,7 +496,7 @@ func (t *Manager) stageInstance(path naming.Path, node string, value instance.St
 		// where the instance runs, and it stays up when another resource of
 		// the same instance dies: a failed database must not make the address
 		// unresolvable, or the outage reads as a name resolution problem.
-		answersForObject := rstat.Status.Is(status.Up, status.StandbyUp, status.Warn) &&
+		answersForObject := rstat.Status.Is(status.Up, status.Standby, status.Warn) &&
 			(!rstat.IsStandby || isInstanceServing)
 
 		resourceAnswers := answersForObject
