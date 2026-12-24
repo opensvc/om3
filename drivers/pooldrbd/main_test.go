@@ -117,3 +117,14 @@ func TestTheDrbdPoolSetsTheMaxDelayOfItsVolumes(t *testing.T) {
 		assert.NotContains(t, kw, "max_delay")
 	}
 }
+
+// The loop driver has no name keyword: the validation of every volume of a
+// pool on files warned of an unknown one.
+func TestTheLoopOfADrbdPoolVolumeHasNoName(t *testing.T) {
+	kws, err := newTestPool(t, fakeConfig{"path": "/srv/pool"}).BlkTranslate("v1", 1<<30, true)
+	require.NoError(t, err)
+	assert.Contains(t, kws, "disk#1.type=loop")
+	for _, kw := range kws {
+		assert.NotContains(t, kw, "disk#1.name=")
+	}
+}
