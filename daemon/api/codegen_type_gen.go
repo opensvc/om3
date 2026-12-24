@@ -2150,7 +2150,7 @@ type DiskListKind string
 // Driver defines model for Driver.
 type Driver struct {
 	// AliasOf The driver this one is another name of, kept for the configurations written with it, and not to be offered for new ones. Empty for a driver that is no alias.
-	AliasOf string `json:"aliasOf"`
+	AliasOf string `json:"alias_of"`
 
 	// Available True when the node has what the driver needs, as its capabilities say. A virtual driver is available when one of the drivers it selects is.
 	Available bool `json:"available"`
@@ -2168,8 +2168,8 @@ type Driver struct {
 	// Name The driver id, <group>.<type>, or <group> for a driver of no type, as volume.
 	Name string `json:"name"`
 
-	// ProvisionGrant The grant only the provision of the resource needs, beyond grant: the one a keyword the provision fails without (provisioningRequired) needs whatever its value. A user not holding it may still use the driver on what a sysadmin provisioned, with provision = false. Empty when the provision needs no more than grant.
-	ProvisionGrant string `json:"provisionGrant"`
+	// ProvisionGrant The grant only the provision of the resource needs, beyond grant: the one a keyword the provision fails without (provisioning_required) needs whatever its value. A user not holding it may still use the driver on what a sysadmin provisioned, with provision = false. Empty when the provision needs no more than grant.
+	ProvisionGrant string `json:"provision_grant"`
 
 	// Selects The drivers a virtual driver selects among on a node, in the order it prefers them, as container.oci selects container.docker, then container.podman. Empty for a driver that is no virtual one.
 	Selects []string `json:"selects"`
@@ -2466,8 +2466,8 @@ type KeywordDefinitionItem struct {
 	Candidates    []string `json:"candidates"`
 	Converter     string   `json:"converter"`
 	Default       string   `json:"default"`
-	DefaultOption string   `json:"defaultOption"`
-	DefaultText   string   `json:"defaultText"`
+	DefaultOption string   `json:"default_option"`
+	DefaultText   string   `json:"default_text"`
 	Depends       []string `json:"depends"`
 	Deprecated    string   `json:"deprecated"`
 	Example       string   `json:"example"`
@@ -2476,10 +2476,10 @@ type KeywordDefinitionItem struct {
 	Grant string `json:"grant"`
 
 	// GrantAlways True when the keyword needs the grant whatever its value, false when some values need it and others do not, or when grant is empty.
-	GrantAlways bool `json:"grantAlways"`
+	GrantAlways bool `json:"grant_always"`
 
 	// GrantDoc The sentence the keyword documentation shows about the grant, which says when only some values need it. Empty when grant is.
-	GrantDoc string `json:"grantDoc"`
+	GrantDoc string `json:"grant_doc"`
 
 	// Group The id of the group of the keyword, the topic a wizard shows it under, as "addressing". Never empty: a keyword not grouped yet is of the "other" group. The groups of the keywords of a list are described in its groups.
 	Group        string   `json:"group"`
@@ -2490,19 +2490,19 @@ type KeywordDefinitionItem struct {
 	Provisioning bool     `json:"provisioning"`
 
 	// ProvisioningRequired True when the provision of the resource fails without a value, as the size of a logical volume or the devices of a md. Only set on a provisioning keyword with no default the provision works with. Unlike required, a resource configured on what a sysadmin provisioned runs without it.
-	ProvisioningRequired bool `json:"provisioningRequired"`
+	ProvisioningRequired bool `json:"provisioning_required"`
 
 	// Recorded True when the value names a thing that now exists, and was written into the configuration when that thing was made: the id an object was created with, the uuid an md array was created with. A configuration copied to make another thing must not carry it, so these are reset when an object is cloned.
 	Recorded bool `json:"recorded"`
 
 	// RedactSecret True when the keyword value is a secret, hidden by the config show --redact-secrets flag.
-	RedactSecret bool `json:"redactSecret"`
+	RedactSecret bool `json:"redact_secret"`
 
 	// References Set when the value of the keyword names resources of the object, by their section name, for a designer to offer the sections of the configuration. Absent when the keyword names none.
 	References *KeywordReferences `json:"references,omitempty"`
 
 	// ReplacedBy The name of the keyword to use instead of this deprecated one.
-	ReplacedBy string `json:"replacedBy"`
+	ReplacedBy string `json:"replaced_by"`
 	Required   bool   `json:"required"`
 	Scopable   bool   `json:"scopable"`
 	Section    string `json:"section"`
@@ -2511,7 +2511,7 @@ type KeywordDefinitionItem struct {
 	Since string `json:"since"`
 
 	// StopToChange True when the value says what the resource holds on a node once started, as a mount point or an address: a change is refused while the resource is up on a node, as its stop would act on the new value and leave what the former one set up.
-	StopToChange bool     `json:"stopToChange"`
+	StopToChange bool     `json:"stop_to_change"`
 	Text         string   `json:"text"`
 	Types        []string `json:"types"`
 }
@@ -2609,7 +2609,7 @@ type KeywordStrategyItem struct {
 	Requires []string `json:"requires"`
 
 	// RequiresUnless The options of the keywords saying what the required ones would, as the network of an address says the dev it is plumbed on: a section setting one of them misses no required keyword. Empty when the required keywords are required whatever else is set.
-	RequiresUnless []string `json:"requiresUnless"`
+	RequiresUnless []string `json:"requires_unless"`
 	Text           string   `json:"text"`
 
 	// Uses The options of the keywords the strategy sets.

@@ -2,7 +2,7 @@ openapi: 3.0.0
 
 info:
   title: opensvc agent api
-  version: 5.0.1
+  version: 6.0.0
   description: |
     A date-time value carries the offset of the time zone of the node that
     produced it: the dates of a response gathering the data of several nodes,
@@ -10662,10 +10662,10 @@ components:
         - doc
         - features
         - selects
-        - aliasOf
+        - alias_of
         - available
         - grant
-        - provisionGrant
+        - provision_grant
       properties:
         name:
           type: string
@@ -10696,7 +10696,7 @@ components:
             container.podman. Empty for a driver that is no virtual one.
           items:
             type: string
-        aliasOf:
+        alias_of:
           type: string
           description: >
             The driver this one is another name of, kept for the
@@ -10717,11 +10717,11 @@ components:
             whatever its value. A keyword needing the grant for some values
             only counts for none. A virtual driver needs it when every driver
             it selects does, and an alias as the driver it names.
-        provisionGrant:
+        provision_grant:
           type: string
           description: >
             The grant only the provision of the resource needs, beyond grant:
-            the one a keyword the provision fails without (provisioningRequired)
+            the one a keyword the provision fails without (provisioning_required)
             needs whatever its value. A user not holding it may still use the
             driver on what a sysadmin provisioned, with provision = false.
             Empty when the provision needs no more than grant.
@@ -11462,30 +11462,30 @@ components:
         - scopable
         - converter
         - text
-        - defaultText
+        - default_text
         - example
         - default
-        - defaultOption
+        - default_option
         - candidates
         - depends
         - kind
         - provisioning
-        - provisioningRequired
+        - provisioning_required
         - types
         - aliases
         - inherit
         - since
         - deprecated
-        - replacedBy
-        - redactSecret
+        - replaced_by
+        - redact_secret
         - recorded
         - arithmetic
-        - stopToChange
+        - stop_to_change
         - required
         - minimal
         - grant
-        - grantDoc
-        - grantAlways
+        - grant_doc
+        - grant_always
         - group
       properties:
         section:
@@ -11509,12 +11509,12 @@ components:
             on the namespace may set it. A keyword of a driver whose type the
             user may not choose needs the grant the type does. Empty for the
             node and cluster keywords, whose configurations are root's whole.
-        grantDoc:
+        grant_doc:
           type: string
           description: >
             The sentence the keyword documentation shows about the grant, which
             says when only some values need it. Empty when grant is.
-        grantAlways:
+        grant_always:
           type: boolean
           description: >
             True when the keyword needs the grant whatever its value, false
@@ -11526,13 +11526,13 @@ components:
           type: string
         text:
           type: string
-        defaultText:
+        default_text:
           type: string
         example:
           type: string
         default:
           type: string
-        defaultOption:
+        default_option:
           type: string
         candidates:
           type: array
@@ -11548,7 +11548,7 @@ components:
             type: string
         provisioning:
           type: boolean
-        provisioningRequired:
+        provisioning_required:
           type: boolean
           description: >
             True when the provision of the resource fails without a value, as
@@ -11574,10 +11574,10 @@ components:
             this answers "since when" for the keywords added from here on.
         deprecated:
           type: string
-        replacedBy:
+        replaced_by:
           type: string
           description: The name of the keyword to use instead of this deprecated one.
-        redactSecret:
+        redact_secret:
           type: boolean
           description: True when the keyword value is a secret, hidden by the config show --redact-secrets flag.
         recorded:
@@ -11594,7 +11594,7 @@ components:
             True when an expression written $(...) in the keyword value is
             computed. Implied by a converter that makes a number, and declared
             where the keyword holds a number but converts to none.
-        stopToChange:
+        stop_to_change:
           type: boolean
           description: >
             True when the value says what the resource holds on a node once
@@ -11723,7 +11723,7 @@ components:
         - uses
         - excludes
         - requires
-        - requiresUnless
+        - requires_unless
         - when
       properties:
         id:
@@ -11751,7 +11751,7 @@ components:
             section missing one. They may be of another group.
           items:
             type: string
-        requiresUnless:
+        requires_unless:
           type: array
           description: >
             The options of the keywords saying what the required ones would,

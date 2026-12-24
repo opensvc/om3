@@ -27,6 +27,13 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Changed
 
+* **The api names all its fields in lower_snake case.** The keywords
+  (`/api/*/config/keywords`) say `default_text`, `default_option`,
+  `replaced_by`, `redact_secret`, `stop_to_change`, `grant_doc`,
+  `grant_always` and `provisioning_required`, their strategies
+  `requires_unless`, and the drivers `alias_of` and `provision_grant`, in
+  place of the same names in camelCase. The api version is 6.0.0.
+
 * **`DEFAULT.status_timeout` is renamed `post_action_status_timeout`.** The
   name read as the limit of every instance status evaluation, which the
   keyword never was: it limits only the status evaluation that closes an
