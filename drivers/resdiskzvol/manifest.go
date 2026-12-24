@@ -27,6 +27,7 @@ var (
 			Scopable:     true,
 			StopToChange: true,
 			Text:         keywords.NewText(fs, "text/kw/name"),
+			RestsOn:      true,
 		},
 		{
 			Attr:         "CreateOptions",

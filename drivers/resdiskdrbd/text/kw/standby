@@ -1,0 +1,10 @@
+If `true`, keep the drbd up, as secondary, on the nodes not running the
+service, for them to receive the writes of the primary.
+
+The resources of the service the drbd is built on, named by `disk` as a
+resource id or a reference, are standby with it when they do not set `standby`
+themselves. Set `standby = true` on the ones a device path hides.
+
+If `false`, a stop takes the drbd down: the node misses the writes made until
+the drbd is started there again. Use it with a scope, as `standby@<nodename>`,
+to leave one replica down for a while.

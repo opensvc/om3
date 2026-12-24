@@ -4,6 +4,13 @@ The daemon is responsible for starting standby resources.
 
 A resource can be set standby on a subset of nodes using keyword scoping.
 
+A resource not setting this keyword is standby when a standby resource of the
+object is built on it, as the logical volume of a drbd, and the volume group of
+that logical volume. The resource must be named by its id or by a reference, as
+`pvs = disk#1` or `vg = {disk#1.name}`: a device path or a name written as such
+leads to no resource. It is not deduced for a shared resource, nor for a volume.
+Set `standby = false` to keep a resource out of it.
+
 A typical use-case is a synchronized filesystem on non-shared disks. The
 remote filesystem must be mounted to not overflow the underlying filesystem.
 

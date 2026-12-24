@@ -26,7 +26,17 @@ var (
 		Scopable:     true,
 		StopToChange: true,
 		Text:         keywords.NewText(fs, "text/kw/dev"),
+		RestsOn:      true,
 	}
+
+	// keywordHostDevice is the device of the filesystems of the node, which
+	// may name the resource exposing it. The drivers sharing KeywordDevice
+	// take a dataset or an export there.
+	keywordHostDevice = func() keywords.Keyword {
+		kw := KeywordDevice
+		kw.References = &keywords.References{Groups: []string{"disk", "volume"}, Shape: keywords.ReferencesRID}
+		return kw
+	}()
 	KeywordMKFSOptions = keywords.Keyword{
 		Attr:         "MKFSOptions",
 		Converter:    converters.Shlex,
@@ -158,7 +168,7 @@ var (
 
 	KeywordsBase = []*keywords.Keyword{
 		&KeywordMountPoint,
-		&KeywordDevice,
+		&keywordHostDevice,
 		&KeywordMountOptions,
 		&KeywordStatTimeout,
 		&KeywordPromoteRW,

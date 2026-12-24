@@ -128,6 +128,8 @@ type (
 		SetObject(any)
 		SetPG(*pg.Config)
 		SetRID(string) error
+		SetStandby(standby bool, builtOnIt string)
+		StandbyFor() string
 		Status(context.Context) status.T
 		StatusLog() StatusLogger
 		TagSet() TagSet
@@ -182,6 +184,10 @@ type (
 		RunRequires             string
 		EnableProvision         bool
 		EnableUnprovision       bool
+
+		// standbyFor is the standby resource built on this one, which
+		// makes it standby with no standby keyword of its own.
+		standbyFor string
 
 		configurationError error
 		statusLog          StatusLog
@@ -549,9 +555,27 @@ func (t *T) IsUnprovisionDisabled() bool {
 	return !t.EnableUnprovision
 }
 
-// IsStandby returns true if the resource definition contains standby=true.
+// IsStandby returns true if the resource definition contains standby=true, or
+// when a standby resource of the object is built on this one.
 func (t *T) IsStandby() bool {
-	return t.Standby
+	return t.Standby || t.standbyFor != ""
+}
+
+// SetStandby says whether the resource is standby, and the standby resource
+// built on it when it is standby for that one rather than by its own standby
+// keyword.
+func (t *T) SetStandby(standby bool, builtOnIt string) {
+	t.Standby = standby && builtOnIt == ""
+	t.standbyFor = ""
+	if standby {
+		t.standbyFor = builtOnIt
+	}
+}
+
+// StandbyFor returns the standby resource built on this one which makes it
+// standby, and an empty string when its own standby keyword does.
+func (t *T) StandbyFor() string {
+	return t.standbyFor
 }
 
 // IsStopped returns true if the stopped flag file exists.
@@ -1524,6 +1548,9 @@ func evalStatus(ctx context.Context, r Driver) (status.T, error) {
 				}
 			}
 		}
+	}
+	if rid := r.StandbyFor(); rid != "" {
+		tags = append(tags, "standby for "+rid)
 	}
 	if tags != nil {
 		r.StatusLog().Info("%s", strings.Join(tags, ", "))

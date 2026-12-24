@@ -1,0 +1,2 @@
+`true` for a disk or a filesystem a standby resource is built on, `false`
+otherwise.

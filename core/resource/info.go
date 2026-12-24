@@ -47,6 +47,10 @@ func GetInfo(ctx context.Context, r Driver) (Info, error) {
 				Value: fmt.Sprint(r.IsStandby()),
 			},
 			{
+				Key:   "standby_for",
+				Value: r.StandbyFor(),
+			},
+			{
 				Key:   "optional",
 				Value: fmt.Sprint(r.IsOptional()),
 			},

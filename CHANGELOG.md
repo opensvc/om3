@@ -20,8 +20,23 @@ says the actions an upgrade needs under **Upgrade**.
   mark, and the one of a `drbd` pool sets it on the volumes it creates. A
   service is marked too when a volume it uses is.
 
+* **A resource is standby when a standby resource is built on it.** The loop,
+  the volume group and the logical volume under a drbd no longer need a
+  `standby = true` each, which a stop failed for want of, or a replica not
+  coming up on a passive node. The resource is named by its id or by a
+  reference, as `pvs = disk#1` or `vg = {disk#1.name}`: under a device path,
+  set `standby` as before. The value of `standby` in a resource always wins,
+  and a shared resource and a volume are left to it. The status of a resource
+  says the one it is standby for.
+* **The validation of a configuration checks the resources the device keywords
+  name.** `pvs = disk#7` with no such resource is warned of, and the web
+  interface proposes the resources to name.
+
 ### Changed
 
+* **A drbd is standby by default.** Without `standby = true`, a stop took the
+  replica down and the node missed the writes made since. Set
+  `standby = false`, on a node with `standby@<nodename>`, to keep one down.
 * **The api names all its fields in lower_snake case.** The keywords
   (`/api/*/config/keywords`) say `default_text`, `default_option`,
   `replaced_by`, `redact_secret`, `stop_to_change`, `grant_doc`,

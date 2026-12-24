@@ -40,6 +40,8 @@ var (
 			ProvisioningRequired: true,
 			Scopable:             true,
 			Text:                 keywords.NewText(fs, "text/kw/devs"),
+			RestsOn:              true,
+			References:           &keywords.References{Groups: []string{"disk", "volume"}, Shape: keywords.ReferencesRIDs},
 		},
 		{
 			Attr:         "Name",
