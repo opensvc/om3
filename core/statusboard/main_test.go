@@ -157,7 +157,7 @@ func TestTheNotesListErrorsFirstAndGroupTheNodesOfAMessage(t *testing.T) {
 	info := resource.StatusLogEntry{Level: resource.InfoLevel, Message: "Secondary"}
 	board := Render(newDigest(
 		newInstance(p, "n1", status.Warn, res{rid: "disk#2", typ: "disk.drbd", st: status.Warn, log: []resource.StatusLogEntry{split}}),
-		newInstance(p, "n2", status.StandbyUp, res{rid: "disk#2", typ: "disk.drbd", st: status.StandbyUp, log: []resource.StatusLogEntry{info}}),
+		newInstance(p, "n2", status.Standby, res{rid: "disk#2", typ: "disk.drbd", st: status.Standby, log: []resource.StatusLogEntry{info}}),
 		newInstance(p, "n3", status.Warn, res{rid: "disk#2", typ: "disk.drbd", st: status.Warn, log: []resource.StatusLogEntry{split}}),
 	), 80)
 	notes := notesOf(t, board)
@@ -293,9 +293,9 @@ func TestMixedStates(t *testing.T) {
 	st := instance.Status{Resources: instance.ResourceStatuses{}}
 	assert.Equal(t, "mixed resource states", mixedStates(st), "nothing to list")
 	for i := 0; i < 8; i++ {
-		st.Resources[fmt.Sprintf("app#%d", i)] = resource.Status{Status: status.StandbyUp}
+		st.Resources[fmt.Sprintf("app#%d", i)] = resource.Status{Status: status.Up}
 	}
-	st.Resources["fs#1"] = resource.Status{Status: status.StandbyDown}
+	st.Resources["fs#1"] = resource.Status{Status: status.Down}
 	st.Resources["sync#1"] = resource.Status{Status: status.Up}
 	st.Encap = instance.EncapMap{"container#1": {Status: instance.Status{Resources: instance.ResourceStatuses{"app#guest": {Status: status.Down}}}}}
 	assert.Equal(t, "mixed resource states: app#0 app#1 app#2 app#3 app#4 app#5 +2 up, app#guest fs#1 down", mixedStates(st), "a sync up is not listed")
@@ -426,12 +426,15 @@ func TestTheHALeaderInstanceIsMarked(t *testing.T) {
 // mon marks of a frozen and of a stopped instance.
 func TestTheStatusesAreTheOmMonIcons(t *testing.T) {
 	p := naming.Path{Namespace: "root", Kind: naming.KindSvc, Name: "s1"}
-	frozen := newInstance(p, "n1", status.StandbyUp,
-		res{rid: "disk#1", typ: "disk.drbd", st: status.StandbyUp},
-		res{rid: "disk#2", typ: "disk.drbd", st: status.StandbyDown},
+	frozen := newInstance(p, "n1", status.Standby,
+		res{rid: "disk#1", typ: "disk.drbd", st: status.Standby},
+		res{rid: "disk#2", typ: "disk.drbd", st: status.Down},
 		res{rid: "fs#1", typ: "fs.flag", st: status.Warn},
 		res{rid: "app#1", typ: "app.simple", st: status.NotApplicable},
 	)
+	standbyDown := frozen.Status.Resources["disk#2"]
+	standbyDown.IsStandby = true
+	frozen.Status.Resources["disk#2"] = standbyDown
 	frozen.Status.FrozenAt = time.Now()
 	stopped := newInstance(p, "n2", status.Down)
 	stopped.Status.StoppedAt = time.Now()

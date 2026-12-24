@@ -72,7 +72,7 @@ func (t *Manager) cappedEnd(msg string, succeed bool) {
 // hasCapTarget says whether the local instance runs processes to apply the
 // caps to: it is up, or runs its standby resources.
 func (t *Manager) hasCapTarget() bool {
-	return t.instStatus[t.localhost].Avail.Is(status.Up, status.Warn, status.StandbyUp, status.StandbyUpWithUp)
+	return t.instStatus[t.localhost].Avail.Is(status.Up, status.Warn, status.Standby)
 }
 
 // hasCapConfig says whether this node holds the configuration the caps were

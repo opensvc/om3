@@ -36,9 +36,9 @@ func TestTheKeysAreNotInstalledInAVolumeWarn(t *testing.T) {
 		can     bool
 	}{
 		"up":                          {fsUp: true, avail: status.Up, can: true},
-		"standby up with up":          {standby: true, fsUp: true, avail: status.StandbyUpWithUp, can: true},
+		"up, with a standby resource": {standby: true, fsUp: true, avail: status.Up, can: true},
 		"warn, a resource down":       {fsUp: false, avail: status.Warn, can: false},
-		"standby up, the others down": {standby: true, fsUp: false, avail: status.StandbyUpWithDown, can: false},
+		"standby, a resource down":    {standby: true, fsUp: false, avail: status.Standby, can: false},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

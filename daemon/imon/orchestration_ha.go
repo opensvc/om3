@@ -234,7 +234,7 @@ func (t *Manager) orchestrateHAStart() {
 
 // clearBootFailed clears the boot failed state when the following conditions are met:
 //
-// + local avail is Down, StandbyDown, NotApplicable
+// + local avail is Down, NotApplicable
 // + global expect is none
 func (t *Manager) clearBootFailed() {
 	if t.state.State != instance.MonitorStateBootFailed {
@@ -242,7 +242,6 @@ func (t *Manager) clearBootFailed() {
 	}
 	switch t.instStatus[t.localhost].Avail {
 	case status.Down:
-	case status.StandbyDown:
 	case status.NotApplicable:
 	default:
 		return

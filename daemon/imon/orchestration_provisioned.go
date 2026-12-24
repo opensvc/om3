@@ -308,7 +308,7 @@ func (t *Manager) provisionedClearIfReached() bool {
 	} else if t.instStatus[t.localhost].Provisioned == provisioned.NotApplicable {
 		if t.isProvisioningLeader() && t.instStatus[t.localhost].Avail.Is(status.Up) {
 			return reached("unprovisionable leader instance is up", true)
-		} else if !t.isProvisioningLeader() && t.instStatus[t.localhost].Avail.Is(status.Down, status.StandbyUp, status.StandbyUpWithDown, status.StandbyUpWithUp) {
+		} else if !t.isProvisioningLeader() && t.instStatus[t.localhost].Avail.Is(status.Down, status.Standby) {
 			return reached("unprovisionable leader instance is up", true)
 		}
 	}

@@ -27,8 +27,8 @@ func newBootStartTestManager(peerState instance.MonitorState) *Manager {
 	m.objStatus.Orchestrate = "start"
 	m.instConfig.Scope = []string{"node1", "node2"}
 	m.nodeStatus = map[string]node.Status{"node1": {}, "node2": {}}
-	m.instStatus["node1"] = instance.Status{Avail: status.StandbyDown, Provisioned: provisioned.True, UpdatedAt: time.Now()}
-	m.instStatus["node2"] = instance.Status{Avail: status.StandbyDown, Provisioned: provisioned.True, UpdatedAt: time.Now()}
+	m.instStatus["node1"] = instance.Status{Avail: status.Down, Provisioned: provisioned.True, UpdatedAt: time.Now()}
+	m.instStatus["node2"] = instance.Status{Avail: status.Down, Provisioned: provisioned.True, UpdatedAt: time.Now()}
 	m.instMonitor["node2"] = instance.Monitor{State: peerState}
 	return m
 }

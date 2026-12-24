@@ -139,7 +139,7 @@ func TestARevertedShutdownGivesNoneToAnInstanceItTookDown(t *testing.T) {
 		expected instance.MonitorLocalExpect
 	}{
 		{instance.MonitorLocalExpectStarted, status.Down, instance.MonitorLocalExpectNone},
-		{instance.MonitorLocalExpectStarted, status.StandbyDown, instance.MonitorLocalExpectNone},
+		{instance.MonitorLocalExpectStarted, status.Down, instance.MonitorLocalExpectNone},
 		{instance.MonitorLocalExpectStarted, status.Warn, instance.MonitorLocalExpectNone},
 		{instance.MonitorLocalExpectStarted, status.Up, instance.MonitorLocalExpectStarted},
 		{instance.MonitorLocalExpectEvicted, status.Down, instance.MonitorLocalExpectEvicted},

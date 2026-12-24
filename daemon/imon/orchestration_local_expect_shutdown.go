@@ -203,5 +203,5 @@ func (t *Manager) isShutdownWaitingLocalChild(c *msgbus.ObjectStatusUpdated) boo
 }
 
 func (t *Manager) isLocalShutdown() bool {
-	return t.instStatus[t.localhost].Avail.Is(status.Down, status.StandbyDown)
+	return t.instStatus[t.localhost].Avail.Is(status.Down)
 }

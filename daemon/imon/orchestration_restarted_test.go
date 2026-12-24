@@ -39,8 +39,8 @@ func TestARestartEndsOnAFailedAction(t *testing.T) {
 		{instance.MonitorStateEvicted, status.Down},
 		{instance.MonitorStateStopFailure, status.Up},
 		{instance.MonitorStateStopFailure, status.Warn},
-		{instance.MonitorStateStartFailure, status.StandbyUp},
-		{instance.MonitorStateShutdownFailure, status.StandbyUp},
+		{instance.MonitorStateStartFailure, status.Standby},
+		{instance.MonitorStateShutdownFailure, status.Standby},
 		{instance.MonitorStateShutdownFailure, status.Warn},
 	} {
 		t.Run(c.state.String()+" "+c.avail.String(), func(t *testing.T) {
@@ -157,12 +157,12 @@ func TestARestartGoesOnFromAStopFailureOfADownInstance(t *testing.T) {
 	require.Equal(t, instance.MonitorStateShutdownSuccess, m.state.State)
 }
 
-// A stop skips the standby resources: stdby up is where it leaves an instance
+// A stop skips the standby resources: standby is where it leaves an instance
 // with some, the others down, and a stop that failed leaving it so did stop
 // it. The restart goes on to its start, as the stopped orchestration reads
 // the instance stopped. It ended failed, the object left down.
 func TestARestartGoesOnFromAStopFailureOfAStandbyUpInstance(t *testing.T) {
-	m := newRestartOrchestrationTestManager(instance.MonitorStateStopFailure, status.StandbyUp)
+	m := newRestartOrchestrationTestManager(instance.MonitorStateStopFailure, status.Standby)
 	require.True(t, m.isLocalStopped())
 	m.orchestrateRestarted()
 	require.False(t, m.state.OrchestrationIsDone)

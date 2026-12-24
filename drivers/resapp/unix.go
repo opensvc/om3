@@ -182,7 +182,7 @@ func (t *T) isInstanceSufficientlyStarted(ctx context.Context) bool {
 		driver.GroupShare,
 		driver.GroupDisk,
 	})
-	aggStatus := status.Undef
+	var agg status.Aggregate
 	aggCount := 0
 	for _, r := range l {
 		switch r.ID().DriverGroup() {
@@ -202,22 +202,21 @@ func (t *T) isInstanceSufficientlyStarted(ctx context.Context) bool {
 		st := sb.Get(r.RID())
 		switch st {
 		case status.Up:
-		case status.StandbyUp:
+		case status.Standby:
 		case status.NotApplicable:
 		default:
 			// required resource is not up
 			t.StatusLog().Info("not evaluated (%s is %s)", r.RID(), st)
 			return false
 		}
-		aggStatus.Add(st)
+		agg.Add(st, r.IsStandby())
 		aggCount += 1
 	}
 	if aggCount == 0 {
 		return true
 	}
-	switch aggStatus {
+	switch agg.Status() {
 	case status.Up:
-	case status.StandbyUpWithUp:
 	case status.NotApplicable:
 	default:
 		// required resource is not up

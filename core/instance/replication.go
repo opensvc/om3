@@ -16,6 +16,7 @@ type ReferenceStatus struct {
 	RID      string
 	Status   status.T
 	Optional bool
+	Standby  bool
 }
 
 // IsReferenceResource reports whether a resource of the group and driver name
@@ -46,23 +47,20 @@ func IsReferenceResource(group driver.Group, name string) bool {
 // instance whose reference resources are neither down nor not applicable the
 // source anyway, forced saying so, and reason why it would not be otherwise.
 func IsReplicationSource(refs []ReferenceStatus, force bool) (ok bool, reason string, forced bool) {
-	avail, overall := status.Undef, status.Undef
-	var notUp []string
+	var (
+		notUp                []string
+		availAgg, overallAgg status.Aggregate
+	)
 	for _, r := range refs {
-		overall.Add(r.Status)
+		overallAgg.Add(r.Status, r.Standby)
 		if !r.Optional {
-			avail.Add(r.Status)
+			availAgg.Add(r.Status, r.Standby)
 		}
 		if r.Status != status.Up {
 			notUp = append(notUp, fmt.Sprintf("%s:%s", r.RID, r.Status))
 		}
 	}
-	if avail == status.StandbyUpWithUp {
-		avail = status.Up
-	}
-	if overall == status.StandbyUpWithUp {
-		overall = status.Up
-	}
+	avail, overall := availAgg.Status(), overallAgg.Status()
 	switch {
 	case avail == status.Up:
 		return true, "", false
@@ -95,7 +93,7 @@ func (t Status) ReplicationSource() (bool, string) {
 		if !IsReferenceResource(id.DriverGroup(), name) {
 			continue
 		}
-		refs = append(refs, ReferenceStatus{RID: rid, Status: r.Status, Optional: r.IsOptional})
+		refs = append(refs, ReferenceStatus{RID: rid, Status: r.Status, Optional: r.IsOptional, Standby: r.IsStandby})
 	}
 	slices.SortFunc(refs, func(a, b ReferenceStatus) int { return strings.Compare(a.RID, b.RID) })
 	ok, reason, _ := IsReplicationSource(refs, false)

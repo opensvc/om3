@@ -59,6 +59,9 @@ func sObjectInstanceAvail(objectAvail status.T, instance instance.Status, mon in
 	case status.Up:
 		return iconUp
 	case status.Down:
+		if instance.HasStandbyDown() {
+			return iconStandbyDown
+		}
 		if objectAvail == status.Up {
 			return iconDown
 		}
@@ -67,13 +70,11 @@ func sObjectInstanceAvail(objectAvail status.T, instance instance.Status, mon in
 		return iconWarning
 	case status.NotApplicable:
 		return iconNotApplicable
-	case status.StandbyDown:
-		return iconStandbyDown
-	case status.StandbyUp:
+	case status.Standby:
 		if objectAvail == status.Up {
-			return iconStandbyUp
+			return iconStandby
 		}
-		return iconStandbyUpIssue
+		return iconStandbyIssue
 	default:
 		return instance.Avail.String()
 	}

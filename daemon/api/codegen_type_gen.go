@@ -1163,13 +1163,12 @@ func (e ScheduleListKind) Valid() bool {
 
 // Defines values for Status.
 const (
-	StatusDown      Status = "down"
-	StatusNa        Status = "n/a"
-	StatusStdbyDown Status = "stdby down"
-	StatusStdbyUp   Status = "stdby up"
-	StatusUndef     Status = "undef"
-	StatusUp        Status = "up"
-	StatusWarn      Status = "warn"
+	StatusDown    Status = "down"
+	StatusNa      Status = "n/a"
+	StatusStandby Status = "standby"
+	StatusUndef   Status = "undef"
+	StatusUp      Status = "up"
+	StatusWarn    Status = "warn"
 )
 
 // Valid indicates whether the value is a known member of the Status enum.
@@ -1179,9 +1178,7 @@ func (e Status) Valid() bool {
 		return true
 	case StatusNa:
 		return true
-	case StatusStdbyDown:
-		return true
-	case StatusStdbyUp:
+	case StatusStandby:
 		return true
 	case StatusUndef:
 		return true
@@ -1475,7 +1472,7 @@ func (e GetStoreSnapshotsParamsOrder) Valid() bool {
 
 // ArbitratorStatus defines model for ArbitratorStatus.
 type ArbitratorStatus struct {
-	// Status Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
+	// Status Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down.
 	Status Status `json:"status"`
 	Url    string `json:"url"`
 	Weight int    `json:"weight"`
@@ -2589,11 +2586,11 @@ type KeywordReferences struct {
 	// Groups The driver groups of the resources the value may name, as "container". Empty when it may name a resource of any group.
 	Groups []string `json:"groups"`
 
-	// Shape How the value writes the resources it names. rid is one resource id, as "container#1". rids is a list of resource ids separated by whitespaces, as "fs#1 volume#1". requires is the form of the *_requires keywords, resource ids each followed by the states it is required in, as "ip#0 fs#0(down,stdby down)".
+	// Shape How the value writes the resources it names. rid is one resource id, as "container#1". rids is a list of resource ids separated by whitespaces, as "fs#1 volume#1". requires is the form of the *_requires keywords, resource ids each followed by the states it is required in, as "ip#0 fs#0(down,n/a)".
 	Shape KeywordReferencesShape `json:"shape"`
 }
 
-// KeywordReferencesShape How the value writes the resources it names. rid is one resource id, as "container#1". rids is a list of resource ids separated by whitespaces, as "fs#1 volume#1". requires is the form of the *_requires keywords, resource ids each followed by the states it is required in, as "ip#0 fs#0(down,stdby down)".
+// KeywordReferencesShape How the value writes the resources it names. rid is one resource id, as "container#1". rids is a list of resource ids separated by whitespaces, as "fs#1 volume#1". requires is the form of the *_requires keywords, resource ids each followed by the states it is required in, as "ip#0 fs#0(down,n/a)".
 type KeywordReferencesShape string
 
 // KeywordStrategyItem One way to configure a group among its alternatives. A configuration setting a keyword the strategy excludes next to one it uses is warned of by the validation.
@@ -3021,7 +3018,7 @@ type NodesInfo = nodesinfo.M
 
 // ObjectActor defines model for ObjectActor.
 type ObjectActor struct {
-	// Avail Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
+	// Avail Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down.
 	Avail Status      `json:"avail"`
 	Flex  *FlexConfig `json:"flex,omitempty"`
 
@@ -3030,7 +3027,7 @@ type ObjectActor struct {
 	Instances   InstanceMap  `json:"instance"`
 	Orchestrate Orchestrate  `json:"orchestrate"`
 
-	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
+	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down.
 	Overall Status `json:"overall"`
 
 	// PlacementPolicy object placement policy
@@ -3142,7 +3139,7 @@ type ObjectStore struct {
 
 // ObjectSvc defines model for ObjectSvc.
 type ObjectSvc struct {
-	// Avail Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
+	// Avail Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down.
 	Avail Status      `json:"avail"`
 	Flex  *FlexConfig `json:"flex,omitempty"`
 
@@ -3151,7 +3148,7 @@ type ObjectSvc struct {
 	Instances   InstanceMap  `json:"instance"`
 	Orchestrate Orchestrate  `json:"orchestrate"`
 
-	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
+	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down.
 	Overall Status `json:"overall"`
 
 	// PlacementPolicy object placement policy
@@ -3178,7 +3175,7 @@ type ObjectUsr = ObjectCore
 
 // ObjectVol defines model for ObjectVol.
 type ObjectVol struct {
-	// Avail Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
+	// Avail Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down.
 	Avail Status      `json:"avail"`
 	Flex  *FlexConfig `json:"flex,omitempty"`
 
@@ -3187,7 +3184,7 @@ type ObjectVol struct {
 	Instances   InstanceMap  `json:"instance"`
 	Orchestrate Orchestrate  `json:"orchestrate"`
 
-	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
+	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down.
 	Overall Status `json:"overall"`
 
 	// PlacementPolicy object placement policy
@@ -3537,7 +3534,7 @@ type PostObjectActionResize struct {
 type PostObjectActionRestart struct {
 	// Force Restart the standby resources too, which a restart leaves
 	// running: the instances are shut down rather than stopped, then
-	// started. An instance found stdby up, as the one of a failover
+	// started. An instance found standby, as the one of a failover
 	// object on a node not running it, gets its standby resources
 	// started only, a start there bringing the object up on a second
 	// node.
@@ -3930,7 +3927,7 @@ type ScheduleListKind string
 // Scope defines model for Scope.
 type Scope = []string
 
-// Status Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....
+// Status Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down.
 type Status string
 
 // StoreClusterStats defines model for StoreClusterStats.

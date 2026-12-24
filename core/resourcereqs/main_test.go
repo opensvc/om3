@@ -14,8 +14,8 @@ func TestResourceRequirements(t *testing.T) {
 	o := New(definition)
 	assert.Equal(t, 3, len(o.Requirements()))
 	assert.Equal(t, status.List(status.Up), o.Requirements()["ip#1"])
-	assert.Equal(t, status.List(status.Up, status.StandbyUp), o.Requirements()["ip#2"])
-	assert.Equal(t, status.List(status.Up, status.StandbyUp), o.Requirements()["ip#3"])
+	assert.Equal(t, status.List(status.Up, status.Standby), o.Requirements()["ip#2"])
+	assert.Equal(t, status.List(status.Up, status.Standby), o.Requirements()["ip#3"])
 }
 
 func TestRIDs(t *testing.T) {

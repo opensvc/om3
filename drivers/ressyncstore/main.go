@@ -256,7 +256,7 @@ func (t *T) retention(s backup.Store) (backup.Retention, error) {
 // isUp tells whether the resource rid is up, as the status of the action
 // says.
 func isUp(sb *statusbus.ObjT, rid string) bool {
-	return sb.Get(rid).Is(status.Up, status.StandbyUp)
+	return sb.Get(rid).Is(status.Up, status.Standby)
 }
 
 // headAvailable tells whether the head dir of the resource rid holds its
@@ -264,7 +264,7 @@ func isUp(sb *statusbus.ObjT, rid string) bool {
 // down, with its directory there.
 func headAvailable(sb *statusbus.ObjT, rid, dir string) bool {
 	switch st := sb.Get(rid); {
-	case st.Is(status.Up, status.StandbyUp):
+	case st.Is(status.Up, status.Standby):
 		return true
 	case st.Is(status.NotApplicable):
 		info, err := os.Stat(dir)

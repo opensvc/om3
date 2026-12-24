@@ -14,7 +14,7 @@ func TestIsReplicationSource(t *testing.T) {
 	down := ReferenceStatus{RID: "fs#1", Status: status.Down}
 	warn := ReferenceStatus{RID: "ip#1", Status: status.Warn}
 	optUp := ReferenceStatus{RID: "fs#2", Status: status.Up, Optional: true}
-	stdbyUp := ReferenceStatus{RID: "disk#1", Status: status.StandbyUp}
+	stdbyUp := ReferenceStatus{RID: "disk#1", Status: status.Up, Standby: true}
 
 	cases := []struct {
 		name   string

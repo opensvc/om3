@@ -91,7 +91,7 @@ func (t *Manager) isUpToDateElsewhere(rid string, dst []string) bool {
 		if !ok || rstat.StartBlocker != nil {
 			continue
 		}
-		if rstat.Status.Is(status.Up, status.StandbyUp) {
+		if rstat.Status.Is(status.Up, status.Standby) {
 			return true
 		}
 	}

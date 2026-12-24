@@ -498,7 +498,7 @@ func (t *T) IsInstanceSufficientlyStarted(ctx context.Context) (bool, string) {
 		if r.IsDisabled() || !instance.IsReferenceResource(r.ID().DriverGroup(), r.DriverID().Name) {
 			continue
 		}
-		refs = append(refs, instance.ReferenceStatus{RID: r.RID(), Status: sb.Get(r.RID()), Optional: r.IsOptional()})
+		refs = append(refs, instance.ReferenceStatus{RID: r.RID(), Status: sb.Get(r.RID()), Optional: r.IsOptional(), Standby: r.IsStandby()})
 	}
 	ok, reason, forced := instance.IsReplicationSource(refs, actioncontext.IsForce(ctx))
 	if forced {

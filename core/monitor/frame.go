@@ -35,12 +35,12 @@ var (
 
 	green, yellow, hired, hiBlue, hiBlack, bold func(a ...interface{}) string
 
-	iconUp, iconWarning, iconDownIssue, iconPlacementAlert  string
-	iconError                                               string
-	iconProvisionAlert, iconStandbyDown, iconStandbyUpIssue string
-	iconUndef, iconFrozen, iconDown, iconDRP, iconLeader    string
-	iconNotApplicable, iconPreserved, iconStandbyUp         string
-	iconRunning, iconStopped, iconRPOBreached               string
+	iconUp, iconWarning, iconDownIssue, iconPlacementAlert string
+	iconError                                              string
+	iconProvisionAlert, iconStandbyDown, iconStandbyIssue  string
+	iconUndef, iconFrozen, iconDown, iconDRP, iconLeader   string
+	iconNotApplicable, iconPreserved, iconStandby          string
+	iconRunning, iconStopped, iconRPOBreached              string
 
 	now = time.Now
 )
@@ -60,7 +60,7 @@ func InitColor() {
 	iconPlacementAlert = yellow("^")
 	iconProvisionAlert = hired("P")
 	iconStandbyDown = hired("x")
-	iconStandbyUpIssue = hired("o")
+	iconStandbyIssue = hired("o")
 	iconUndef = hired("?")
 	iconFrozen = bold(hiBlue("*"))
 	iconStopped = hiBlack("=")
@@ -69,7 +69,7 @@ func InitColor() {
 	iconLeader = hiBlack("^")
 	iconNotApplicable = hiBlack("/")
 	iconPreserved = hiBlack("?")
-	iconStandbyUp = hiBlack("o")
+	iconStandby = hiBlack("o")
 	iconRunning = hiBlue("R")
 	iconRPOBreached = hired("L")
 }

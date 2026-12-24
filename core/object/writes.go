@@ -244,7 +244,7 @@ func IsWriting(data instance.Status) bool {
 			continue
 		}
 		switch rstat.Status {
-		case status.Down, status.StandbyDown:
+		case status.Down:
 		default:
 			return true
 		}

@@ -11630,7 +11630,7 @@ components:
             id, as "container#1". rids is a list of resource ids separated by
             whitespaces, as "fs#1 volume#1". requires is the form of the
             *_requires keywords, resource ids each followed by the states it
-            is required in, as "ip#0 fs#0(down,stdby down)".
+            is required in, as "ip#0 fs#0(down,n/a)".
           enum:
             - rid
             - rids
@@ -13479,7 +13479,7 @@ components:
           description: |
             Restart the standby resources too, which a restart leaves
             running: the instances are shut down rather than stopped, then
-            started. An instance found stdby up, as the one of a failover
+            started. An instance found standby, as the one of a failover
             object on a node not running it, gets its standby resources
             started only, a start there bringing the object up on a second
             node.
@@ -14862,7 +14862,7 @@ components:
 
     Status:
       type: string
-      description: "Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ...."
+      description: "Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down."
       example: up
       enum:
         - up
@@ -14870,8 +14870,7 @@ components:
         - warn
         - n/a
         - undef
-        - stdby up
-        - stdby down
+        - standby
 
     SubsetConfig:
       x-go-type: instance.SubsetConfig

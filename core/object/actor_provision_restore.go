@@ -69,7 +69,7 @@ func (t *actor) restoreProvisionedHead(ctx context.Context, src *provisionRestor
 	switch st := statusbus.FromContext(ctx).Get(rid); {
 	case dir == "":
 		return fmt.Errorf("restore %s: no head directory", rid)
-	case st.Is(status.Up, status.StandbyUp):
+	case st.Is(status.Up, status.Standby):
 	case st.Is(status.NotApplicable):
 		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 			t.log.Attr("rid", rid).Infof("%s: skip the restore, its head %s is not there", rid, dir)

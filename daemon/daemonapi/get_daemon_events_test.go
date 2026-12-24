@@ -66,7 +66,7 @@ func TestGetDaemonEventsParamsOk(t *testing.T) {
 			filterS: []string{
 				"InstanceStatusUpdated,node=nodeX,path=ns1/svc/foo" +
 					",.data.instance_status.overall=down" +
-					",.data.instance_status.avail=stdby up",
+					",.data.instance_status.avail=standby",
 			},
 			expected: []Filter{
 				{
@@ -74,7 +74,7 @@ func TestGetDaemonEventsParamsOk(t *testing.T) {
 					Labels: []pubsub.Label{{"node", "nodeX"}, {"path", "ns1/svc/foo"}},
 					DataFilters: DataFilters{
 						{Key: "data.instance_status.overall", Op: "=", Value: "down"},
-						{Key: "data.instance_status.avail", Op: "=", Value: "stdby up"},
+						{Key: "data.instance_status.avail", Op: "=", Value: "standby"},
 					},
 				},
 			},
@@ -177,7 +177,7 @@ func TestGetDaemonEventsBadParams(t *testing.T) {
 }
 
 func TestDataFilters(t *testing.T) {
-	msg := msgbus.InstanceStatusUpdated{Value: instance.Status{Overall: status.Down, Avail: status.StandbyDown}}
+	msg := msgbus.InstanceStatusUpdated{Value: instance.Status{Overall: status.Down, Avail: status.Standby}}
 	ev := event.ToEvent(&msg, 1)
 	v := make(map[string]any)
 	if err := json.Unmarshal(ev.Data, &v); err != nil {
@@ -188,7 +188,7 @@ func TestDataFilters(t *testing.T) {
 		"match uniq value": {{Key: "instance_status.overall", Op: "=", Value: string("\"down\"")}},
 		"matched both values": DataFilters{
 			{Key: "instance_status.overall", Op: "=", Value: string("\"down\"")},
-			{Key: "instance_status.avail", Op: "=", Value: string("\"stdby down\"")},
+			{Key: "instance_status.avail", Op: "=", Value: string("\"standby\"")},
 		},
 	}
 
@@ -196,11 +196,11 @@ func TestDataFilters(t *testing.T) {
 		"unmatched the value": {{Key: "instance_status.overall", Op: "=", Value: string("\"up\"")}},
 		"unmatched second value": DataFilters{
 			{Key: "instance_status.overall", Op: "=", Value: string("\"down\"")},
-			{Key: "instance_status.avail", Op: "=", Value: string("\"stdby up\"")},
+			{Key: "instance_status.avail", Op: "=", Value: string("\"up\"")},
 		},
 		"unmatched first value": DataFilters{
 			{Key: "instance_status.overall", Op: "=", Value: string("\"up\"")},
-			{Key: "instance_status.avail", Op: "=", Value: string("\"stdby down\"")},
+			{Key: "instance_status.avail", Op: "=", Value: string("\"standby\"")},
 		},
 		"unmatched on both values": DataFilters{
 			{Key: "instance_status.overall", Op: "=", Value: string("\"up\"")},
