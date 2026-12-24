@@ -45,9 +45,11 @@ says the actions an upgrade needs under **Upgrade**.
   looked for them in the filesystems of the kernel, where a bind mount, an
   option of `mount`, is not.
 
-* **The volumes of a `drbd` pool on files validate without a warning.** The
-  pool set a `name` keyword on their `disk.loop` resource, which has none.
-  Remove `disk#1.name` from the volumes already created to end the warning.
+* **The volumes of a `loop` pool, and of a `drbd` pool on files, validate
+  without a warning.** These pools set a `name` keyword on the `disk.loop`
+  resource of their volumes, which has none. Remove it from the volumes
+  already created, `disk#0.name` for a `loop` pool and `disk#1.name` for a
+  `drbd` one, to end the warning.
 
 ## 3.0.3
 
