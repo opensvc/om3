@@ -74,6 +74,10 @@ func (t T) maxPeers() int {
 	return t.GetInt("max_peers")
 }
 
+func (t T) maxDelay() string {
+	return t.GetString("max_delay")
+}
+
 func (t T) network() string {
 	return t.GetString("network")
 }
@@ -262,6 +266,9 @@ func (t *T) commonDrbdKeywords(rid string) (l []string) {
 	if n := t.maxPeers(); n > 0 {
 		s := fmt.Sprintf("%d", n)
 		l = append(l, rid+".max_peers="+s)
+	}
+	if s := t.maxDelay(); s != "" {
+		l = append(l, rid+".max_delay="+s)
 	}
 	if s := t.network(); s != "" {
 		l = append(l, rid+".network="+s)

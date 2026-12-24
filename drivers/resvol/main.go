@@ -247,6 +247,9 @@ func (t *T) Status(ctx context.Context) status.T {
 		return status.Undef
 	}
 	t.startBlocker = volumeStartBlocker(volume.Path(), data)
+	if !data.RPOBreachedAt.IsZero() {
+		t.StatusLog().RPOBreachesAt(data.RPOBreachedAt)
+	}
 	t.warnVolumeAccess(volume)
 	if data.Overall == status.Warn {
 		t.StatusLog().Warn("Volume %s has warnings", volume.Path())

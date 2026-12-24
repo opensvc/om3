@@ -202,6 +202,13 @@ type (
 		StatusDependsOnPeers() bool
 	}
 
+	// LatePeerser is a replicated resource able to say which peers miss
+	// writes this node has. A peer cut from the node writing does not know
+	// it by itself.
+	LatePeerser interface {
+		LatePeers(context.Context) []string
+	}
+
 	// ConfigErrorer is a resource able to say its configuration is wrong
 	// while it holds nothing on the node: its start refuses that
 	// configuration before it sets anything up, and nothing a former start
@@ -313,6 +320,10 @@ type (
 		// peer instances change, so the daemon evaluates it again when a
 		// peer instance status changes.
 		DependsOnPeers bool `json:"depends_on_peers,omitempty"`
+
+		// LatePeers are the nodes whose replica of the data of this
+		// resource misses writes this node has.
+		LatePeers []string `json:"late_peers,omitempty"`
 
 		// StartBlocker says what would refuse a start of the resource on
 		// this node now, nil when nothing would.
@@ -1697,6 +1708,14 @@ func getStartBlocker(ctx context.Context, r Driver) *StartBlocker {
 	return nil
 }
 
+// getLatePeers returns the peers whose replica misses writes this node has.
+func getLatePeers(ctx context.Context, r Driver) []string {
+	if i, ok := r.(LatePeerser); ok && !r.IsDisabled() {
+		return i.LatePeers(ctx)
+	}
+	return nil
+}
+
 // GetStatus returns the resource Status for embedding into the instance.Status.
 func GetStatus(ctx context.Context, r Driver) Status {
 	// EvalStatus must be called before formatResourceLabel (it uses context,
@@ -1724,6 +1743,7 @@ func GetStatus(ctx context.Context, r Driver) Status {
 		RPOBreachedAt: r.StatusLog().RPOBreachAt(),
 
 		DependsOnPeers: StatusDependsOnPeers(r),
+		LatePeers:      getLatePeers(ctx, r),
 
 		StartBlocker: getStartBlocker(ctx, r),
 		ConfigError:  configError,
@@ -1871,6 +1891,7 @@ func (t *Status) DeepCopy() *Status {
 	n.Datastores = deepcopy.Slice(t.Datastores)
 	n.Volumes = deepcopy.Slice(t.Volumes)
 	n.Holds = deepcopy.Slice(t.Holds)
+	n.LatePeers = deepcopy.Slice(t.LatePeers)
 	n.Info = deepcopy.Any(t.Info)
 	if t.StartBlocker != nil {
 		startBlocker := *t.StartBlocker

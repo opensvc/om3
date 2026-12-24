@@ -116,10 +116,11 @@ func (t *Manager) onVolumeInstanceStatusUpdated(c *msgbus.InstanceStatusUpdated)
 }
 
 // volumeSignature sums up what a volume resource relays of the instance of
-// its vol: the avail and overall status, the status of its resources, and
-// what would refuse their start.
+// its vol: the avail and overall status, when its copy of the data breaches its
+// recovery point objective, the status of its resources, and what would refuse
+// their start.
 func volumeSignature(st instance.Status) string {
-	l := []string{st.Avail.String(), st.Overall.String()}
+	l := []string{st.Avail.String(), st.Overall.String(), "rpo breached at " + st.RPOBreachedAt.String()}
 	for rid, rstat := range st.Resources {
 		s := fmt.Sprintf("%s=%s", rid, rstat.Status)
 		if rstat.StartBlocker != nil {
@@ -127,6 +128,6 @@ func volumeSignature(st instance.Status) string {
 		}
 		l = append(l, s)
 	}
-	slices.Sort(l[2:])
+	slices.Sort(l[3:])
 	return strings.Join(l, ",")
 }

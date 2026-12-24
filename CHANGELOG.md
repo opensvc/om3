@@ -9,7 +9,25 @@ says the actions an upgrade needs under **Upgrade**.
 
 ## 3.0.4
 
+### Added
+
+* **A drbd replica missing writes breaches its recovery point objective.**
+  The instance of a node whose drbd replica misses writes of the primary is
+  marked `L` in `om mon`, as one whose copy a `sync` resource left too old,
+  until a resync brings the writes. A replica whose primary died while
+  connected misses nothing and is not marked. The new `max_delay` keyword of
+  `disk.drbd`, none by default, is how long a replica may be late before the
+  mark, and the one of a `drbd` pool sets it on the volumes it creates. A
+  service is marked too when a volume it uses is.
+
 ### Fixed
+
+* **A switch no longer loses the writes a drbd replica did not receive.**
+  drbd reads the disk of a secondary `UpToDate` when the replication link is
+  cut, while the primary keeps writing, and promotes it. A switch to that
+  node succeeded, without the writes made since, and left a split brain. It
+  now waits, before it stops the source, for the resync, as it does for a disk
+  not up to date.
 
 * **The `fs.bind` and `fs.none` drivers are no longer reported unusable.**
   `config validate` warned of an "unusable driver on this node" for every
