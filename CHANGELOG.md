@@ -20,6 +20,15 @@ says the actions an upgrade needs under **Upgrade**.
   mark, and the one of a `drbd` pool sets it on the volumes it creates. A
   service is marked too when a volume it uses is.
 
+### Changed
+
+* **The api names all its fields in lower_snake case.** The keywords
+  (`/api/*/config/keywords`) say `default_text`, `default_option`,
+  `replaced_by`, `redact_secret`, `stop_to_change`, `grant_doc`,
+  `grant_always` and `provisioning_required`, their strategies
+  `requires_unless`, and the drivers `alias_of` and `provision_grant`, in
+  place of the same names in camelCase. The api version is 6.0.0.
+
 ### Fixed
 
 * **A switch no longer loses the writes a drbd replica did not receive.**
