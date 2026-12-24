@@ -195,7 +195,6 @@ func (t *T) blkTranslateFile(name string, size int64, shared bool) (string, []st
 	data := []string{
 		"fs#0.type=flag",
 		"disk#1.type=loop",
-		"disk#1.name=" + name,
 		"disk#1.size={DEFAULT.size}",
 		"disk#1.file=" + p,
 		"disk#1.standby=true",
