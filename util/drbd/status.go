@@ -37,6 +37,7 @@ type (
 		PeerNodeID      int                    `json:"peer-node-id"`
 		Name            string                 `json:"name"`
 		ConnectionState string                 `json:"connection-state"`
+		PeerRole        string                 `json:"peer-role"`
 		PeerDevices     []StatusConnPeerDevice `json:"peer_devices"`
 	}
 
@@ -127,6 +128,52 @@ func (t Status) HasUpToDatePeer() bool {
 		}
 	}
 	return false
+}
+
+// IsInSync says whether the peer receives the writes, or sends its own, and
+// lacks none: connected, each of its volumes up to date.
+func (t StatusConnection) IsInSync() bool {
+	if t.ConnectionState != ConnStateConnected || len(t.PeerDevices) == 0 {
+		return false
+	}
+	for _, pd := range t.PeerDevices {
+		if pd.PeerDiskState != DiskStateUpToDate {
+			return false
+		}
+	}
+	return true
+}
+
+// OutOfSync returns the data, in KiB, to resync with the peer.
+func (t StatusConnection) OutOfSync() uint64 {
+	var n uint64
+	for _, pd := range t.PeerDevices {
+		n += pd.OutOfSync
+	}
+	return n
+}
+
+// Connection returns the connection to the peer of that name, nil if none.
+func (t Status) Connection(name string) *StatusConnection {
+	for i := range t.Connections {
+		if t.Connections[i].Name == name {
+			return &t.Connections[i]
+		}
+	}
+	return nil
+}
+
+// IsInSync says whether the resource is in sync with all its peers.
+func (t Status) IsInSync() bool {
+	if !t.IsUpToDate() {
+		return false
+	}
+	for _, c := range t.Connections {
+		if !c.IsInSync() {
+			return false
+		}
+	}
+	return true
 }
 
 // OutOfSync returns the data, in KiB, still to resync from the peers, the

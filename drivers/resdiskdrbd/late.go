@@ -1,0 +1,242 @@
+//go:build linux
+
+package resdiskdrbd
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/opensvc/om3/v3/core/client"
+	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/daemon/api"
+	"github.com/opensvc/om3/v3/util/drbd"
+	"github.com/opensvc/om3/v3/util/hostname"
+)
+
+type (
+	// lateRecord says the replica of this node misses writes, kept in the
+	// var dir of the resource until a resync brings them: once the node
+	// that wrote them is lost, nothing else tells.
+	//
+	// drbd does not tell it either. A secondary cut from its primary reads
+	// its own disk UpToDate while the primary keeps writing, and is
+	// promoted without a word.
+	lateRecord struct {
+		// Since is when this node found its replica late, by its clock.
+		Since time.Time `json:"since"`
+
+		// Sources are the nodes that said they wrote data this node did
+		// not receive. It is empty when the local disk said it is not up
+		// to date.
+		Sources []string `json:"sources,omitempty"`
+	}
+)
+
+// latePeersTimeout bounds the question asked to the daemon: a status is not
+// held by a daemon that does not answer.
+const latePeersTimeout = 5 * time.Second
+
+// peersFindingLate returns the nodes whose instance of p says, of the resource
+// rid, that the replica of localhost misses writes, as the daemon of this node
+// knows the instances. It is replaced by the tests.
+var peersFindingLate = func(ctx context.Context, p naming.Path, rid, localhost string) ([]string, error) {
+	c, err := client.New()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, latePeersTimeout)
+	defer cancel()
+	selector := p.String()
+	resp, err := c.GetInstancesWithResponse(ctx, &api.GetInstancesParams{Path: &selector})
+	if err != nil {
+		return nil, err
+	}
+	if resp.JSON200 == nil {
+		return nil, fmt.Errorf("get the instances of %s: %s", p, resp.Status())
+	}
+	return findingLate(resp.JSON200.Items, p, rid, localhost), nil
+}
+
+func findingLate(items api.InstanceItems, p naming.Path, rid, localhost string) []string {
+	var l []string
+	for _, item := range items {
+		if item.Meta.Node == localhost || item.Meta.Object != p.String() || item.Data.Status == nil {
+			continue
+		}
+		if slices.Contains(item.Data.Status.Resources[rid].LatePeers, localhost) {
+			l = append(l, item.Meta.Node)
+		}
+	}
+	slices.Sort(l)
+	return l
+}
+
+// latePeers returns the peers whose replica misses writes this node has: all
+// those not in sync with a primary, which writes on, and for a secondary,
+// those it counts data out of sync for, written while it was the primary.
+func latePeers(st drbd.Status) []string {
+	var l []string
+	for _, c := range st.Connections {
+		if !c.IsInSync() && (st.Role == "Primary" || c.OutOfSync() > 0) {
+			l = append(l, c.Name)
+		}
+	}
+	return l
+}
+
+func (t *T) lateFile() string {
+	return filepath.Join(t.VarDir(), "late")
+}
+
+func (t *T) loadLate() (*lateRecord, error) {
+	b, err := os.ReadFile(t.lateFile())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var rec lateRecord
+	if err := json.Unmarshal(b, &rec); err != nil {
+		return nil, fmt.Errorf("%s: %w", t.lateFile(), err)
+	}
+	return &rec, nil
+}
+
+func (t *T) saveLate(rec *lateRecord) error {
+	if rec == nil {
+		if err := os.Remove(t.lateFile()); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	b, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(t.VarDir(), 0o755); err != nil {
+		return err
+	}
+	// Renamed into place, as a status may read it meanwhile.
+	tmp := t.lateFile() + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, t.lateFile())
+}
+
+// evalLate keeps the record of the lateness of the replica of this node, and
+// has the status say when it breaches the recovery point objective. st is nil
+// when the drbd resource is down on this node.
+func (t *T) evalLate(ctx context.Context, st *drbd.Status) {
+	t.lateSources = nil
+	t.late = nil
+	prev, err := t.loadLate()
+	if err != nil {
+		// A record not readable is made again from what is seen now.
+		t.StatusLog().Error("late record: %s", err)
+	}
+	if st == nil || (st.Role != "Primary" && !st.IsInSync()) {
+		l, err := peersFindingLate(ctx, t.Path, t.RID(), hostname.Hostname())
+		if err != nil {
+			// With no daemon to ask, the record tells.
+			t.Log().Debugf("drbd %s: ask which peers find this replica late: %s", t.Res, err)
+		}
+		t.lateSources = notInSync(st, l)
+	}
+	rec := nextLate(prev, st, t.lateSources, time.Now())
+	if !rec.equal(prev) || err != nil {
+		if err := t.saveLate(rec); err != nil {
+			t.StatusLog().Error("late record: %s", err)
+		}
+	}
+	if rec == nil {
+		return
+	}
+	t.late = rec
+	t.StatusLog().RPOBreachesAt(rec.Since.Add(t.maxDelay()))
+}
+
+// notInSync returns the nodes of l this node is not in sync with: a peer back
+// in sync says so a moment later than drbd does here.
+func notInSync(st *drbd.Status, l []string) []string {
+	if st == nil {
+		return l
+	}
+	return slices.DeleteFunc(slices.Clone(l), func(nodename string) bool {
+		c := st.Connection(nodename)
+		return c != nil && c.IsInSync()
+	})
+}
+
+// nextLate returns the record to keep after prev, nil when the replica of this
+// node holds the writes of its peers.
+//
+// A replica found late is so until it is in sync with a node known to have the
+// writes: one that said it is late, or the primary. Another secondary may miss
+// them too. The node promoted is the one the data is replicated from, its
+// replica no longer late.
+func nextLate(prev *lateRecord, st *drbd.Status, sources []string, now time.Time) *lateRecord {
+	if st != nil && st.Role == "Primary" {
+		return nil
+	}
+	if len(sources) > 0 || (st != nil && !st.IsUpToDate()) {
+		rec := &lateRecord{Since: now, Sources: sources}
+		if prev != nil {
+			rec.Since = prev.Since
+			if len(sources) == 0 {
+				rec.Sources = prev.Sources
+			}
+		}
+		return rec
+	}
+	if prev == nil || st == nil {
+		return prev
+	}
+	sourceLeft := false
+	for _, c := range st.Connections {
+		isSource := slices.Contains(prev.Sources, c.Name)
+		if c.IsInSync() && (isSource || c.PeerRole == "Primary") {
+			return nil
+		}
+		sourceLeft = sourceLeft || isSource
+	}
+	if !sourceLeft && slices.ContainsFunc(st.Connections, drbd.StatusConnection.IsInSync) {
+		// The local disk alone said it was late, or the nodes that said
+		// it are no longer members.
+		return nil
+	}
+	return prev
+}
+
+func (t *lateRecord) equal(o *lateRecord) bool {
+	if t == nil || o == nil {
+		return t == o
+	}
+	return t.Since.Equal(o.Since) && slices.Equal(t.Sources, o.Sources)
+}
+
+// maxDelay is how long the replica may be late before it breaches the recovery
+// point objective.
+func (t *T) maxDelay() time.Duration {
+	if t.MaxDelay == nil {
+		return 0
+	}
+	return *t.MaxDelay
+}
+
+// lateReason says why a start here would lose data a peer has, and "" when
+// none says so.
+func (t *T) lateReason(st drbd.Status) string {
+	if t.late == nil || len(t.lateSources) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("drbd %s misses writes of %s since %s (peers: %s)",
+		t.Res, strings.Join(t.lateSources, ","), t.late.Since.Local().Format(time.RFC3339), st.Peers())
+}

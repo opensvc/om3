@@ -28,6 +28,10 @@ func TestPeerChangeSeenBy(t *testing.T) {
 		}}
 	}
 	running := peer(status.Up, status.Up, status.Up)
+	findingLate := instance.Status{Avail: status.Up, Resources: instance.ResourceStatuses{
+		"disk#1": resource.Status{Status: status.Up, LatePeers: []string{"n1"}},
+		"fs#1":   resource.Status{Status: status.Up},
+	}}
 
 	for _, tc := range []struct {
 		name  string
@@ -38,6 +42,7 @@ func TestPeerChangeSeenBy(t *testing.T) {
 		{"the peer stopped", dependent, peer(status.Down, status.Down, status.Down), true},
 		{"the peer resource depended on changed", dependent, peer(status.Up, status.Warn, status.Up), true},
 		{"another peer resource changed", dependent, peer(status.Warn, status.Up, status.Down), true},
+		{"the peer finds a replica late", dependent, findingLate, true},
 		{"nothing changed", dependent, running, false},
 		{"nothing local depends on the peers", independent, peer(status.Down, status.Down, status.Down), false},
 	} {

@@ -69,6 +69,15 @@ var (
 			Text:         keywords.NewText(fs, "text/kw/max_peers"),
 		},
 		{
+			Attr:      "MaxDelay",
+			Converter: converters.Duration,
+			Default:   "0s",
+			Example:   "10m",
+			Option:    "max_delay",
+			Group:     resdisk.GroupReplication.ID,
+			Text:      keywords.NewText(fs, "text/kw/max_delay"),
+		},
+		{
 			Attr:         "Network",
 			Example:      "benet1",
 			Option:       "network",

@@ -1,6 +1,7 @@
 package imon
 
 import (
+	"slices"
 	"time"
 
 	"github.com/opensvc/om3/v3/core/instance"
@@ -55,11 +56,11 @@ func (t *Manager) onInstanceStateFileUpdated(c *msgbus.InstanceStateFileUpdated)
 // refreshOnPeerChange refreshes the local instance status when a peer
 // instance changed in a way a local resource status depends on: a resource
 // saying its status depends on the peers, whose peer counterpart changed
-// status, or whose peer instance changed availability, as a peer started or
-// stopped. A peer taking or dropping a reservation, or swapping the roles of
+// status or finds other peers late, or whose peer instance changed
+// availability, as a peer started or stopped. A peer taking or dropping a reservation, or swapping the roles of
 // a replicated device, changes nothing local that would tell.
 //
-// Only a status value change triggers it, not a new log line or timestamp,
+// Only these changes trigger it, not a new log line or timestamp,
 // so two nodes depending on each other stop refreshing once their statuses
 // settle.
 func (t *Manager) refreshOnPeerChange(peer string, prev, cur instance.Status) {
@@ -83,6 +84,9 @@ func peerChangeSeenBy(local, prev, cur instance.Status) (string, bool) {
 		dependent = true
 		if prev.Resources[rid].Status != cur.Resources[rid].Status {
 			return rid, true
+		}
+		if !slices.Equal(prev.Resources[rid].LatePeers, cur.Resources[rid].LatePeers) {
+			return "the late peers of " + rid, true
 		}
 	}
 	if dependent && prev.Avail != cur.Avail {

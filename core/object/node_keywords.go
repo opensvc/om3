@@ -1742,6 +1742,15 @@ var (
 		Text:         keywords.NewText(fs, "text/kw/node/pool.drbd.max_peers"),
 		Types:        []string{"drbd"},
 	}
+	kwNodePoolDRBDMaxDelay = keywords.Keyword{
+		Converter: converters.Duration,
+		Example:   "10m",
+		Option:    "max_delay",
+		Group:     nodeGroupVolumes.ID,
+		Section:   "pool",
+		Text:      keywords.NewText(fs, "text/kw/node/pool.drbd.max_delay"),
+		Types:     []string{"drbd"},
+	}
 	kwNodePoolDRBDNetwork = keywords.Keyword{
 		Example: "backend1",
 		Option:  "network",
@@ -2678,6 +2687,7 @@ var (
 		&kwNodePoolName,
 		&kwNodePoolVGThinPool,
 		&kwNodePoolDRBDAddr,
+		&kwNodePoolDRBDMaxDelay,
 		&kwNodePoolDRBDMaxPeers,
 		&kwNodePoolDRBDNetwork,
 		&kwNodePoolDRBDTemplate,

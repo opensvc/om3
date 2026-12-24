@@ -1,0 +1,5 @@
+How long the replica of a node may miss writes before the instance is marked as breaching its recovery point objective, `L` in `om mon`.
+
+A drbd replica misses nothing while it is connected: the default accepts no delay. Set a duration to accept beforehand the data a node taking over would lose, as on a replication link known to drop, or with a drbd configuration letting the peers fall behind.
+
+The delay counts from the time the node finds its replica late, until a resync ends it. It changes nothing in what a switch does: a switch waits for the resync while the node having the writes is there to resync from.
