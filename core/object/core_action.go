@@ -116,13 +116,35 @@ func (t *actor) needRollback(ctx context.Context) bool {
 	return true
 }
 
+// keywordTimeoutError is the cause of the end of a context at a deadline
+// that a timeout keyword sets. It names the keyword and its value, so that
+// context.Cause(ctx) says which deadline ended the work: status_timeout,
+// post_action_status_timeout or an action timeout as start_timeout. It
+// unwraps to context.DeadlineExceeded.
+type keywordTimeoutError struct {
+	keyword string
+	timeout time.Duration
+}
+
+func (e keywordTimeoutError) Error() string {
+	return fmt.Sprintf("%s (%s %s)", context.DeadlineExceeded, e.keyword, e.timeout)
+}
+
+func (e keywordTimeoutError) Unwrap() error {
+	return context.DeadlineExceeded
+}
+
+// withTimeoutFromKeywords limits ctx to the value of the first keyword of
+// kwNames that has a value, its default value included. A value of 0 sets
+// no limit. At the deadline, context.Cause(ctx) is a keywordTimeoutError
+// that names the keyword.
 func (t *actor) withTimeoutFromKeywords(ctx context.Context, kwNames []string) (context.Context, func()) {
 	timeout, source := t.actionTimeout(kwNames)
-	t.log.Tracef("action timeout set to %s from keyword %s", timeout, source)
+	t.log.Tracef("timeout set to %s from keyword %s", timeout, source)
 	if timeout == 0 {
 		return ctx, func() {}
 	}
-	return context.WithTimeout(ctx, timeout)
+	return context.WithTimeoutCause(ctx, timeout, keywordTimeoutError{keyword: source, timeout: timeout})
 }
 
 func (t *actor) actionTimeout(kwNames []string) (time.Duration, string) {
@@ -148,8 +170,20 @@ func (t *actor) withRollbackTimeout(ctx context.Context) (context.Context, func(
 	}
 }
 
+// withPostActionStatusTimeout limits ctx to post_action_status_timeout,
+// for the status evaluation that closes an action. The keyword has a
+// default value, 1m, so it has no fallback to timeout.
+func (t *actor) withPostActionStatusTimeout(ctx context.Context) (context.Context, func()) {
+	return t.withTimeoutFromKeywords(ctx, []string{"post_action_status_timeout"})
+}
+
+// withStatusTimeout limits ctx to status_timeout, for every instance
+// status evaluation. It has no fallback to timeout: an action timeout is
+// the limit of an action, not of a status evaluation. A value of 0 sets no
+// limit. At the deadline, context.Cause(ctx) is a keywordTimeoutError that
+// names status_timeout.
 func (t *actor) withStatusTimeout(ctx context.Context) (context.Context, func()) {
-	return t.withTimeoutFromKeywords(ctx, []string{"status_timeout", "timeout"})
+	return t.withTimeoutFromKeywords(ctx, []string{"status_timeout"})
 }
 
 func (t *actor) withActionTimeout(ctx context.Context) (context.Context, func()) {
@@ -249,6 +283,13 @@ func (t *actor) abortStart(ctx context.Context, resources resource.Drivers) (err
 	if actioncontext.Props(ctx).Name != "start" {
 		return nil
 	}
+	// The status pass before the start can reach the deadline of the
+	// action. The checks below then cannot read a status: Status, with an
+	// ended context, returns the last status written of the affinity
+	// objects, which can be outdated. So the start stops here.
+	if ctx.Err() != nil {
+		return fmt.Errorf("the start is aborted before its checks: %w", context.Cause(ctx))
+	}
 	if err := t.abortStartAffinity(ctx); err != nil {
 		return err
 	}
@@ -275,6 +316,11 @@ func (t *actor) abortStartAffinity(ctx context.Context) (err error) {
 		if err != nil {
 			return fmt.Errorf("hard affinity object %s status: %w", p, err)
 		}
+		if ctx.Err() != nil {
+			// The deadline came during the read: the status
+			// returned can be the last one written, outdated.
+			return fmt.Errorf("hard affinity object %s status not read before the deadline: %w", p, context.Cause(ctx))
+		}
 		switch instanceStatus.Avail {
 		case status.Up, status.StandbyUpWithUp:
 		case status.NotApplicable:
@@ -294,6 +340,11 @@ func (t *actor) abortStartAffinity(ctx context.Context) (err error) {
 		instanceStatus, err := obj.Status(ctx)
 		if err != nil {
 			return fmt.Errorf("hard anti affinity object %s status: %w", p, err)
+		}
+		if ctx.Err() != nil {
+			// The deadline came during the read: the status
+			// returned can be the last one written, outdated.
+			return fmt.Errorf("hard anti affinity object %s status not read before the deadline: %w", p, context.Cause(ctx))
 		}
 		switch instanceStatus.Avail {
 		case status.Down:
@@ -898,16 +949,12 @@ func (t *actor) doAction(ctx context.Context, fn resourceset.DoFunc) error {
 				}
 			}
 		}
-		ctxWithTimeout, cancelCtxWithTimeout = t.withStatusTimeout(ctx)
+		ctxWithTimeout, cancelCtxWithTimeout = t.withPostActionStatusTimeout(ctx)
 		defer cancelCtxWithTimeout()
 		_, _ = t.statusEval(ctxWithTimeout)
 		t.announceFailure(ctxWithTimeout)
 		return err
 	}
-
-	// the action is done without error ... start a new timeout for status eval
-	ctxWithTimeout, cancelCtxWithTimeout = t.withStatusTimeout(ctx)
-	defer cancelCtxWithTimeout()
 
 	if err := t.finalSync(ctx); err != nil {
 		// The instance was stopped for a destination to start on its copy of
@@ -915,12 +962,18 @@ func (t *actor) doAction(ctx context.Context, fn resourceset.DoFunc) error {
 		// keeps the newest data rather than move without it.
 		t.log.Errorf("%s: start the instance back", err)
 		t.startBack(ctx)
-		ctxWithTimeout, cancelCtxWithTimeout = t.withStatusTimeout(ctx)
+		ctxWithTimeout, cancelCtxWithTimeout = t.withPostActionStatusTimeout(ctx)
 		defer cancelCtxWithTimeout()
 		_, _ = t.statusEval(ctxWithTimeout)
 		t.announceFailure(ctxWithTimeout)
 		return err
 	}
+
+	// The action is done without error: start a new timeout for the status
+	// evaluation. It starts after the final sync, which can copy data for
+	// minutes: started before, it left the evaluation no time.
+	ctxWithTimeout, cancelCtxWithTimeout = t.withPostActionStatusTimeout(ctx)
+	defer cancelCtxWithTimeout()
 
 	if action.Order.IsDesc() {
 		t.PGClean(ctxWithTimeout)
@@ -943,9 +996,22 @@ func (t *actor) doAction(ctx context.Context, fn resourceset.DoFunc) error {
 
 func (t *actor) postStartStopStatusEval(ctx context.Context) error {
 	action := actioncontext.Props(ctx)
-	instStatus, err := t.statusEval(ctx)
+	instStatus, cut, err := t.statusEvalCut(ctx)
 	if err != nil {
 		return err
+	}
+	// A start or a stop whose closing evaluation reached its deadline
+	// fails, also when it acts on part of the instance: a resource
+	// selection, an encap selection, or a step of another action. The
+	// resources not read are undef, and nothing tells the action did what
+	// it should. statusEvalCut sets its own deadline, status_timeout,
+	// under the one of ctx: the cause of the deadline that cut the
+	// evaluation, if any, comes from statusEvalCut, not from ctx.
+	if cut != nil {
+		switch action.Name {
+		case "start", "stop":
+			return fmt.Errorf("the %s action returned no error, but its status evaluation reached its deadline (%s): end avail status is %s", action.Name, cut, instStatus.Avail)
+		}
 	}
 	if actioncontext.HasResourceSelector(ctx) {
 		// don't verify instance avail if a resource selection was requested
@@ -961,18 +1027,21 @@ func (t *actor) postStartStopStatusEval(ctx context.Context) error {
 		// don't verify instance avail if a encap selection was requested
 		return nil
 	}
+	availError := func() error {
+		return fmt.Errorf("the %s action returned no error but end avail status is %s", action.Name, instStatus.Avail)
+	}
 	switch action.Name {
 	case "stop":
 		switch instStatus.Avail {
 		case status.Down, status.StandbyUp, status.StandbyUpWithDown, status.NotApplicable, status.StandbyDown:
 		default:
-			return fmt.Errorf("the stop action returned no error but end avail status is %s", instStatus.Avail)
+			return availError()
 		}
 	case "start":
 		switch instStatus.Avail {
 		case status.Up, status.NotApplicable, status.StandbyUpWithUp:
 		default:
-			return fmt.Errorf("the start action returned no error but end avail status is %s", instStatus.Avail)
+			return availError()
 		}
 	}
 	return nil

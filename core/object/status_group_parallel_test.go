@@ -2,6 +2,7 @@ package object
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -53,12 +54,12 @@ func TestTheStatusOfAGroupIsAddedOneResourceAtATimeInAParallelSubset(t *testing.
 	defer stop()
 	for i := 0; i < 5; i++ {
 		var data instance.Status
-		require.NoError(t, a.resourceStatusEval(ctx, &data, false))
+		require.NoError(t, errors.Join(a.resourceStatusEval(ctx, &data, false)), "the evaluation fails or reaches a deadline")
 		assert.Len(t, data.Resources, n)
 		assert.Equal(t, map[string]status.T{"fs": status.Down}, data.StatusGroup)
 		assert.Equal(t, status.Down, data.Avail)
 		// The monitored-only pass reads the resources of the previous one.
-		require.NoError(t, a.resourceStatusEval(ctx, &data, true))
+		require.NoError(t, errors.Join(a.resourceStatusEval(ctx, &data, true)), "the evaluation fails or reaches a deadline")
 		assert.Equal(t, map[string]status.T{"fs": status.Down}, data.StatusGroup)
 	}
 }

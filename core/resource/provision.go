@@ -114,6 +114,26 @@ func provisionedFileModTime(t Driver) time.Time {
 	return file.ModTime(provisionedFile(t))
 }
 
+// cachedProvisionStatus returns the provisioned state of the resource read
+// from its flag file only: it runs no command of the driver. The state is
+// undef when the resource has no flag file yet, or when the flag file can
+// not be read. The state is n/a when the resource is disabled or has no
+// provisioned state.
+func cachedProvisionStatus(t Driver) ProvisionStatus {
+	var data ProvisionStatus
+	switch {
+	case t.IsDisabled(), !hasProvisionedState(t):
+		data.State = provisioned.NotApplicable
+	default:
+		if v, err := getProvisionedValue(t); err == nil {
+			data.State = provisioned.FromBool(v)
+		}
+	}
+	data.Mtime = provisionedFileModTime(t)
+	data.Recorded = ProvisionRecorded(t)
+	return data
+}
+
 // getProvisionStatus returns the resource provisioned state from the on-disk cache and its
 // state change time.
 func getProvisionStatus(ctx context.Context, t Driver) ProvisionStatus {
@@ -378,7 +398,17 @@ func Provisioned(ctx context.Context, t Driver) (provisioned.T, error) {
 	if v, err := getProvisionedValue(t); err == nil {
 		return provisioned.FromBool(v), nil
 	}
-	if v, err := t.Provisioned(ctx); err == nil {
+	v, err := t.Provisioned(ctx)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		// The context ended before or while the driver answered. The
+		// driver may have had its command killed, and answered false
+		// with no error. Writing this answer would record the resource
+		// not provisioned for good, and the daemon would no longer
+		// start the instance. So the flag is not written, and the
+		// error says the state is not known.
+		return provisioned.Undef, ctxErr
+	}
+	if err == nil {
 		// The driver took a while to answer, and an action may have
 		// written the flag meanwhile, as the provision of the resource
 		// while a status asked: the flag written is the truth, and the
@@ -645,7 +675,13 @@ func (t ProvisionedFlag) sameAs(before ProvisionedFlag) bool {
 // stayed provisioned, and the unprovision orchestration waited for ever. A
 // flag true before the evaluation, or rewritten during it, is no flag the
 // evaluation may answer for.
+//
+// An evaluation whose context ended writes nothing: the status it read may
+// come from a command killed at the deadline.
 func SetProvisionedFoundSince(ctx context.Context, r Driver, before ProvisionedFlag) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	now := ReadProvisionedFlag(r)
 	if !before.read || before.value || !now.read || now.value || !now.sameAs(before) {
 		if before.read && (before.value || !now.sameAs(before)) {

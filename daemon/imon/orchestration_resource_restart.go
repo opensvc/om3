@@ -761,6 +761,29 @@ func (t *Manager) orchestrateResourcePlan(rid string, rcfg *instance.ResourceCon
 		or.log.Tracef("planFor rid %s skipped: %s", rid, reason)
 		dropScheduled(rid, reason)
 		resetRemaining(rid, reason)
+	case rStatus.Status == status.Undef:
+		// The status of the resource is not known, as when the status
+		// evaluation reached its deadline before it read the resource.
+		// The daemon does not restart the resource, and only cancels a
+		// restart already planned. It does not reset the restart count:
+		// a reset would give back the restarts used, and arm the monitor
+		// action again, for a resource whose status is not read. This
+		// case comes before the stopped and not provisioned cases,
+		// which reset the restart count, so that an undef resource
+		// flagged stopped or not provisioned keeps its count too.
+		reason := "status is undef"
+		or.log.Tracef("planFor rid %s skipped: %s", rid, reason)
+		// The value of scheduled says the planning of the restart took a
+		// retry. Read it before dropScheduled deletes it.
+		consumed := t.regularResourceOrchestrate.scheduled[rid] || t.standbyResourceOrchestrate.scheduled[rid]
+		dropScheduled(rid, reason)
+		if consumed && rmon != nil && rmon.Restart != nil {
+			// The restart planned never ran, so the retry its planning
+			// took is given back.
+			rmon.Restart.Remaining++
+			t.state.Resources.Set(rid, *rmon)
+			t.change = true
+		}
 	case rStatus.IsStopped:
 		reason := fmt.Sprintf("resource is explicitely stopped")
 		or.log.Tracef("planFor rid %s skipped: %s", rid, reason)
@@ -774,7 +797,7 @@ func (t *Manager) orchestrateResourcePlan(rid string, rcfg *instance.ResourceCon
 		or.log.Tracef("planFor rid %s skipped: %s", rid, reason)
 		dropScheduled(rid, reason)
 		resetRemaining(rid, reason)
-	case rStatus.Status.Is(status.NotApplicable, status.Undef, status.Up, status.StandbyUp):
+	case rStatus.Status.Is(status.NotApplicable, status.Up, status.StandbyUp):
 		reason := fmt.Sprintf("status is %s", rStatus.Status)
 		or.log.Tracef("planFor rid %s skipped: %s", rid, reason)
 		dropScheduled(rid, reason)

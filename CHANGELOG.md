@@ -7,6 +7,83 @@ operator sees. What 3.0 changes coming from 2.1 is in
 Each release lists its changes under Added, Changed, Fixed and Removed, and
 says the actions an upgrade needs under **Upgrade**.
 
+## 3.0.4
+
+### Added
+
+* **`DEFAULT.status_timeout` limits every instance status evaluation.**
+  It is a new keyword, 5m by default, and 0 disables it. The keyword of
+  this name in 3.0.3 is renamed `post_action_status_timeout`: see
+  Changed. What the status says at the deadline: see Fixed.
+
+### Changed
+
+* **`DEFAULT.status_timeout` is renamed `post_action_status_timeout`.** The
+  name read as the limit of every instance status evaluation, which the
+  keyword never was: it limits only the status evaluation that closes an
+  action, as a start or a stop, after its success or after its rollback.
+  Its default stays 1m. `status_timeout` is now a new keyword, which
+  limits every status evaluation: see Added.
+
+  **Upgrade:** a configuration that set `status_timeout` to limit the
+  evaluation that closes an action sets `post_action_status_timeout`
+  instead. `status_timeout` now limits every status evaluation, the ones
+  that the daemon and the scheduler run included: a small value set for
+  the old meaning now cuts every status evaluation that takes longer.
+
+### Fixed
+
+* **A status command that never returns no longer keeps the status lock
+  forever.** A resource status command that waited on a container engine
+  that does not respond, as a docker command on a frozen engine, kept
+  the status lock of the instance, and every later status evaluation
+  waited for it. The new `status_timeout` keyword (5m by default, 0
+  disables it) now limits every status evaluation, counted from the
+  moment the status lock is taken, or from its start for the evaluation
+  that a provision runs before it acts, under the lock of the action. At
+  the deadline, the status commands that honour it are killed, and the
+  status is written: a resource read before the deadline keeps its
+  status, the others are `undef` with an error that names the deadline,
+  and the instance avail and overall status are `warn`. The
+  `instance status -m` evaluation does not read again a resource not
+  monitored whose status was not read: it reads the monitored resources,
+  and the instance stays `warn` until the next `instance status -r`. The
+  daemon does no resource orchestration on a resource whose status is
+  `undef`: it does not restart it and does not reset its restart count,
+  and the retry that a restart planned and then dropped took is given
+  back. It does not start a failover object whose status is `warn` on
+  another node. A start or a stop whose closing status evaluation
+  reaches its deadline fails, also on part of the instance, as the
+  restart of a resource by the daemon, with a message that names the
+  deadline, and so does a provision whose status evaluation before it
+  acts reaches its deadline. A status command that ignores the deadline
+  still blocks.
+
+* **An action on a parallel subset no longer waits forever when a
+  resource fails to be configured.** The action waited for its timeout,
+  and never ended when it had none. The resource is now skipped with a
+  warning, as in a serial subset.
+
+* **The stop of a switch with a final sync no longer fails on the status
+  timeout.** The `post_action_status_timeout` of the status evaluation
+  that closes a stop started before the final sync of the data to the
+  destination. A final sync longer than `post_action_status_timeout` (1m
+  by default) left no time to the evaluation: no status was written, and
+  the stop failed with "context deadline exceeded". The timeout now starts
+  after the final sync.
+
+* **A status evaluation past its deadline no longer records a resource
+  not provisioned.** A resource with no provisioned flag yet asks its
+  driver for its provisioned state, and the status records the answer.
+  At the status deadline, the command of the driver was killed, and some
+  drivers answered false with no error: the flag recorded the resource
+  not provisioned for good. The daemon then no longer started the
+  instance on the node, as "the instance provisioned state is false",
+  until a `provision --state-only`. A status found up with an ended
+  context could also set the flag true. A provisioned flag is now
+  neither written nor changed once the context of the status or of the
+  action has ended.
+
 ## 3.0.3
 
 ### Added

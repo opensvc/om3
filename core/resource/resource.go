@@ -1740,6 +1740,39 @@ func GetStatus(ctx context.Context, r Driver) Status {
 	}
 }
 
+// UndefStatus returns the status of a resource whose status is not read,
+// for example because the status evaluation reached its deadline. The
+// status is undef. Its log holds the entries that the driver already noted,
+// then msg as an error. It holds the fields that the configuration gives,
+// and the provisioned state of the flag file: the daemon then still sees a
+// node where the resource is provisioned, during an unprovision for
+// example. UndefStatus runs no status command of the driver. It passes ctx
+// only to the label of the resource, and the caller passes an ended ctx,
+// so that a label command fails at once.
+func UndefStatus(ctx context.Context, r Driver, msg string) Status {
+	log := NewStatusLog(slices.Clone(r.StatusLog().Entries())...)
+	log.Error("%s", msg)
+	return Status{
+		Label:  formatResourceLabel(ctx, r),
+		Type:   r.DriverID().String(),
+		Status: status.Undef,
+		Subset: r.RSubset(),
+		Tags:   r.TagSet(),
+		Log:    log.Entries(),
+
+		DependsOnPeers: StatusDependsOnPeers(r),
+
+		IsStopped:   r.IsStopped(),
+		IsMonitored: r.IsMonitored(),
+		IsOptional:  r.IsOptional(),
+		IsStandby:   r.IsStandby(),
+		IsDisabled:  r.IsDisabled(),
+		IsEncap:     r.IsEncap(),
+
+		IsProvisioned: cachedProvisionStatus(r),
+	}
+}
+
 func printStatus(ctx context.Context, r Driver) error {
 	data := GetStatus(ctx, r)
 	enc := json.NewEncoder(os.Stdout)
