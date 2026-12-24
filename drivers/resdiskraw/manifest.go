@@ -28,6 +28,8 @@ var (
 			Scopable:     true,
 			StopToChange: true,
 			Text:         keywords.NewText(fs, "text/kw/devs"),
+			RestsOn:      true,
+			References:   &keywords.References{Groups: []string{"disk", "volume"}, Shape: keywords.ReferencesRIDs},
 		},
 		{
 			Attr:      "CreateCharDevices",

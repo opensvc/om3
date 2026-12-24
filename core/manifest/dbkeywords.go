@@ -323,12 +323,13 @@ var (
 	}
 
 	KWStandby = keywords.Keyword{
-		Attr:      "Standby",
-		Converter: converters.Bool,
-		Option:    "standby",
-		Scopable:  true,
-		Text:      keywords.NewText(fs, "text/kw/standby"),
-		Group:     GroupAvailability.ID,
+		Attr:        "Standby",
+		Converter:   converters.Bool,
+		Option:      "standby",
+		Scopable:    true,
+		Text:        keywords.NewText(fs, "text/kw/standby"),
+		DefaultText: keywords.NewText(fs, "text/kw/standby.default"),
+		Group:       GroupAvailability.ID,
 	}
 
 	KWStartRequires = keywords.Keyword{

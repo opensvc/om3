@@ -199,6 +199,16 @@ type (
 		// References, when set, says the value names resources of the object:
 		// the sections of the groups it lists, in the shape it says.
 		References *References
+
+		// RestsOn means the value names what the resource is built on, as
+		// the physical volumes of a volume group: the resources of the
+		// object it names, by their id or by a reference to one of their
+		// keywords, must be up for this one to be. A standby resource makes
+		// them standby, see object.StandbyOf.
+		//
+		// A keyword reading the value of another resource for something
+		// else, as a size set to the one of a disk, does not have it.
+		RestsOn bool
 	}
 
 	// References says what a keyword value names of the resources of its

@@ -690,6 +690,7 @@ func (t *Manager) setPulls(m instance.ResourceConfigs) {
 
 func (t *Manager) getResources(cf *xconfig.T) instance.ResourceConfigs {
 	m := make(instance.ResourceConfigs, 0)
+	standbys := object.StandbyOf(cf, "")
 	for _, section := range cf.SectionStrings() {
 		switch section {
 		case "env", "labels", "DEFAULT":
@@ -699,7 +700,7 @@ func (t *Manager) getResources(cf *xconfig.T) instance.ResourceConfigs {
 			continue
 		}
 		restart := cf.GetInt(key.New(section, "restart"))
-		isStandby := cf.GetBool(key.New(section, "standby"))
+		_, isStandby := standbys[section]
 		if isStandby && restart < standbyDefaultRestart {
 			restart = standbyDefaultRestart
 		}

@@ -340,6 +340,10 @@ func capSum(a, b int64) int64 {
 // instance runs on a node where the object is not started.
 func (t *core) instanceClaimAs(claimType, nodename string, standbyOnly bool) (int64, error) {
 	bySubset := make(map[string]int64)
+	var standbys map[string]Standby
+	if standbyOnly {
+		standbys = StandbyOf(t.config, nodename)
+	}
 	for _, rid := range t.config.SectionStrings() {
 		id, err := resourceid.Parse(rid)
 		if err != nil {
@@ -352,7 +356,7 @@ func (t *core) instanceClaimAs(claimType, nodename string, standbyOnly bool) (in
 		if t.boolAs(rid, "disable", nodename) || t.boolAs(rid, "encap", nodename) {
 			continue
 		}
-		if standbyOnly && !t.boolAs(rid, "standby", nodename) {
+		if _, ok := standbys[rid]; standbyOnly && !ok {
 			continue
 		}
 		v, err := t.resourceCapAs(rid, claimType, nodename)

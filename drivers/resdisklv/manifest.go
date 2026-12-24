@@ -39,6 +39,7 @@ var (
 			Scopable:     true,
 			StopToChange: true,
 			Text:         keywords.NewText(fs, "text/kw/vg"),
+			RestsOn:      true,
 		},
 		{
 			Attr:       "Size",
@@ -87,6 +88,7 @@ var (
 			Scopable:     true,
 			Since:        "v3.0.0-rc54",
 			Text:         keywords.NewText(fs, "text/kw/thin_pool"),
+			RestsOn:      true,
 		},
 	}
 )

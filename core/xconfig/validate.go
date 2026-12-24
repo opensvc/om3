@@ -1080,6 +1080,10 @@ func (t *T) referenceAlerts(k key.T, kw *keywords.Keyword, did driver.ID, raw st
 //
 // None of the shapes takes a pattern: the resources named are looked up by
 // their id, so a pattern names a section only if one is named so.
+//
+// A word is read up to its ':', what follows being where the resource named
+// goes, as in "disk#1:/dev/oracle/data", and a path is no resource id,
+// whatever it holds.
 func referencedRIDs(refs keywords.References, value string, candidates []string) []string {
 	var words []string
 	switch refs.Shape {
@@ -1092,7 +1096,11 @@ func referencedRIDs(refs keywords.References, value string, candidates []string)
 	}
 	l := make([]string, 0, len(words))
 	for _, word := range words {
-		if !strings.Contains(word, "#") || slices.Contains(candidates, word) {
+		if slices.Contains(candidates, word) {
+			continue
+		}
+		word, _, _ = strings.Cut(word, ":")
+		if !strings.Contains(word, "#") || strings.Contains(word, "/") {
 			continue
 		}
 		l = append(l, word)
