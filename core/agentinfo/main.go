@@ -61,8 +61,10 @@ const (
 // other's data. A message saying none is of level 1, the first one, from an
 // agent before the level.
 //
-// Level 2 names the maps in the singular, see CONTRIBUTING.md.
-const DataCompat uint64 = 2
+// Level 2 names the maps in the singular, see CONTRIBUTING.md. Level 3 says up
+// or down of a standby resource, as of the others, and standby of an instance
+// with only its standby resources up: "stdby up" and "stdby down" before.
+const DataCompat uint64 = 3
 
 // DeepCopy returns a copy of t, which holds no reference.
 func (t *T) DeepCopy() *T {

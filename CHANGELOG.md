@@ -43,8 +43,48 @@ says the actions an upgrade needs under **Upgrade**.
   `grant_always` and `provisioning_required`, their strategies
   `requires_unless`, and the drivers `alias_of` and `provision_grant`, in
   place of the same names in camelCase. The api version is 6.0.0.
+* **A resource says up or down, standby or not, and an instance on standby says
+  `standby`.** `stdby up` and `stdby down` are no more:
+    * a standby resource is `up` or `down` as the others, its `standby` flag
+      saying the rest;
+    * a resource is `standby` in a passive role, as a drbd secondary, alone
+      for now;
+    * an instance, and a group of its resources, is `standby` with its
+      standby resources up and the others down, and `down` with all of them
+      down. `om mon` still shows in red, `x`, an instance down with a standby
+      resource down.
+* **A started instance with a drbd secondary is warn, and the daemon restarts the
+  drbd**, which promotes it. It read `up`, as a secondary and a primary both
+  said `stdby up`. The daemon leaves it alone while a peer has it primary, as
+  in a live move, and while the instance has nothing running but its standby
+  resources, as during a stop.
+* **An instance down with a drbd primary is warn.** It read `stdby up`, as the
+  ones with a secondary, which drbd refuses to promote meanwhile. A primary
+  counts as a resource up that is not standby: an instance of nothing else is
+  `up` with it. A start asked of a failover object goes to the instance having
+  the primary, and a stop makes it secondary. The daemon does not start by
+  itself a failover object in `warn`, as before.
+
+  **Upgrade:** the data format level of the nodes goes to 3. During the upgrade
+  of a cluster, the nodes upgraded and the others ignore each other: the ha
+  orchestration of the objects they share is paused, and their orchestrations
+  are refused. Upgrade all the nodes in one go, as `om cluster update pkg` does,
+  the collector and the web interface first: a collector before this change
+  refuses the new status. A script, a monitoring probe or an event filter
+  reading `stdby up` or `stdby down` reads `standby` and `down` for an instance,
+  and `up` and `down`, with the `standby` field, for a resource. In a
+  `*_requires` keyword, `stdby up` still means a standby resource up, or a
+  drbd secondary, and `stdby down` one down.
 
 ### Fixed
+
+* **A hard affinity reads an instance up with standby resources as up**, and a
+  hard anti affinity one on standby as not running, whether the status is read
+  from the cache or evaluated by the start.
+
+* **A resource provisioned on a running instance with standby resources stays
+  started**, as on any running instance: the provision took the instance for
+  a stopped one, and stopped the resource it had just provisioned.
 
 * **A switch no longer loses the writes a drbd replica did not receive.**
   drbd reads the disk of a secondary `UpToDate` when the replication link is

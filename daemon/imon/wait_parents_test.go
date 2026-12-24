@@ -20,8 +20,7 @@ func TestAParentNotApplicableDoesNotHoldItsChildren(t *testing.T) {
 		status.Undef:         false,
 		status.Down:          true,
 		status.Warn:          true,
-		status.StandbyUp:     true,
-		status.StandbyDown:   true,
+		status.Standby:       true,
 	}
 	for avail, waits := range cases {
 		t.Run(avail.String(), func(t *testing.T) {

@@ -188,7 +188,7 @@ func (t *board) nodesWith(fn func(instance.States) bool) []string {
 
 func (t *board) loadInstanceRows() {
 	t.rows = append(t.rows, row{name: "instance", desc: t.instanceCount(), cells: t.cellsOf(func(s instance.States) string {
-		return t.statusIcon(s.Status.Avail) + t.instanceMarks(s)
+		return t.statusIcon(s.Status.Avail, s.Status.HasStandbyDown()) + t.instanceMarks(s)
 	})})
 	t.rows = append(t.rows, row{name: "  monitor", cells: t.cellsOf(func(s instance.States) string {
 		switch {
@@ -243,12 +243,12 @@ func (t *board) loadInstanceRows() {
 }
 
 // statusIcon is a status of an instance or a resource as the om mon icon
-// says it: O up, X down, o standby up, x standby down, ! warn, / n/a, ?
-// undefined. A down or a standby up is gray where the object runs as many
+// says it: O up, X down, o standby, x down with a standby resource down, !
+// warn, / n/a, ? undefined. A down or a standby is gray where the object runs as many
 // instances as it expects, as on a node of a failover object running
 // elsewhere, which is no issue, even with more instances up than allowed,
 // which a note says, and red where it misses instances.
-func (t *board) statusIcon(st status.T) string {
+func (t *board) statusIcon(st status.T, isStandbyDown bool) string {
 	issue := func(icon string) string {
 		if t.hasExpectedInstances() {
 			return rawconfig.Colorize.Secondary(icon)
@@ -256,14 +256,15 @@ func (t *board) statusIcon(st status.T) string {
 		return rawconfig.Colorize.Error(icon)
 	}
 	switch st {
-	case status.Up, status.StandbyUpWithUp:
+	case status.Up:
 		return rawconfig.Colorize.Optimal("O")
 	case status.Down:
+		if isStandbyDown {
+			return rawconfig.Colorize.Error("x")
+		}
 		return issue("X")
-	case status.StandbyUp, status.StandbyUpWithDown:
+	case status.Standby:
 		return issue("o")
-	case status.StandbyDown:
-		return rawconfig.Colorize.Error("x")
 	case status.Warn:
 		return rawconfig.Colorize.Warning("!")
 	case status.NotApplicable:
@@ -478,7 +479,7 @@ func (t *board) loadResourceRow(prefix, rid, typ string, get func(instance.State
 		if !ok {
 			return rawconfig.Colorize.Secondary("·")
 		}
-		st := t.statusIcon(rs.Status)
+		st := t.statusIcon(rs.Status, rs.IsStandby && rs.Status == status.Down)
 		markers := make([]string, 0)
 		for _, e := range rs.Log {
 			markers = append(markers, t.noteOf(rid, s.Node.Name, e).placeholder())
@@ -716,9 +717,9 @@ func mixedStates(st instance.Status) string {
 			if state == status.Down {
 				unsynced = append(unsynced, rid)
 			}
-		case state == status.Up || state == status.StandbyUp:
+		case state == status.Up || state == status.Standby:
 			up = append(up, rid)
-		case state == status.Down || state == status.StandbyDown:
+		case state == status.Down:
 			down = append(down, rid)
 		case state == status.Warn:
 			warn = append(warn, rid)

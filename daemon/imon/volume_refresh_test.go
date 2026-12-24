@@ -20,10 +20,10 @@ import (
 func TestAVolumeChangeRefreshesItsConsumer(t *testing.T) {
 	vol := naming.Path{Kind: naming.KindVol, Name: "v1"}
 	volStatus := instance.Status{
-		Avail:   status.StandbyUp,
-		Overall: status.StandbyUp,
+		Avail:   status.Standby,
+		Overall: status.Standby,
 		Resources: instance.ResourceStatuses{
-			"disk#1": resource.Status{Status: status.StandbyUp},
+			"disk#1": resource.Status{Status: status.Standby},
 		},
 	}
 	m := &Manager{
@@ -40,7 +40,7 @@ func TestAVolumeChangeRefreshesItsConsumer(t *testing.T) {
 	assert.False(t, m.eventRefreshScheduled, "the vol status was evaluated again, unchanged")
 
 	volStatus.Resources = instance.ResourceStatuses{
-		"disk#1": resource.Status{Status: status.StandbyUp, StartBlocker: &resource.StartBlocker{Reason: "disk Outdated", Resync: true}},
+		"disk#1": resource.Status{Status: status.Standby, StartBlocker: &resource.StartBlocker{Reason: "disk Outdated", Resync: true}},
 	}
 	m.onVolumeInstanceStatusUpdated(&msgbus.InstanceStatusUpdated{Path: vol, Node: "n2", Value: volStatus})
 	assert.False(t, m.eventRefreshScheduled, "a peer instance of the vol is not relayed")

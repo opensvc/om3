@@ -170,7 +170,7 @@ func update(m *Manager, c *msgbus.InstanceStatusUpdated) {
 
 // scopedStandbyIP is the shape that showed the resource status cannot decide:
 // a failover object whose ipaddr is scoped, carried by a standby resource, so
-// every node reports a different address and every one of them is "stdby up".
+// every node reports a different address and every one of them is up.
 func scopedStandbyIP(avail status.T, addr string) *msgbus.InstanceStatusUpdated {
 	return &msgbus.InstanceStatusUpdated{
 		Path: naming.Path{Name: "svc11", Namespace: "root", Kind: naming.KindSvc},
@@ -178,7 +178,7 @@ func scopedStandbyIP(avail status.T, addr string) *msgbus.InstanceStatusUpdated 
 			Avail: avail,
 			Resources: instance.ResourceStatuses{
 				"ip#0": resource.Status{
-					Status:    status.StandbyUp,
+					Status:    status.Up,
 					IsStandby: true,
 					Info:      map[string]any{resource.IPAddrInfoKey: addr},
 				},

@@ -29,7 +29,7 @@ func TestIsWriting(t *testing.T) {
 	assert.True(t, IsWriting(with(map[string]resource.Status{"container#1": {Status: status.Warn}})))
 	assert.True(t, IsWriting(with(map[string]resource.Status{"share#1": {Status: status.Up}})))
 	assert.True(t, IsWriting(with(map[string]resource.Status{"app#1": {Status: status.NotApplicable}})), "an app saying nothing may write")
-	assert.False(t, IsWriting(with(map[string]resource.Status{"app#1": {Status: status.StandbyUp, IsStandby: true}})), "a standby app runs on every node")
+	assert.False(t, IsWriting(with(map[string]resource.Status{"app#1": {Status: status.Up, IsStandby: true}})), "a standby app runs on every node")
 	assert.False(t, IsWriting(with(map[string]resource.Status{"app#1": {Status: status.Up, IsDisabled: true}})))
 }
 

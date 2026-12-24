@@ -77,7 +77,7 @@ func TestCheckStopToChange(t *testing.T) {
 	assert.NoError(t, CheckStopToChange(p.Kind, nil, edited, up), "an object created changes nothing")
 
 	removed := cfgOf("[DEFAULT]\nnodes = node1\n[env]\nd = a\n")
-	for _, st := range []status.T{status.Down, status.StandbyDown, status.NotApplicable} {
+	for _, st := range []status.T{status.Down, status.NotApplicable} {
 		assert.NoError(t, CheckStopToChange(p.Kind, from, removed, statuses(map[string]status.T{"node1": st})), st.String())
 	}
 	assert.ErrorIs(t, CheckStopToChange(p.Kind, from, removed, statuses(map[string]status.T{"node1": status.Warn})), ErrStopToChange, "a resource warning holds what it holds")
@@ -93,7 +93,7 @@ func TestCheckStopToChange(t *testing.T) {
 	}}}
 	assert.NoError(t, CheckStopToChange(p.Kind, from, removed, misconfigured))
 	assert.NotContains(t, CheckStopToChange(p.Kind, from, removed, up).Error(), "force", "a resource up is stopped first")
-	assert.ErrorContains(t, CheckStopToChange(p.Kind, from, removed, statuses(map[string]status.T{"node1": status.Down, "node2": status.StandbyUp})), "stdby up on node2")
+	assert.ErrorContains(t, CheckStopToChange(p.Kind, from, removed, statuses(map[string]status.T{"node1": status.Down, "node2": status.Standby})), "standby on node2")
 }
 
 // A task holds something on a node while it runs, which its stop ends: its

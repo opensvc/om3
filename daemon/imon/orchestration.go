@@ -209,7 +209,7 @@ func (t *Manager) setWaitChildren() bool {
 	}
 	for relation, availStatus := range children {
 		reason := ""
-		if !availStatus.Is(status.Down, status.StandbyDown, status.StandbyUp, status.Undef, status.NotApplicable) {
+		if !availStatus.Is(status.Down, status.Standby, status.Undef, status.NotApplicable) {
 			reason = fmt.Sprintf("avail status is %s", availStatus)
 		} else if teardown {
 			reason = childInstanceProvisioned(relation)

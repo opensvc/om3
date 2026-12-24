@@ -498,6 +498,17 @@ func (t *Status) IsEncapFlag() string {
 	return "."
 }
 
+// StandsBy says the resource counts as a standby one in the status of its
+// instance: it is meant to be up with the instance down.
+//
+// A drbd is so as a secondary only. A primary has the active role, which no
+// peer can take meanwhile: with the instance down it is an anomaly, as any
+// other resource left up, and with nothing else in the instance it is what
+// being up is.
+func (t Status) StandsBy() bool {
+	return t.IsStandby && !(t.Type == "disk.drbd" && t.Status == status.Up)
+}
+
 // IsStandbyFlag returns a one character representation of the IsStandby state.
 func (t *Status) IsStandbyFlag() string {
 	if t.IsStandby {
@@ -1539,14 +1550,6 @@ func evalStatus(ctx context.Context, r Driver) (status.T, error) {
 					r.StatusLog().Warn("unmanaged start")
 				}
 			}
-			if r.IsStandby() {
-				switch {
-				case s == status.Up:
-					s = status.StandbyUp
-				case s == status.Down:
-					s = status.StandbyDown
-				}
-			}
 		}
 	}
 	if rid := r.StandbyFor(); rid != "" {
@@ -2117,7 +2120,7 @@ func (t Files) Lookup(name string) (File, bool) {
 // it is made on, while it is up, by the paths they are named by and the
 // devices these resolve to: a configuration names a device by any of them.
 func getRuntimeHolds(ctx context.Context, r Driver, st status.T) Holds {
-	if !st.Is(status.Up, status.StandbyUp) {
+	if !st.Is(status.Up, status.Standby) {
 		return nil
 	}
 	devs := make(device.L, 0)

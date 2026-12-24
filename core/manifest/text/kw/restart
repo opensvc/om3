@@ -1,6 +1,8 @@
 The daemon will try to restart a resource if:
 
-* The resource is `down`, `stdby down` or `warn`.
+* The resource is `down` or `warn`, or `standby` on an instance started and
+  running, as a drbd demoted to secondary there, unless a peer has it in the
+  active role.
 
 * The instance has `local_expect=started` in its daemon monitor data, which
   means the daemon considers this instance is and should remain started.

@@ -9,45 +9,46 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/core/status"
 )
 
-// A vol on standby disks, as one of the drbd pool, is standby up with up once
-// its filesystem is mounted: its paths are there, as the ones of a vol up.
-// With its filesystem not mounted, they are not.
+// A resource in a passive role holds its device, as a secondary drbd. A volume
+// is standby with its filesystem not mounted: its paths are not there.
 func TestAccessible(t *testing.T) {
 	for avail, want := range map[status.T]bool{
-		status.Up:                true,
-		status.NotApplicable:     true,
-		status.StandbyUp:         true,
-		status.StandbyUpWithUp:   true,
-		status.StandbyUpWithDown: false,
-		status.StandbyDown:       false,
-		status.Down:              false,
-		status.Warn:              false,
-		status.Undef:             false,
+		status.Up:            true,
+		status.NotApplicable: true,
+		status.Standby:       true,
+		status.Down:          false,
+		status.Warn:          false,
+		status.Undef:         false,
 	} {
-		assert.Equal(t, want, accessible(avail), avail.String())
+		assert.Equal(t, want, accessible(fakeResource{}, avail), avail.String())
 	}
+	assert.False(t, accessible(fakeVolume{}, status.Standby), "a volume standby")
+	assert.True(t, accessible(fakeVolume{}, status.Up), "a volume up")
 }
 
-// The error says the standby states apart, rather than the string of up a
-// standby up with up has, which would contradict it.
-func TestErrAccessSaysTheStandbyStatesApart(t *testing.T) {
-	assert.Equal(t, "resource is not accessible: volume#0 is avail stdby up with its other resources down",
-		ErrAccess{RID: "volume#0", Avail: status.StandbyUpWithDown}.Error())
+func TestErrAccessSaysTheAvail(t *testing.T) {
+	assert.Equal(t, "resource is not accessible: volume#0 is avail standby",
+		ErrAccess{RID: "volume#0", Avail: status.Standby}.Error())
 	assert.Equal(t, "vol is not accessible: test/vol/data is avail down",
 		ErrAccess{Path: naming.Path{Namespace: "test", Kind: naming.KindVol, Name: "data"}, Avail: status.Down}.Error())
 }
 
-// A volume resource of a vol on the drbd pool is standby up with up once
-// started: a container mounts a path in it, and refuses one in it while its
-// filesystem is not mounted.
+type fakeVolume struct{ fakeResource }
+
+func (fakeVolume) Volume() (object.Vol, error) { return nil, errors.New("no vol") }
+
+// A container mounts a path in a volume up, and refuses one in a volume
+// standby, as the one of a drbd pool on a passive node: its filesystem is not
+// mounted.
 func TestResolveAVolumeOnStandbyDisks(t *testing.T) {
 	ctx := context.Background()
 	o := fakeObject{
-		"volume#0": fakeResource{head: "/srv/vm-data.test.vol.c1", avail: status.StandbyUpWithUp},
-		"volume#1": fakeResource{head: "/srv/vm-cfg.test.vol.c1", avail: status.StandbyUpWithDown},
+		"volume#0": fakeVolume{fakeResource{head: "/srv/vm-data.test.vol.c1", avail: status.Up}},
+		"volume#1": fakeVolume{fakeResource{head: "/srv/vm-cfg.test.vol.c1", avail: status.Standby}},
 	}
 	got, err := Resolve(ctx, "volume#0:/d", "test", o)
 	require.NoError(t, err)
@@ -56,5 +57,5 @@ func TestResolveAVolumeOnStandbyDisks(t *testing.T) {
 	_, err = Resolve(ctx, "volume#1:/d", "test", o)
 	var errAccess ErrAccess
 	require.True(t, errors.As(err, &errAccess), "the filesystem is not mounted: %v", err)
-	assert.ErrorContains(t, err, "stdby up with its other resources down")
+	assert.ErrorContains(t, err, "is avail standby")
 }

@@ -20,13 +20,7 @@ func Sprint(t status.T, colorize *palette.ColorPaletteFunc) string {
 		c = colorize.Secondary
 	case status.Undef:
 		c = colorize.Secondary
-	case status.StandbyUp:
-		c = colorize.Optimal
-	case status.StandbyDown:
-		c = colorize.Error
-	case status.StandbyUpWithUp:
-		c = colorize.Optimal
-	case status.StandbyUpWithDown:
+	case status.Standby:
 		c = colorize.Optimal
 	}
 	return c(t.String())

@@ -227,35 +227,42 @@ func overallContribution(group driver.Group, s status.T) status.T {
 	}
 }
 
-// addStatusGroup adds the status of a resource of group to the status of
-// its group. The optional resources count too, as the group says what its
-// resources are. A disabled resource, or one tagged nostatus, is n/a and adds
-// nothing, as to the avail status, but the group is said, n/a, as the
-// instance has resources of it. So does a resource whose configuration is
-// in error, which is undef.
-func addStatusGroup(data *instance.Status, group driver.Group, s status.T) {
-	groupStatus, ok := data.StatusGroup[group.String()]
+// statusGroups aggregates the status of the resources of an instance by
+// group.
+type statusGroups map[driver.Group]*status.Aggregate
+
+// add adds the status of a resource of group to the status of its group. The
+// optional resources count too, as the group says what its resources are. A
+// disabled resource, or one tagged nostatus, is n/a and adds nothing, as to
+// the avail status, but the group is said, n/a, as the instance has
+// resources of it. So does a resource whose configuration is in error, which
+// is undef.
+func (t statusGroups) add(group driver.Group, s status.T, isStandby bool) {
+	agg, ok := t[group]
 	if !ok {
-		groupStatus = status.NotApplicable
+		agg = &status.Aggregate{}
+		agg.Add(status.NotApplicable, false)
+		t[group] = agg
 	}
-	groupStatus.Add(overallContribution(group, s))
-	data.StatusGroup[group.String()] = groupStatus
+	agg.Add(overallContribution(group, s), isStandby)
 }
 
-// promoteStandbyGroups says up the groups of standby resources up of an
-// instance up: a group holding only standby resources, as the disks a
-// standby node keeps active, is up with the rest of the instance, which the
-// avail status says up too, and stays stdby up on an instance whose other
-// resources are down. v2 said the same.
-func promoteStandbyGroups(data *instance.Status) {
-	if data.Avail != status.StandbyUpWithUp {
-		return
-	}
-	for group, s := range data.StatusGroup {
-		if s == status.StandbyUp {
-			data.StatusGroup[group] = status.Up
+// statuses returns the status of each group, by group name, in an instance of
+// status avail.
+//
+// A group holding only standby resources, as the disks a standby node keeps
+// active, is up with the rest of an instance up, and standby on one whose
+// other resources are down. v2 said the same.
+func (t statusGroups) statuses(avail status.T) map[string]status.T {
+	m := make(map[string]status.T, len(t))
+	for group, agg := range t {
+		s := agg.Status()
+		if s == status.Standby && avail == status.Up {
+			s = status.Up
 		}
+		m[group.String()] = s
 	}
+	return m
 }
 
 func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, monitoredOnly bool) error {
@@ -280,29 +287,25 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 	if !monitoredOnly {
 		data.Resources = make(instance.ResourceStatuses)
 	}
-	data.StatusGroup = make(map[string]status.T)
+	var avail, overall status.Aggregate
+	groups := make(statusGroups)
 	doResourceStatus := func(group driver.Group, resourceStatus resource.Status) {
-		addStatusGroup(data, group, resourceStatus.Status)
+		groups.add(group, resourceStatus.Status, resourceStatus.StandsBy())
 		if tm := resourceStatus.OutdatedAt; !tm.IsZero() && (data.OutdatedAt.IsZero() || tm.Before(data.OutdatedAt)) {
 			data.OutdatedAt = tm
 		}
 		if tm := resourceStatus.RPOBreachedAt; !tm.IsZero() && (data.RPOBreachedAt.IsZero() || tm.Before(data.RPOBreachedAt)) {
 			data.RPOBreachedAt = tm
 		}
-		data.Overall.Add(overallContribution(group, resourceStatus.Status))
-		if !resourceStatus.IsOptional {
-			switch group {
-			case driver.GroupSync:
-			case driver.GroupTask:
-			default:
-				data.Avail.Add(resourceStatus.Status)
-			}
+		overall.Add(overallContribution(group, resourceStatus.Status), resourceStatus.StandsBy())
+		if !resourceStatus.IsOptional && instance.CountsInAvail(group) {
+			avail.Add(resourceStatus.Status, resourceStatus.StandsBy())
 		}
 		data.Provisioned.Add(resourceStatus.IsProvisioned.State)
 		for _, entry := range resourceStatus.Log {
 			switch entry.Level {
 			case resource.WarnLevel, resource.ErrorLevel:
-				data.Overall.Add(status.Warn)
+				overall.Add(status.Warn, false)
 				break
 			}
 		}
@@ -337,7 +340,7 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 			// The resource is undef and adds nothing, as to the avail
 			// status, but its group is said, as the instance has
 			// resources of it.
-			addStatusGroup(data, r.ID().DriverGroup(), resourceStatus.Status)
+			groups.add(r.ID().DriverGroup(), resourceStatus.Status, false)
 			mu.Unlock()
 			return nil
 		}
@@ -365,7 +368,7 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 		// the status was read: see SetProvisionedFoundSince.
 		if resourceStatus.IsProvisioned.State == provisioned.False {
 			switch resourceStatus.Status {
-			case status.Up, status.StandbyUp:
+			case status.Up, status.Standby:
 				if ok, _ := resource.SetProvisionedFoundSince(ctx, r, flagBefore); ok {
 					resourceStatus.IsProvisioned.State = provisioned.True
 				}
@@ -377,7 +380,7 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 			return err
 		} else if len(encapNodes) > 0 {
 			if encapContainer, ok := r.(resource.Encaper); ok {
-				if resourceStatus.Status.Is(status.Up, status.StandbyUp) {
+				if resourceStatus.Status.Is(status.Up, status.Standby) {
 					if encapInstanceStatus, err = t.resourceStatusEvalEncap(ctx, encapContainer, false); err != nil {
 						log := resource.NewStatusLog(resourceStatus.Log...)
 						log.Error("%s", err)
@@ -420,6 +423,7 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 		resourceID, _ := resourceid.Parse(rid)
 		doResourceStatus(resourceID.DriverGroup(), resourceStatus)
 	}
+	data.Avail, data.Overall = avail.Status(), overall.Status()
 	// No resource contributed to the aggregated status when the object has no
 	// resources at all, or when all its resources are excluded from the
 	// aggregation, like the task and sync ones for avail. Report not
@@ -430,7 +434,7 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 	if data.Overall == status.Undef {
 		data.Overall = status.NotApplicable
 	}
-	promoteStandbyGroups(data)
+	data.StatusGroup = groups.statuses(data.Avail)
 	sb.Post("avail", data.Avail, false)
 	sb.Post("overall", data.Overall, false)
 	mu.Unlock()
@@ -551,7 +555,7 @@ func (t *actor) resourceStatusEvalEncap(ctx context.Context, encapContainer reso
 	encapInstanceStatus := instance.EncapStatus{
 		Hostname: hostname,
 		Status:   encapInstanceStates.Status,
-	}
+	}.FromOldAgent()
 	return &encapInstanceStatus, nil
 }
 

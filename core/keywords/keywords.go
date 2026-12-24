@@ -257,7 +257,7 @@ const (
 
 	// ReferencesRequires is the shape of the value of a *_requires keyword,
 	// naming resources each followed by the states it requires them in, as
-	// "ip#0 fs#0(down,stdby down)".
+	// "ip#0 fs#0(down,n/a)".
 	ReferencesRequires = "requires"
 )
 

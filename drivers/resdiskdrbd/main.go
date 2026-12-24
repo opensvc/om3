@@ -505,7 +505,7 @@ func (t *T) Status(ctx context.Context) status.T {
 	case "Primary":
 		return status.Up
 	case "Secondary":
-		return status.StandbyUp
+		return status.Standby
 	default:
 		t.StatusLog().Warn("unexpected drbd resource %s role: %s", t.Res, role)
 		return status.Warn

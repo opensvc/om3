@@ -276,7 +276,7 @@ func (t *actor) abortStartAffinity(ctx context.Context) (err error) {
 			return fmt.Errorf("hard affinity object %s status: %w", p, err)
 		}
 		switch instanceStatus.Avail {
-		case status.Up, status.StandbyUpWithUp:
+		case status.Up:
 		case status.NotApplicable:
 		default:
 			return fmt.Errorf("hard affinity with %s is not satisfied (currently %s). use --force-affinity to start anyway", p, instanceStatus.Avail)
@@ -297,8 +297,7 @@ func (t *actor) abortStartAffinity(ctx context.Context) (err error) {
 		}
 		switch instanceStatus.Avail {
 		case status.Down:
-		case status.StandbyUp:
-		case status.StandbyDown:
+		case status.Standby:
 		case status.NotApplicable:
 		default:
 			return fmt.Errorf("hard anti affinity with %s is not satisfied (currently %s). use --force-affinity to start anyway", p, instanceStatus.Avail)
@@ -329,7 +328,7 @@ func (t *actor) abortStartDrivers(ctx context.Context, resources resource.Driver
 		}
 
 		currentState := sb.Get(r.RID())
-		if currentState.Is(status.Up, status.StandbyUp) {
+		if currentState.Is(status.Up, status.Standby) {
 			continue
 		}
 		resourcesToDo = append(resourcesToDo, r)
@@ -362,12 +361,10 @@ func instanceStatusIcon(avail, overall status.T) string {
 		a = "/"
 	case status.Up:
 		a = "O"
-	case status.StandbyUp:
+	case status.Standby:
 		a = "o"
 	case status.Down:
 		a = "X"
-	case status.StandbyDown:
-		a = "x"
 	case status.Warn:
 		a = "!"
 	}
@@ -678,7 +675,7 @@ func (t *actor) doAction(ctx context.Context, fn resourceset.DoFunc) error {
 			return nil
 		}
 		sb := statusbus.FromContext(ctx)
-		if !sb.Get(r.RID()).Is(status.Up, status.StandbyUp) {
+		if !sb.Get(r.RID()).Is(status.Up, status.Standby) {
 			return nil
 		}
 		err := doEncap(ctx, r)
@@ -964,13 +961,13 @@ func (t *actor) postStartStopStatusEval(ctx context.Context) error {
 	switch action.Name {
 	case "stop":
 		switch instStatus.Avail {
-		case status.Down, status.StandbyUp, status.StandbyUpWithDown, status.NotApplicable, status.StandbyDown:
+		case status.Down, status.Standby, status.NotApplicable:
 		default:
 			return fmt.Errorf("the stop action returned no error but end avail status is %s", instStatus.Avail)
 		}
 	case "start":
 		switch instStatus.Avail {
-		case status.Up, status.NotApplicable, status.StandbyUpWithUp:
+		case status.Up, status.NotApplicable:
 		default:
 			return fmt.Errorf("the start action returned no error but end avail status is %s", instStatus.Avail)
 		}

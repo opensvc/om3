@@ -202,7 +202,7 @@ func TestNoRestartWhileTheInstanceIsTornDown(t *testing.T) {
 		instance.MonitorGlobalExpectDeleted,
 		instance.MonitorGlobalExpectFrozen,
 	} {
-		m := newRestartTestManager(status.StandbyDown, status.Down)
+		m := newRestartTestManager(status.Down, status.Down)
 		m.state.GlobalExpect = globalExpect
 		m.standbyResourceOrchestrate.log = m.log
 		m.regularResourceOrchestrate.log = m.log
@@ -224,7 +224,7 @@ func TestNoRestartWhileTheInstanceIsTornDown(t *testing.T) {
 // unprovision of a purge, is dropped: its start would replace the state of
 // that action, whose end would be lost.
 func TestARestartFiringDuringAnotherActionIsDropped(t *testing.T) {
-	m := newRestartTestManager(status.StandbyDown, status.Down)
+	m := newRestartTestManager(status.Down, status.Down)
 	m.standbyResourceOrchestrate.log = m.log
 	for _, state := range []instance.MonitorState{instance.MonitorStateUnprovisionProgress, instance.MonitorStateWaitChildren} {
 		m.state.State = state
@@ -238,7 +238,7 @@ func TestARestartFiringDuringAnotherActionIsDropped(t *testing.T) {
 // A restart dropped before it ran gives back the retry its scheduling took:
 // a resource down after a freeze keeps the restarts it had.
 func TestADroppedRestartGivesBackItsRetry(t *testing.T) {
-	m := newRestartTestManager(status.StandbyDown, status.Down)
+	m := newRestartTestManager(status.Down, status.Down)
 	m.standbyResourceOrchestrate.log = m.log
 	m.regularResourceOrchestrate.log = m.log
 	m.state.Resources = instance.ResourceMonitors{}
@@ -301,7 +301,7 @@ func TestAResourceNotProvisionedIsNotRestarted(t *testing.T) {
 	m.standbyResourceOrchestrate.scheduled = make(map[string]bool)
 	rcfg := &instance.ResourceConfig{IsMonitored: true, IsStandby: true, Restart: 2}
 	rmon := &instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 2}}
-	down := resource.Status{Status: status.StandbyDown, IsProvisioned: resource.ProvisionStatus{State: provisioned.False}}
+	down := resource.Status{Status: status.Down, IsProvisioned: resource.ProvisionStatus{State: provisioned.False}}
 	needRestart, needMonitorAction, err := m.orchestrateResourcePlan("disk#1", rcfg, rmon, down, false)
 	assert.NoError(t, err)
 	assert.False(t, needRestart)
@@ -335,7 +335,7 @@ func newStandbyRestartTestManager(peer status.T, localExpect instance.MonitorLoc
 	m.state.Resources.Set("app#1", instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 1}})
 	local := m.instStatus["node1"]
 	local.Resources = instance.ResourceStatuses{
-		"disk#1": resource.Status{Status: status.StandbyDown, IsStandby: true},
+		"disk#1": resource.Status{Status: status.Down, IsStandby: true},
 		"app#1":  resource.Status{Status: status.Down},
 	}
 	m.instStatus["node1"] = local

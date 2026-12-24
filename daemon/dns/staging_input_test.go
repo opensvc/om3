@@ -97,8 +97,8 @@ func TestTheRecordsAreTheOnesOfTheStatusesHeld(t *testing.T) {
 		{Name: "b", Namespace: "ns1", Kind: naming.KindSvc},
 	}
 	nodes := []string{"node1", "node2", "node3"}
-	avails := []status.T{status.Up, status.Down, status.Warn, status.StandbyUp}
-	rstatuses := []status.T{status.Up, status.Down, status.StandbyUp, status.Warn}
+	avails := []status.T{status.Up, status.Down, status.Warn, status.Standby}
+	rstatuses := []status.T{status.Up, status.Down, status.Standby, status.Warn}
 	addr := func() string { return fmt.Sprintf("10.100.0.%d", 1+rnd.Intn(3)) }
 	held := make(map[stateKey]*msgbus.InstanceStatusUpdated)
 	for i := 0; i < 3000; i++ {
