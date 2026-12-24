@@ -114,6 +114,26 @@ func provisionedFileModTime(t Driver) time.Time {
 	return file.ModTime(provisionedFile(t))
 }
 
+// cachedProvisionStatus returns the provisioned state of the resource read
+// from its flag file only: it runs no command of the driver. The state is
+// undef when the resource has no flag file yet, or when the flag file can
+// not be read. The state is n/a when the resource is disabled or has no
+// provisioned state.
+func cachedProvisionStatus(t Driver) ProvisionStatus {
+	var data ProvisionStatus
+	switch {
+	case t.IsDisabled(), !hasProvisionedState(t):
+		data.State = provisioned.NotApplicable
+	default:
+		if v, err := getProvisionedValue(t); err == nil {
+			data.State = provisioned.FromBool(v)
+		}
+	}
+	data.Mtime = provisionedFileModTime(t)
+	data.Recorded = ProvisionRecorded(t)
+	return data
+}
+
 // getProvisionStatus returns the resource provisioned state from the on-disk cache and its
 // state change time.
 func getProvisionStatus(ctx context.Context, t Driver) ProvisionStatus {

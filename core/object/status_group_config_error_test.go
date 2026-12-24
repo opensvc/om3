@@ -2,6 +2,7 @@ package object
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -52,14 +53,14 @@ func TestTheGroupOfAResourceInConfigurationErrorIsSaid(t *testing.T) {
 			ctx, stop := statusbus.WithContext(ctx, p)
 			defer stop()
 			var data instance.Status
-			require.NoError(t, a.resourceStatusEval(ctx, &data, false))
+			require.NoError(t, errors.Join(a.resourceStatusEval(ctx, &data, false)), "the evaluation fails or reaches a deadline")
 			require.Contains(t, data.Resources, "fs#1")
 			assert.Equal(t, status.Undef, data.Resources["fs#1"].Status)
 			assert.NotEmpty(t, data.Resources["fs#1"].Log, "the configuration error is in the resource log")
 			assert.Equal(t, tc.want, data.StatusGroup)
 			assert.Equal(t, tc.avail, data.Avail)
 			// The monitored-only pass says the same groups.
-			require.NoError(t, a.resourceStatusEval(ctx, &data, true))
+			require.NoError(t, errors.Join(a.resourceStatusEval(ctx, &data, true)), "the evaluation fails or reaches a deadline")
 			assert.Equal(t, tc.want, data.StatusGroup)
 		})
 	}

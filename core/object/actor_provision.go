@@ -151,11 +151,27 @@ func runningBeforeProvision(before instance.Status) bool {
 
 // lockedStatusBeforeProvision evaluates the status of the instance, all its
 // resources, before a provision changes it.
+//
+// The evaluation is limited to status_timeout, as every status evaluation.
+// It runs under the lock of the provision action, and takes no status
+// lock: its duration counts from its start.
+// It fails when it reaches a deadline before it reads all the statuses: the
+// provision then can not tell which resources were up before it, and would
+// stop at its end a resource that was up.
 func (t *actor) lockedStatusBeforeProvision(ctx context.Context) (instance.Status, error) {
 	ctx = actioncontext.WithProps(ctx, actioncontext.Status)
 	ctx, stop := statusbus.WithContext(ctx, t.path)
 	defer stop()
-	return t.lockedStatusEval(ctx)
+	ctx, cancel := t.withStatusTimeout(ctx)
+	defer cancel()
+	data, cut, err := t.lockedStatusEval(ctx)
+	if err != nil {
+		return data, err
+	}
+	if cut != nil {
+		return data, fmt.Errorf("the status before the provision was not read: %w", cut)
+	}
+	return data, nil
 }
 
 // lockedProvisionStop stops what a provision started on an instance it found

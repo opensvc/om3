@@ -52,11 +52,32 @@ func (t *actor) MonitorStatus(ctx context.Context) (instance.Status, error) {
 }
 
 // Status returns the service status dataset
+//
+// When ctx has already ended, Status evaluates nothing, and writes nothing.
+// An evaluation with an ended ctx reads no resource, and writes a status
+// with every resource undef. A caller can read the status of an object with
+// the context of another one, as the vpath of a volume or the vol driver
+// do: a plain read must not write such a cut status on that object. Status
+// then returns:
+//   - the last status written, when it is not outdated: Status returns it
+//     with a live ctx too;
+//   - the error of ctx, when the last status written is outdated, as older
+//     than the configuration, or does not load: the caller, as the vpath
+//     of a volume that checks the volume is up, must not act on an old
+//     status.
 func (t *actor) Status(ctx context.Context) (instance.Status, error) {
 	var (
 		data instance.Status
 		err  error
 	)
+	if err := ctx.Err(); err != nil {
+		if !t.statusDumpOutdated() {
+			if data, loadErr := t.statusLoad(); loadErr == nil {
+				return data, nil
+			}
+		}
+		return instance.Status{}, err
+	}
 	ctx = actioncontext.WithProps(ctx, actioncontext.Status)
 	ctx, stop := statusbus.WithContext(ctx, t.path)
 	defer stop()
@@ -86,25 +107,52 @@ func (t *actor) postActionStatusEval(ctx context.Context) {
 // action, dated after the status the action closed on. A stop is undone that
 // way, the instance reported up with nothing running, and every later refresh
 // reads that status back, until a full one.
+//
+// The evaluation is limited to status_timeout: see statusEval.
 func (t *actor) monitorStatusEval(ctx context.Context) (instance.Status, error) {
 	unlock, err := t.lockStatus(ctx)
 	if err != nil {
 		return instance.Status{}, err
 	}
 	defer unlock()
+	ctx, cancel := t.withStatusTimeout(ctx)
+	defer cancel()
 	data, err := t.statusLoad()
 	if err != nil {
-		return t.lockedStatusEval(ctx)
+		data, _, err = t.lockedStatusEval(ctx)
+		return data, err
 	}
-	return t.lockedMonitorStatusEval(ctx, data)
+	data, _, err = t.lockedMonitorStatusEval(ctx, data)
+	return data, err
 }
 
+// statusEval evaluates the instance status under the status lock.
+//
+// The evaluation is limited to status_timeout, counted from the moment the
+// lock is taken. Without this limit, a status command that never returns
+// keeps the lock forever: for example, a docker command waits on an engine
+// that does not respond. At the deadline, the status is still written: see
+// statusDeadline.
+//
+// An action sets post_action_status_timeout on the evaluation that closes
+// it. Both deadlines then exist, and the earlier one applies.
 func (t *actor) statusEval(ctx context.Context) (instance.Status, error) {
+	data, _, err := t.statusEvalCut(ctx)
+	return data, err
+}
+
+// statusEvalCut is statusEval, and also returns the cause of the deadline
+// that the evaluation reached before it read all the statuses, or nil when
+// it read them all. statusEvalCut sets its own deadline, status_timeout,
+// under the one of ctx: a caller can not read that cause from ctx.
+func (t *actor) statusEvalCut(ctx context.Context) (data instance.Status, cut error, err error) {
 	unlock, err := t.lockStatus(ctx)
 	if err != nil {
-		return instance.Status{}, err
+		return instance.Status{}, nil, err
 	}
 	defer unlock()
+	ctx, cancel := t.withStatusTimeout(ctx)
+	defer cancel()
 	return t.lockedStatusEval(ctx)
 }
 
@@ -121,7 +169,11 @@ func (t *actor) setLastStartedAt(data *instance.Status) error {
 	return nil
 }
 
-func (t *actor) lockedMonitorStatusEval(ctx context.Context, data instance.Status) (instance.Status, error) {
+// lockedMonitorStatusEval evaluates the monitored resources, and keeps the
+// status of data for the others. It returns the cause of the deadline that
+// the evaluation reached before it read all the statuses, or nil: see
+// resourceStatusEval.
+func (t *actor) lockedMonitorStatusEval(ctx context.Context, data instance.Status) (instance.Status, error, error) {
 	t.setLastStartedAt(&data)
 	data.UpdatedAt = time.Now()
 	data.ConfigCsum = t.configCsum
@@ -134,23 +186,26 @@ func (t *actor) lockedMonitorStatusEval(ctx context.Context, data instance.Statu
 	data.Overall = status.Undef
 	data.Provisioned = provisioned.Undef
 
-	if err := t.resourceStatusEval(ctx, &data, true); err != nil {
-		return data, fmt.Errorf("resource status eval: %w", err)
+	cut, err := t.resourceStatusEval(ctx, &data, true)
+	if err != nil {
+		return data, nil, fmt.Errorf("resource status eval: %w", err)
 	}
 	if len(data.Resources) == 0 {
 		data.Optional = status.NotApplicable
 	}
 	data.Usage = t.volumeUsage(ctx, data.Avail)
-	var err error
 	data.Running, err = mergedRunningInfoList(t)
 	if err != nil {
-		return data, fmt.Errorf("merge running resource: %w", err)
+		return data, cut, fmt.Errorf("merge running resource: %w", err)
 	}
 	t.recordWrites(ctx, data)
-	return data, t.statusDump(data)
+	return data, cut, t.statusDump(data)
 }
 
-func (t *actor) lockedStatusEval(ctx context.Context) (instance.Status, error) {
+// lockedStatusEval evaluates all the resources. It returns the cause of the
+// deadline that the evaluation reached before it read all the statuses, or
+// nil: see resourceStatusEval.
+func (t *actor) lockedStatusEval(ctx context.Context) (instance.Status, error, error) {
 	var data instance.Status
 	t.setLastStartedAt(&data)
 	data.UpdatedAt = time.Now()
@@ -158,21 +213,20 @@ func (t *actor) lockedStatusEval(ctx context.Context) (instance.Status, error) {
 	data.FrozenAt = t.Frozen()
 	data.FrozenScope = t.FrozenScope()
 	data.StoppedAt = t.StoppedAt()
-	if err := t.resourceStatusEval(ctx, &data, false); err != nil {
-		return data, fmt.Errorf("resource status eval: %w", err)
+	cut, err := t.resourceStatusEval(ctx, &data, false)
+	if err != nil {
+		return data, nil, fmt.Errorf("resource status eval: %w", err)
 	}
 	if len(data.Resources) == 0 {
 		data.Optional = status.NotApplicable
 	}
 	data.Usage = t.volumeUsage(ctx, data.Avail)
-	var err error
 	data.Running, err = mergedRunningInfoList(t)
 	if err != nil {
-		return data, fmt.Errorf("merge running resource: %w", err)
+		return data, cut, fmt.Errorf("merge running resource: %w", err)
 	}
 	t.recordWrites(ctx, data)
-	err = t.statusDump(data)
-	return data, err
+	return data, cut, t.statusDump(data)
 }
 
 func mergedRunningInfoList(t interface{}) (resource.RunningInfoList, error) {
@@ -258,7 +312,12 @@ func promoteStandbyGroups(data *instance.Status) {
 	}
 }
 
-func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, monitoredOnly bool) error {
+// resourceStatusEval evaluates the status of the resources into data. Its
+// first error is the cause of the deadline that the evaluation reached
+// before it read all the statuses, and nil when it read them all: the
+// status is still written in that case. Its second error fails the
+// evaluation, and no status is written.
+func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, monitoredOnly bool) (error, error) {
 	// The resources are configured once here, and not again before each of
 	// them is evaluated.
 	//
@@ -276,6 +335,15 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 	// they had cached while changing the state is gone. That separation is a
 	// policy, not an optimisation, and it is this call that holds it.
 	t.ConfigureResources()
+
+	// The loop over the resources runs to the end even when ctx ends, so
+	// that every resource has a status and the status is written: see
+	// statusDeadline. The loop context is never canceled, so that the
+	// serial and parallel subsets pass every resource to the callback.
+	// The callback reads each status with ctx, the context of the
+	// evaluation, so that the status commands are killed at the deadline.
+	deadline := newStatusDeadline(t, ctx)
+	loopCtx := context.WithoutCancel(ctx)
 
 	if !monitoredOnly {
 		data.Resources = make(instance.ResourceStatuses)
@@ -309,10 +377,18 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 	}
 	var mu sync.Mutex
 	sb := statusbus.FromContext(ctx)
-	err := t.ResourceSets().Do(ctx, t, "", "status", func(ctx context.Context, r resource.Driver) error {
+	err := t.ResourceSets().Do(loopCtx, t, "", "status", func(_ context.Context, r resource.Driver) error {
 		var (
 			resourceStatus      resource.Status
 			encapInstanceStatus *instance.EncapStatus
+
+			// unknown is set when the status of the resource is not
+			// read before the deadline.
+			unknown bool
+
+			// encapNotRead is set when the status of the encapsulated
+			// instance of the container is not read before the deadline.
+			encapNotRead bool
 		)
 
 		if v, err := t.isEncapNodeMatchingResource(r); err != nil {
@@ -345,25 +421,72 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 		// The flag a found up may answer for is the one before the
 		// status is read.
 		flagBefore := resource.ReadProvisionedFlag(r)
+
+		// The evaluation of the monitored resources keeps the status of
+		// the last evaluation for a resource not monitored, and does not
+		// read it again. It keeps a status undef too, as the one of a
+		// resource that an earlier evaluation did not read before its
+		// deadline: its status command can still block, and a new read
+		// would make each evaluation of the monitored resources wait
+		// until its own deadline. The instance then stays warn: see
+		// keptNotRead. A resource with no status yet, as one added to
+		// the configuration since, is read.
+		var (
+			cached     resource.Status
+			cachedKept bool
+		)
 		if monitoredOnly && !r.IsMonitored() {
 			mu.Lock()
-			resourceStatus = data.Resources[r.RID()]
+			cached, cachedKept = data.Resources[r.RID()]
 			mu.Unlock()
-			sb.Post(r.RID(), resourceStatus.Status, false)
-		} else {
-			resourceStatus = resource.GetStatus(ctx, r)
 		}
 
-		if msg := t.resizeShortfall(ctx, r); msg != "" {
-			log := resource.NewStatusLog(resourceStatus.Log...)
-			log.Warn("%s", msg)
-			resourceStatus.Log = log.Entries()
+		switch {
+		case cachedKept && isNotRead(cached):
+			// The status of the resource is still not read: no
+			// command of its driver runs, as for a resource not read
+			// before the deadline of this evaluation.
+			resourceStatus = cached
+			sb.Post(r.RID(), resourceStatus.Status, false)
+			deadline.keptNotRead()
+			unknown = true
+		case cachedKept:
+			resourceStatus = cached
+			sb.Post(r.RID(), resourceStatus.Status, false)
+		case deadline.done():
+			// The deadline passed before the turn of the resource: its
+			// status is not read, and no command of its driver runs.
+			resourceStatus = deadline.unknown(r)
+			sb.Post(r.RID(), resourceStatus.Status, false)
+			unknown = true
+		default:
+			resourceStatus = resource.GetStatus(ctx, r)
+			if deadline.done() {
+				// The deadline passed while the status was read. A
+				// status command killed at the deadline can make the
+				// driver report down, so the status read is not
+				// trusted.
+				resourceStatus = deadline.unknown(r)
+				sb.Post(r.RID(), resourceStatus.Status, false)
+				unknown = true
+			}
+		}
+
+		// The next steps run commands, and a command fails at once when
+		// ctx has ended. They are skipped for a resource whose status is
+		// not read.
+		if !unknown {
+			if msg := t.resizeShortfall(ctx, r); msg != "" {
+				log := resource.NewStatusLog(resourceStatus.Log...)
+				log.Warn("%s", msg)
+				resourceStatus.Log = log.Entries()
+			}
 		}
 
 		// If the resource is up but the provisioned flag is unset, set
 		// the provisioned flag, unless an action changed the flag while
 		// the status was read: see SetProvisionedFoundSince.
-		if resourceStatus.IsProvisioned.State == provisioned.False {
+		if !unknown && resourceStatus.IsProvisioned.State == provisioned.False {
 			switch resourceStatus.Status {
 			case status.Up, status.StandbyUp:
 				if ok, _ := resource.SetProvisionedFoundSince(ctx, r, flagBefore); ok {
@@ -377,19 +500,55 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 			return err
 		} else if len(encapNodes) > 0 {
 			if encapContainer, ok := r.(resource.Encaper); ok {
-				if resourceStatus.Status.Is(status.Up, status.StandbyUp) {
-					if encapInstanceStatus, err = t.resourceStatusEvalEncap(ctx, encapContainer, false); err != nil {
-						log := resource.NewStatusLog(resourceStatus.Log...)
-						log.Error("%s", err)
-						resourceStatus.Log = log.Entries()
-					}
-				} else {
+				if cachedKept {
+					resourceStatus.Log = withoutEncapNotRead(resourceStatus.Log)
+				}
+				// Only a container whose hostname is in encapnodes runs an
+				// encapsulated instance of the object. The status of the
+				// encapsulated instance of another container is never read,
+				// so it is never marked not read.
+				hasEncap, err := t.Config().IsInEncapNodes(encapContainer.GetHostname())
+				if err != nil {
+					return err
+				}
+				switch {
+				case unknown:
+					// The status of the container is not read, so the
+					// status of its encapsulated instance is not read
+					// either.
+					encapNotRead = hasEncap
+				case !resourceStatus.Status.Is(status.Up, status.StandbyUp):
 					encapInstanceStatus = &instance.EncapStatus{
 						Status: instance.Status{
 							Avail:   status.Down,
 							Overall: status.Down,
 						},
 						Hostname: encapContainer.GetHostname(),
+					}
+				case !hasEncap:
+					// The container runs no encapsulated instance of the
+					// object: there is no status to read.
+				case deadline.done():
+					// The deadline passed after the container status
+					// was read, before the read of its encapsulated
+					// instance. The container keeps its status.
+					encapNotRead = true
+					deadline.encapUnknown(&resourceStatus)
+				default:
+					encapInstanceStatus, err = t.resourceStatusEvalEncap(ctx, encapContainer, false)
+					switch {
+					case deadline.done():
+						// The deadline passed while the status of the
+						// encapsulated instance was read: what was read
+						// of it is not trusted. The container keeps its
+						// status.
+						encapInstanceStatus = nil
+						encapNotRead = true
+						deadline.encapUnknown(&resourceStatus)
+					case err != nil:
+						log := resource.NewStatusLog(resourceStatus.Log...)
+						log.Error("%s", err)
+						resourceStatus.Log = log.Entries()
 					}
 				}
 			}
@@ -398,7 +557,14 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 		mu.Lock()
 		data.Resources[r.RID()] = resourceStatus
 
-		if encapInstanceStatus != nil {
+		switch {
+		case encapNotRead:
+			// Remove the status of the encapsulated instance that the
+			// evaluation of the monitored resources keeps from the last
+			// evaluation: the daemon would plan the restarts of the
+			// encapsulated resources on an old status.
+			delete(data.Encap, r.RID())
+		case encapInstanceStatus != nil:
 			if data.Encap == nil {
 				data.Encap = make(instance.EncapMap)
 			}
@@ -413,6 +579,9 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 		mu.Unlock()
 		return nil
 	})
+	if err := deadline.canceled(); err != nil {
+		return nil, err
+	}
 	mu.Lock()
 	for rid, drv := range t.unsupportedResources() {
 		resourceStatus := unsupportedResourceStatus(drv)
@@ -430,11 +599,12 @@ func (t *actor) resourceStatusEval(ctx context.Context, data *instance.Status, m
 	if data.Overall == status.Undef {
 		data.Overall = status.NotApplicable
 	}
+	cut := deadline.apply(data)
 	promoteStandbyGroups(data)
 	sb.Post("avail", data.Avail, false)
 	sb.Post("overall", data.Overall, false)
 	mu.Unlock()
-	return err
+	return cut, err
 }
 
 func (t *actor) installEncapConfig(ctx context.Context, encapContainer resource.Encaper, configFile string) error {

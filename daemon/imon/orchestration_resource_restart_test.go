@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/node"
@@ -474,4 +475,89 @@ func TestARestartDroppedByAFreezeIsPlannedAgain(t *testing.T) {
 			assert.Equal(t, 0, m.state.Resources.Get("app#1").Restart.Remaining)
 		})
 	}
+}
+
+// A resource whose status is undef, as when the status evaluation reached
+// its deadline before it read the resource, is not restarted, and keeps its
+// restart count: a reset would give back the restarts used, and arm the
+// monitor action again, for a resource whose status is not read. The
+// resource keeps its count also when its provisioned flag is false or when
+// it is flagged stopped, the cases that reset the count of a resource whose
+// status is read.
+func TestAResourceUndefKeepsItsRestartCount(t *testing.T) {
+	cases := map[string]resource.Status{
+		"undef":                  {Status: status.Undef},
+		"undef, not provisioned": {Status: status.Undef, IsProvisioned: resource.ProvisionStatus{State: provisioned.False}},
+		"undef, flagged stopped": {Status: status.Undef, IsStopped: true},
+		"undef, flagged stopped, not provisioned": {Status: status.Undef, IsStopped: true, IsProvisioned: resource.ProvisionStatus{State: provisioned.False}},
+	}
+	for name, rStatus := range cases {
+		t.Run(name, func(t *testing.T) {
+			m := newRestartTestManager(status.Warn, status.Down)
+			m.regularResourceOrchestrate.log = m.log
+			m.standbyResourceOrchestrate.log = m.log
+			m.regularResourceOrchestrate.scheduled = map[string]bool{"app#1": false}
+			m.standbyResourceOrchestrate.scheduled = make(map[string]bool)
+			m.state.Resources = instance.ResourceMonitors{}
+			executedAt := time.Now().Add(-time.Minute)
+			m.state.MonitorActionExecutedAt = executedAt
+			rcfg := &instance.ResourceConfig{IsMonitored: true, Restart: 2}
+			rmon := &instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 0}}
+			m.state.Resources.Set("app#1", *rmon)
+			needRestart, needMonitorAction, err := m.orchestrateResourcePlan("app#1", rcfg, rmon, rStatus, true)
+			assert.NoError(t, err)
+			assert.False(t, needRestart)
+			assert.False(t, needMonitorAction)
+			assert.Equal(t, 0, rmon.Restart.Remaining, "the restarts used are not given back")
+			if got := m.state.Resources.Get("app#1"); assert.NotNil(t, got) {
+				assert.Equal(t, 0, got.Restart.Remaining, "the restarts used are not given back")
+			}
+			assert.Equal(t, executedAt, m.state.MonitorActionExecutedAt, "the monitor action is not armed again")
+			assert.False(t, m.regularResourceOrchestrate.alreadyScheduled("app#1"), "a planned restart is cancelled")
+		})
+	}
+}
+
+// A restart planned for a resource down took a retry. When the next status
+// of the resource is undef, the restart is dropped before it runs, and the
+// retry is given back: the restart never ran. Not given back, the resource
+// with one restart is left with none, and its next down calls the monitor
+// action with no restart attempted.
+func TestAnUndefStatusGivesBackTheRetryOfAPlannedRestart(t *testing.T) {
+	m := newRestartTestManager(status.Warn, status.Down)
+	m.regularResourceOrchestrate.log = m.log
+	m.standbyResourceOrchestrate.log = m.log
+	m.regularResourceOrchestrate.scheduled = make(map[string]bool)
+	m.standbyResourceOrchestrate.scheduled = make(map[string]bool)
+	t.Cleanup(m.regularResourceOrchestrate.cancelSchedule)
+	// The restart delay keeps the timer of the restart planned from
+	// firing during the test.
+	delay := time.Hour
+	rcfg := instance.ResourceConfig{IsMonitored: true, Restart: 1, RestartDelay: &delay}
+	m.instConfig.ActorConfig = &instance.ActorConfig{Resources: instance.ResourceConfigs{"app#1": rcfg}}
+	m.state.Resources = instance.ResourceMonitors{}
+	m.state.Resources.Set("app#1", instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 1, LastAt: time.Now()}})
+	plan := func(s status.T) (needRestart, needMonitorAction bool) {
+		t.Helper()
+		needRestart, needMonitorAction, err := m.orchestrateResourcePlan("app#1", &rcfg, m.state.Resources.Get("app#1"), resource.Status{Status: s}, true)
+		require.NoError(t, err)
+		return needRestart, needMonitorAction
+	}
+
+	needRestart, needMonitorAction := plan(status.Down)
+	require.True(t, needRestart, "down: a restart is planned")
+	require.False(t, needMonitorAction)
+	m.resourceRestartSchedule(todoMap{"app#1": true}, false)
+	require.True(t, m.regularResourceOrchestrate.scheduled["app#1"], "the planning takes a retry")
+	require.Equal(t, 0, m.state.Resources.Get("app#1").Restart.Remaining)
+
+	needRestart, needMonitorAction = plan(status.Undef)
+	assert.False(t, needRestart)
+	assert.False(t, needMonitorAction)
+	assert.False(t, m.regularResourceOrchestrate.alreadyScheduled("app#1"), "the restart planned is dropped")
+	assert.Equal(t, 1, m.state.Resources.Get("app#1").Restart.Remaining, "the retry is given back")
+
+	needRestart, needMonitorAction = plan(status.Down)
+	assert.True(t, needRestart, "down again: a restart is planned")
+	assert.False(t, needMonitorAction, "no monitor action with no restart attempted")
 }

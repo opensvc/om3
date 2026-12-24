@@ -13,6 +13,12 @@ on the resources, as a failed pre trigger, an aborted start or a failed
 sync preparation, are limited by the action timeout instead, for example
 `start_timeout`.
 
+Every status evaluation is also limited by `status_timeout`, counted from
+the moment the evaluation takes the status lock. The evaluation that
+closes an action is under both deadlines, and the earlier one applies. At
+the deadline, the status is written with the resources not read `undef`,
+and the instance `warn`: see `status_timeout`.
+
 For example, different timeouts limit the total duration of a start action:
 
 * `start_timeout` limits the duration of the start action on the resources.

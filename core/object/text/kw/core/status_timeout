@@ -1,0 +1,67 @@
+The maximum duration of an instance status evaluation.
+
+This keyword limits every status evaluation: the `instance status -r` and
+`instance status -m` commands run by a user, the daemon, the scheduler or
+the host of an encapsulated instance, the evaluation that a provision
+runs before it acts, and the evaluation that closes an action. The
+duration counts from the moment the evaluation takes the status lock, or
+from its start for the evaluation that a provision runs before it acts,
+which runs under the lock of the action.
+
+The evaluation that closes an action is also limited by
+`post_action_status_timeout`. It is under both deadlines, and the earlier
+one applies. The evaluation that a set, an unset, an edit of the
+configuration, an enable or a disable runs at its end is limited by
+`status_timeout` only. A freeze and an unfreeze run such an evaluation
+too, after the one that closes their action.
+
+A sane evaluation takes seconds. The default, 5m, leaves time to slow
+drivers, and ends a blocked evaluation before the next run of
+`status_schedule`, every 10m by default.
+
+At the deadline:
+
+* The status commands that honour the deadline are killed. A status
+  command that waits on a container engine that does not respond no
+  longer keeps the status lock.
+
+* The status is written. A resource whose status was read before the
+  deadline keeps it. The other resources are `undef`, with an error that
+  says the status was not read before the deadline, and names the
+  deadline. The status of a resource whose read ended after the deadline
+  is not trusted, and that resource is `undef` too.
+
+* A container whose status was read before the deadline keeps it. When
+  the status of its encapsulated instance was not read, the container
+  gets an error that says so, and the status holds no encapsulated
+  instance status for it.
+
+* The instance avail and overall status are `warn`.
+
+* The daemon does no resource orchestration on a resource whose status
+  is `undef`: it does not restart it, and does not reset its restart
+  count. It cancels a restart planned for it, and gives back the retry
+  that the planning took. It does not start a failover object whose
+  status is `warn` on another node.
+
+* The `instance status -m` evaluation does not read again a resource
+  that is not monitored and whose status was not read before the
+  deadline: its status command can still block. It reads the monitored
+  resources, and the instance stays `warn`. The next
+  `instance status -r` evaluation reads the resource again.
+
+* A start or a stop whose closing evaluation reaches the deadline fails,
+  with an error that names the deadline. A start or a stop on part of
+  the instance fails too: with a resource or an encap selection, as the
+  restart of a resource by the daemon, or as a step of another action.
+
+* A provision off the placement leader evaluates the status before it
+  acts. When that evaluation reaches the deadline, the provision fails
+  before it provisions a resource.
+
+A status command that ignores the deadline still blocks the evaluation.
+The configuration of the resources, before their statuses are read, is
+not limited either: a reference as `{disk#1.capacity}` runs a command of
+the driver with no deadline.
+
+A value of `0` disables the limit.
