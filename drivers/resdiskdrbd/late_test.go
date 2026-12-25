@@ -3,11 +3,14 @@
 package resdiskdrbd
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/opensvc/om3/v3/core/actioncontext"
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/resource"
@@ -132,4 +135,72 @@ func TestLateReasonNeedsASource(t *testing.T) {
 	require.Empty(t, drv.lateReason(*st), "the source is lost: nothing to resync from")
 	drv.lateSources = []string{"n1"}
 	require.Contains(t, drv.lateReason(*st), "drbd r misses writes of n1 since ")
+}
+
+// startDRBD is a drbd defined and connecting, whose status is the next of
+// statuses each time it is read, the last one repeated.
+type startDRBD struct {
+	DRBDDriver
+	statuses []*drbd.Status
+}
+
+func (f *startDRBD) Status(context.Context) (drbd.Status, error) {
+	st := *f.statuses[0]
+	if len(f.statuses) > 1 {
+		f.statuses = f.statuses[1:]
+	}
+	return st, nil
+}
+
+// A start does not promote a replica a peer there says late, but once in sync,
+// and does when the node having the writes is lost.
+func TestAStartWaitsForTheWritesTheReplicaMisses(t *testing.T) {
+	synced := lateStatus("Secondary", "UpToDate", lateConn("n1", "Secondary", "Connected", "UpToDate", 0))
+	cut := lateStatus("Secondary", "UpToDate", lateConn("n1", "Unknown", "Connecting", "DUnknown", 0))
+	syncing := lateStatus("Secondary", "Inconsistent", lateConn("n1", "Secondary", "Connected", "UpToDate", 10))
+	diverged := lateStatus("Secondary", "UpToDate", lateConn("n1", "Unknown", "StandAlone", "DUnknown", 10))
+	n1Says := func() ([]string, error) { return []string{"n1"}, nil }
+	nobody := func() ([]string, error) { return nil, nil }
+	noDaemon := func() ([]string, error) { return nil, errors.New("connection refused") }
+
+	origTimeout, origInterval, origPeers := waitConnectedTimeout, waitUpToDateInterval, peersFindingLate
+	t.Cleanup(func() {
+		waitConnectedTimeout, waitUpToDateInterval, peersFindingLate = origTimeout, origInterval, origPeers
+	})
+	waitConnectedTimeout, waitUpToDateInterval = 50*time.Millisecond, 5*time.Millisecond
+
+	for name, tc := range map[string]struct {
+		statuses []*drbd.Status
+		peers    func() ([]string, error)
+		isForced bool
+		isAsked  bool
+		wantErr  string
+	}{
+		"in sync, nothing asked":              {statuses: []*drbd.Status{synced}, peers: n1Says},
+		"cut from the node having the writes": {statuses: []*drbd.Status{cut}, peers: n1Says, isAsked: true, wantErr: "misses writes of n1"},
+		"cut, forced":                         {statuses: []*drbd.Status{cut}, peers: n1Says, isAsked: true, isForced: true},
+		"cut, then in sync":                   {statuses: []*drbd.Status{cut, cut, synced}, peers: n1Says, isAsked: true},
+		"resyncing, then in sync":             {statuses: []*drbd.Status{syncing, synced}, peers: n1Says},
+		"cut from a node lost, or idle":       {statuses: []*drbd.Status{cut}, peers: nobody, isAsked: true},
+		"cut, no daemon to ask":               {statuses: []*drbd.Status{cut}, peers: noDaemon, isAsked: true},
+		"split brain":                         {statuses: []*drbd.Status{diverged}, peers: n1Says, isAsked: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			isAsked := false
+			peersFindingLate = func(context.Context, naming.Path, string, string) ([]string, error) {
+				isAsked = true
+				return tc.peers()
+			}
+			ctx := actioncontext.WithForce(context.Background(), tc.isForced)
+			drv := &T{Res: "r"}
+			require.NoError(t, drv.SetRID("disk#1"))
+			err := drv.waitNotLate(ctx, &startDRBD{statuses: tc.statuses})
+			require.Equal(t, tc.isAsked, isAsked, "the daemon asked")
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.wantErr)
+			}
+		})
+	}
 }

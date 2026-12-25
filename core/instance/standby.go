@@ -60,6 +60,10 @@ func (t Status) HasStandbyDown() bool {
 
 // IsRunning says the instance runs, if partly: a resource of it which is not
 // standby is up, or warn.
+//
+// A drbd primary flagged standby does not tell it, though it counts as up in
+// the avail status (resource.Status.StandsBy): the stop of an instance with two
+// drbd demotes one before the other, and the first would be promoted again.
 func (t Status) IsRunning() bool {
 	for rstat := range t.availResources() {
 		if !rstat.IsStandby && rstat.Status.Is(status.Up, status.Warn) {

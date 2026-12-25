@@ -110,6 +110,11 @@ says the actions an upgrade needs under **Upgrade**.
   node succeeded, without the writes made since, and left a split brain. It
   now waits, before it stops the source, for the resync, as it does for a disk
   not up to date.
+* **Nor does a start, of a node the replication link is cut from.** It waits for
+  the resync too, and fails if the node having the writes, alive, does not
+  connect: the start of the daemon after the application failed on that node
+  lost them. Repair the link, or start with `om <path> instance start --force`
+  without them. A node lost blocks nothing: its writes are lost.
 
 * **The `fs.bind` and `fs.none` drivers are no longer reported unusable.**
   `config validate` warned of an "unusable driver on this node" for every

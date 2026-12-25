@@ -342,6 +342,9 @@ func (t *T) Start(ctx context.Context) error {
 	if err := t.waitUpToDate(ctx, dev); err != nil {
 		return err
 	}
+	if err := t.waitNotLate(ctx, dev); err != nil {
+		return err
+	}
 	if err := dev.Primary(ctx); err != nil {
 		return err
 	}

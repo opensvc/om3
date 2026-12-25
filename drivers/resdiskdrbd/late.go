@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/opensvc/om3/v3/core/actioncontext"
 	"github.com/opensvc/om3/v3/core/client"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/daemon/api"
@@ -239,4 +240,76 @@ func (t *T) lateReason(st drbd.Status) string {
 	}
 	return fmt.Sprintf("drbd %s misses writes of %s since %s (peers: %s)",
 		t.Res, strings.Join(t.lateSources, ","), t.late.Since.Local().Format(time.RFC3339), st.Peers())
+}
+
+// waitNotLate waits, before a promotion, for the writes this replica misses to
+// be resynced from the peers there having them, and fails after
+// waitConnectedTimeout with none of them connected: drbd reads the disk of a
+// replica cut from its primary UpToDate, and promotes it without those writes,
+// which leaves a split brain.
+//
+// The daemon knows the peers there. The writes of a node lost are lost: the
+// start goes on, as it does with no daemon to ask, and when forced.
+func (t *T) waitNotLate(ctx context.Context, dev DRBDDriver) error {
+	begin := time.Now()
+	waiting := false
+	for {
+		st, err := dev.Status(ctx)
+		if err != nil {
+			return err
+		}
+		if !st.IsUpToDate() {
+			// The resync began: it has the time the start has left.
+			if err := t.waitUpToDate(ctx, dev); err != nil {
+				return err
+			}
+			continue
+		}
+		if st.IsInSync() {
+			return nil
+		}
+		l, err := peersFindingLate(ctx, t.Path, t.RID(), hostname.Hostname())
+		if err != nil {
+			t.Log().Warnf("drbd %s: promote without knowing if a peer has writes this replica misses: %s (peers: %s)", t.Res, err, st.Peers())
+			return nil
+		}
+		sources, diverged := splitDiverged(st, notInSync(&st, l))
+		if len(diverged) > 0 && !waiting {
+			t.Log().Warnf("drbd %s: split brain, this node and %s each have writes the other misses", t.Res, strings.Join(diverged, ","))
+		}
+		if len(sources) == 0 {
+			return nil
+		}
+		reason := fmt.Sprintf("drbd %s misses writes of %s (peers: %s)", t.Res, strings.Join(sources, ","), st.Peers())
+		if actioncontext.IsForce(ctx) {
+			t.Log().Warnf("%s: promote without them, as forced", reason)
+			return nil
+		}
+		if time.Since(begin) >= waitConnectedTimeout {
+			return fmt.Errorf("%s, and is not connected to resync them: repair the replication link, or start with --force to lose them", reason)
+		}
+		if !waiting {
+			t.Log().Infof("%s: wait for the resync before promoting", reason)
+			waiting = true
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%s: %w", reason, ctx.Err())
+		case <-time.After(waitUpToDateInterval):
+		}
+	}
+}
+
+// splitDiverged returns the nodes of l whose writes this node misses without
+// having writes they miss, and the others: a split brain, which refusing a
+// start on this node would not prevent, where it may be the one last used.
+func splitDiverged(st drbd.Status, l []string) (sources, diverged []string) {
+	for _, nodename := range l {
+		if c := st.Connection(nodename); c != nil && c.OutOfSync() > 0 {
+			diverged = append(diverged, nodename)
+		} else {
+			sources = append(sources, nodename)
+		}
+	}
+	return
 }

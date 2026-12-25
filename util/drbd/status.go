@@ -131,7 +131,8 @@ func (t Status) HasUpToDatePeer() bool {
 }
 
 // IsInSync says whether the peer receives the writes, or sends its own, and
-// lacks none: connected, each of its volumes up to date.
+// lacks none: connected, each of its volumes up to date. It says nothing of the
+// local disk, which the target of a resync has Inconsistent until its end.
 func (t StatusConnection) IsInSync() bool {
 	if t.ConnectionState != ConnStateConnected || len(t.PeerDevices) == 0 {
 		return false
