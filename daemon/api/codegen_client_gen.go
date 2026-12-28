@@ -429,7 +429,7 @@ type ClientInterface interface {
 	GetDaemonOrchestration(ctx context.Context, nodename InPathNodeName, orchestrationId InPathOrchestrationID, params *GetDaemonOrchestrationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetNodeDRBDAllocation request
-	GetNodeDRBDAllocation(ctx context.Context, nodename InPathNodeName, reqEditors ...RequestEditorFn) (*http.Response, error)
+	GetNodeDRBDAllocation(ctx context.Context, nodename InPathNodeName, params *GetNodeDRBDAllocationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteNodeDRBDConfig request
 	DeleteNodeDRBDConfig(ctx context.Context, nodename InPathNodeName, params *DeleteNodeDRBDConfigParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2295,8 +2295,8 @@ func (c *Client) GetDaemonOrchestration(ctx context.Context, nodename InPathNode
 	return c.Client.Do(req)
 }
 
-func (c *Client) GetNodeDRBDAllocation(ctx context.Context, nodename InPathNodeName, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewGetNodeDRBDAllocationRequest(c.Server, nodename)
+func (c *Client) GetNodeDRBDAllocation(ctx context.Context, nodename InPathNodeName, params *GetNodeDRBDAllocationParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetNodeDRBDAllocationRequest(c.Server, nodename, params)
 	if err != nil {
 		return nil, err
 	}
@@ -9919,7 +9919,7 @@ func NewGetDaemonOrchestrationRequest(server string, nodename InPathNodeName, or
 }
 
 // NewGetNodeDRBDAllocationRequest generates requests for GetNodeDRBDAllocation
-func NewGetNodeDRBDAllocationRequest(server string, nodename InPathNodeName) (*http.Request, error) {
+func NewGetNodeDRBDAllocationRequest(server string, nodename InPathNodeName, params *GetNodeDRBDAllocationParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -9942,6 +9942,45 @@ func NewGetNodeDRBDAllocationRequest(server string, nodename InPathNodeName) (*h
 	queryURL, err := serverURL.Parse(operationPath)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.ExcludeMinor != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "exclude_minor", *params.ExcludeMinor, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.ExcludePort != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "exclude_port", *params.ExcludePort, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "array", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
@@ -22727,7 +22766,7 @@ type ClientWithResponsesInterface interface {
 	GetDaemonOrchestrationWithResponse(ctx context.Context, nodename InPathNodeName, orchestrationId InPathOrchestrationID, params *GetDaemonOrchestrationParams, reqEditors ...RequestEditorFn) (*GetDaemonOrchestrationResponse, error)
 
 	// GetNodeDRBDAllocationWithResponse request
-	GetNodeDRBDAllocationWithResponse(ctx context.Context, nodename InPathNodeName, reqEditors ...RequestEditorFn) (*GetNodeDRBDAllocationResponse, error)
+	GetNodeDRBDAllocationWithResponse(ctx context.Context, nodename InPathNodeName, params *GetNodeDRBDAllocationParams, reqEditors ...RequestEditorFn) (*GetNodeDRBDAllocationResponse, error)
 
 	// DeleteNodeDRBDConfigWithResponse request
 	DeleteNodeDRBDConfigWithResponse(ctx context.Context, nodename InPathNodeName, params *DeleteNodeDRBDConfigParams, reqEditors ...RequestEditorFn) (*DeleteNodeDRBDConfigResponse, error)
@@ -32793,8 +32832,8 @@ func (c *ClientWithResponses) GetDaemonOrchestrationWithResponse(ctx context.Con
 }
 
 // GetNodeDRBDAllocationWithResponse request returning *GetNodeDRBDAllocationResponse
-func (c *ClientWithResponses) GetNodeDRBDAllocationWithResponse(ctx context.Context, nodename InPathNodeName, reqEditors ...RequestEditorFn) (*GetNodeDRBDAllocationResponse, error) {
-	rsp, err := c.GetNodeDRBDAllocation(ctx, nodename, reqEditors...)
+func (c *ClientWithResponses) GetNodeDRBDAllocationWithResponse(ctx context.Context, nodename InPathNodeName, params *GetNodeDRBDAllocationParams, reqEditors ...RequestEditorFn) (*GetNodeDRBDAllocationResponse, error) {
+	rsp, err := c.GetNodeDRBDAllocation(ctx, nodename, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}

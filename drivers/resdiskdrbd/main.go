@@ -3,6 +3,7 @@
 package resdiskdrbd
 
 import (
+	"bytes"
 	"context"
 	// Necessary to use go:embed
 	_ "embed"
@@ -581,23 +582,77 @@ func (t *T) ProvisionStart(_ context.Context) error {
 // getDRBDAllocations reserves a minor and a port on each node, for a while,
 // whose id is also what a peer accepts a configuration file with.
 func (t *T) getDRBDAllocations(ctx context.Context, nodes []string) (map[string]api.DRBDAllocation, error) {
-	allocations := make(map[string]api.DRBDAllocation)
 	c, err := client.New()
 	if err != nil {
 		return nil, err
 	}
-	for _, nodename := range nodes {
-		resp, err := c.GetNodeDRBDAllocationWithResponse(ctx, nodename)
+	return allocate(nodes, func(nodename string, use drbd.HostUse) (api.DRBDAllocation, error) {
+		params := api.GetNodeDRBDAllocationParams{}
+		if len(use.Minors) > 0 {
+			params.ExcludeMinor = &use.Minors
+		}
+		if len(use.Ports) > 0 {
+			params.ExcludePort = &use.Ports
+		}
+		resp, err := c.GetNodeDRBDAllocationWithResponse(ctx, nodename, &params)
 		switch {
 		case err != nil:
-			return nil, err
+			return api.DRBDAllocation{}, err
 		case resp.StatusCode() == 500:
-			return nil, fmt.Errorf("get node %s drbd allocations: %s", nodename, resp.JSON500)
+			return api.DRBDAllocation{}, fmt.Errorf("get node %s drbd allocations: %s", nodename, resp.JSON500)
 		case resp.StatusCode() == 200:
-			allocations[nodename] = *resp.JSON200
+			return *resp.JSON200, nil
 		default:
-			return nil, fmt.Errorf("get node %s drbd allocations: unexpected status code %d", nodename, resp.StatusCode())
+			return api.DRBDAllocation{}, fmt.Errorf("get node %s drbd allocations: unexpected status code %d", nodename, resp.StatusCode())
 		}
+	})
+}
+
+// allocate returns the allocation get asks each node for. A node allocates what
+// its own configuration leaves free, and the one of a peer may name it in a
+// resource it no longer has the configuration of, unprovisioned there or lost
+// with the node, with a minor or a port it then allocates again: drbdadm would
+// refuse the whole configuration of that peer. Such a node is asked again, for
+// others than the ones the peers say it uses.
+func allocate(nodes []string, get func(string, drbd.HostUse) (api.DRBDAllocation, error)) (map[string]api.DRBDAllocation, error) {
+	allocations := make(map[string]api.DRBDAllocation)
+	uses := make(map[string]drbd.HostUse)
+	for _, nodename := range nodes {
+		allocation, err := get(nodename, drbd.HostUse{})
+		if err != nil {
+			return nil, err
+		}
+		allocations[nodename] = allocation
+		if allocation.Peers == nil {
+			// The agent of the node does not say.
+			continue
+		}
+		for _, peer := range *allocation.Peers {
+			use := uses[peer.Node]
+			use.Minors = append(use.Minors, peer.Minors...)
+			use.Ports = append(use.Ports, peer.Ports...)
+			uses[peer.Node] = use
+		}
+	}
+	for _, nodename := range nodes {
+		use := uses[nodename]
+		isUsed := func(a api.DRBDAllocation) bool {
+			return slices.Contains(use.Minors, a.Minor) || slices.Contains(use.Ports, a.Port)
+		}
+		if !isUsed(allocations[nodename]) {
+			continue
+		}
+		slices.Sort(use.Minors)
+		slices.Sort(use.Ports)
+		use.Minors, use.Ports = slices.Compact(use.Minors), slices.Compact(use.Ports)
+		allocation, err := get(nodename, use)
+		if err != nil {
+			return nil, err
+		}
+		if isUsed(allocation) {
+			return nil, fmt.Errorf("node %s allocates the drbd minor %d and port %d, one of which its peers have in the configuration of another resource of this node: upgrade its agent", nodename, allocation.Minor, allocation.Port)
+		}
+		allocations[nodename] = allocation
 	}
 	return allocations, nil
 }
@@ -816,7 +871,7 @@ func (t *T) fetchConfig(ctx context.Context) error {
 		if err != nil {
 			continue
 		}
-		err = os.WriteFile(cf, b, os.ModePerm)
+		err = drbd.InstallConfig(t.Res, b)
 		if err != nil {
 			return err
 		}
@@ -846,22 +901,14 @@ func (t *T) writeConfig(ctx context.Context) error {
 		return fmt.Errorf("get template text: %w", err)
 	}
 
-	f, err := os.OpenFile(cf, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-	if err := t.formatConfig(f, templateText, templateData); err != nil {
-		return err
-	}
-	b, err := os.ReadFile(cf)
-	if err != nil {
+	var buff bytes.Buffer
+	if err := t.formatConfig(&buff, templateText, templateData); err != nil {
 		return err
 	}
 	// The max-peers every member makes its metadata with, said for the
 	// nodes joining later to make theirs the same: see drbd.ResMaxPeers.
-	b = drbd.ResWithMaxPeers(b, t.maxPeers())
-	if err := os.WriteFile(cf, b, 0644); err != nil {
+	b := drbd.ResWithMaxPeers(buff.Bytes(), t.maxPeers())
+	if err := drbd.InstallConfig(t.Res, b); err != nil {
 		return err
 	}
 	if err := t.sendConfig(ctx, b, allocations); err != nil {
@@ -1189,7 +1236,7 @@ func (t *T) lockedJoin(ctx context.Context, b []byte) error {
 		if err := t.fetchConfig(ctx); err != nil {
 			return err
 		}
-	} else if err := os.WriteFile(drbd.ResConfigFile(t.Res), b, 0644); err != nil {
+	} else if err := drbd.InstallConfig(t.Res, b); err != nil {
 		return err
 	}
 	if err := t.join(ctx); err != nil {
@@ -1240,7 +1287,7 @@ func (t *T) join(ctx context.Context) error {
 	}
 	if drbd.ResHasHost(b, me) {
 		if !ok {
-			return os.WriteFile(cf, drbd.ResWithMaxPeers(b, maxPeers), 0644)
+			return drbd.InstallConfig(t.Res, drbd.ResWithMaxPeers(b, maxPeers))
 		}
 		return nil
 	}
@@ -1271,7 +1318,7 @@ func (t *T) join(ctx context.Context) error {
 	}
 	nb = drbd.ResWithMaxPeers(nb, maxPeers)
 	t.Log().Infof("drbd %s: join the members %s as node-id %d", t.Res, strings.Join(members, " "), nodeData.NodeId)
-	if err := os.WriteFile(cf, nb, 0644); err != nil {
+	if err := drbd.InstallConfig(t.Res, nb); err != nil {
 		return err
 	}
 	for _, nodename := range members {

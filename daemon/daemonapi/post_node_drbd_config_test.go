@@ -38,28 +38,6 @@ func TestDRBDConfigChange(t *testing.T) {
 	assert.Equal(t, http.StatusInternalServerError, code)
 }
 
-// The drbd configuration is replaced whole, with its mode, and a write
-// failing leaves the file as it was, with no file aside.
-func TestWriteDRBDConfig(t *testing.T) {
-	dir := t.TempDir()
-	cf := filepath.Join(dir, "r1.res")
-	require.NoError(t, os.WriteFile(cf, []byte("old"), 0600))
-	require.NoError(t, writeDRBDConfig(cf, []byte("new")))
-	b, err := os.ReadFile(cf)
-	require.NoError(t, err)
-	assert.Equal(t, "new", string(b))
-	fi, err := os.Stat(cf)
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0644), fi.Mode().Perm())
-
-	require.NoError(t, os.Remove(cf))
-	require.NoError(t, os.Mkdir(cf, 0755))
-	assert.Error(t, writeDRBDConfig(cf, []byte("new")), "a directory in the way")
-	entries, err := os.ReadDir(dir)
-	require.NoError(t, err)
-	assert.Len(t, entries, 1, "no file left aside")
-}
-
 type fakeDRBDResource struct {
 	definedErr, adjustErr error
 	defined, adjusted     bool

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -79,6 +80,16 @@ type (
 	Digest struct {
 		Ports  map[string]any
 		Minors map[string]any
+
+		// Hosts is what each node uses.
+		Hosts map[string]HostUse
+	}
+
+	// HostUse is the minors and the ports a drbd configuration says a node
+	// uses.
+	HostUse struct {
+		Minors []int
+		Ports  []int
 	}
 
 	CStateM map[string]string
@@ -218,8 +229,16 @@ func Dump() ([]byte, error) {
 		command.WithName(drbdadm),
 		command.WithVarArgs("dump-xml"),
 		command.WithBufferedStdout(),
+		command.WithBufferedStderr(),
 	)
-	return cmd.Output()
+	b, err := cmd.Output()
+	if err != nil {
+		// What drbdadm refuses, the file and the line.
+		if s := strings.Join(strings.Fields(string(cmd.Stderr())), " "); s != "" {
+			err = fmt.Errorf("%w: %s", err, s)
+		}
+	}
+	return b, err
 }
 
 func ParseConfig(b []byte) (*Config, error) {
@@ -285,6 +304,32 @@ func (t Config) GetPorts() map[string]any {
 	return m
 }
 
+// GetHosts returns the minors and the ports each node uses, sorted.
+func (t Config) GetHosts() map[string]HostUse {
+	m := make(map[string]HostUse)
+	add := func(l []int, s string) []int {
+		if i, err := strconv.Atoi(s); err == nil && !slices.Contains(l, i) {
+			l = append(l, i)
+		}
+		return l
+	}
+	for _, resource := range t.Resources {
+		for _, host := range resource.Hosts {
+			use := m[host.Name]
+			for _, volume := range host.Volumes {
+				use.Minors = add(use.Minors, volume.Device.Minor)
+			}
+			use.Ports = add(use.Ports, host.Address.Port)
+			m[host.Name] = use
+		}
+	}
+	for _, use := range m {
+		slices.Sort(use.Minors)
+		slices.Sort(use.Ports)
+	}
+	return m
+}
+
 func ParseDigest(b []byte) (Digest, error) {
 	digest := Digest{}
 	config, err := ParseConfig(b)
@@ -293,6 +338,7 @@ func ParseDigest(b []byte) (Digest, error) {
 	}
 	digest.Ports = config.GetPorts()
 	digest.Minors = config.GetMinors()
+	digest.Hosts = config.GetHosts()
 	return digest, nil
 }
 

@@ -3710,6 +3710,28 @@ paths:
       operationId: GetNodeDRBDAllocation
       parameters:
         - $ref: '#/components/parameters/inPathNodeName'
+        - in: query
+          name: exclude_minor
+          description: |
+            A minor not to allocate, repeated for several: one the drbd
+            configuration of another node says this node uses.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: integer
+        - in: query
+          name: exclude_port
+          description: |
+            A port not to allocate, repeated for several: one the drbd
+            configuration of another node says this node uses.
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: integer
       responses:
         200:
           description: OK
@@ -10076,6 +10098,32 @@ components:
         expired_at:
           type: string
           format: date-time
+        peers:
+          type: array
+          description: |
+            What the drbd configuration of the node says the other nodes use.
+            A node may not know it: its own configuration of a resource it
+            unprovisioned is gone, and the one of the peers still names it.
+          items:
+            $ref: '#/components/schemas/DRBDNodeUse'
+
+    DRBDNodeUse:
+      type: object
+      required:
+        - node
+        - minors
+        - ports
+      properties:
+        node:
+          type: string
+        minors:
+          type: array
+          items:
+            type: integer
+        ports:
+          type: array
+          items:
+            type: integer
 
     DRBDConfig:
       type: object

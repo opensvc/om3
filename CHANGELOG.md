@@ -153,6 +153,13 @@ says the actions an upgrade needs under **Upgrade**.
   in the resource file, and sends it to its peers. With a `template`, the
   provision fails instead.
 
+* **A new drbd no longer breaks the drbd configuration of the nodes.** The peers
+  of an unprovisioned instance keep its section in the resource file, and the
+  node gave its minor and its port to the next resource: the peers then had two
+  resources using them on this node, and drbdadm refused all their drbd
+  resources. A node now takes none its peers have in their files, and one sent
+  a file drbdadm refuses keeps the file it had, the provision failing.
+
 * **A status command that never returns no longer keeps the status lock
   forever.** A resource status command that waited on a container engine
   that does not respond, as a docker command on a frozen engine, kept

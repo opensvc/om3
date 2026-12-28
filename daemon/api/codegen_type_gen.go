@@ -1965,12 +1965,24 @@ type DRBDAllocation struct {
 	ExpiredAt time.Time          `json:"expired_at"`
 	ID        openapi_types.UUID `json:"id"`
 	Minor     int                `json:"minor"`
-	Port      int                `json:"port"`
+
+	// Peers What the drbd configuration of the node says the other nodes use.
+	// A node may not know it: its own configuration of a resource it
+	// unprovisioned is gone, and the one of the peers still names it.
+	Peers *[]DRBDNodeUse `json:"peers,omitempty"`
+	Port  int            `json:"port"`
 }
 
 // DRBDConfig defines model for DRBDConfig.
 type DRBDConfig struct {
 	Data []byte `json:"data"`
+}
+
+// DRBDNodeUse defines model for DRBDNodeUse.
+type DRBDNodeUse struct {
+	Minors []int  `json:"minors"`
+	Node   string `json:"node"`
+	Ports  []int  `json:"ports"`
 }
 
 // DaemonHeartbeatName Heartbeat name.
@@ -5225,6 +5237,17 @@ type GetDaemonOrchestrationParams struct {
 	// A request held until the wait expires is answered 408, which says the
 	// thing is still running, and is not an error of the request.
 	Wait *Wait `form:"wait,omitempty" json:"wait,omitempty"`
+}
+
+// GetNodeDRBDAllocationParams defines parameters for GetNodeDRBDAllocation.
+type GetNodeDRBDAllocationParams struct {
+	// ExcludeMinor A minor not to allocate, repeated for several: one the drbd
+	// configuration of another node says this node uses.
+	ExcludeMinor *[]int `form:"exclude_minor,omitempty" json:"exclude_minor,omitempty"`
+
+	// ExcludePort A port not to allocate, repeated for several: one the drbd
+	// configuration of another node says this node uses.
+	ExcludePort *[]int `form:"exclude_port,omitempty" json:"exclude_port,omitempty"`
 }
 
 // DeleteNodeDRBDConfigParams defines parameters for DeleteNodeDRBDConfig.

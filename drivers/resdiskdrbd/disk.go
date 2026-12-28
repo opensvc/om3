@@ -173,7 +173,7 @@ func (t *T) correctDisk(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(cf, nb, 0644); err != nil {
+	if err := drbd.InstallConfig(t.Res, nb); err != nil {
 		return err
 	}
 	for _, nodename := range members {

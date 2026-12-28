@@ -1,7 +1,9 @@
 package daemonapi
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -73,20 +75,20 @@ func init() {
 	pendingDRBDAllocations = newPendingDRBDAllocationsMap()
 }
 
-func (a *DaemonAPI) GetNodeDRBDAllocation(ctx echo.Context, nodename string) error {
+func (a *DaemonAPI) GetNodeDRBDAllocation(ctx echo.Context, nodename string, params api.GetNodeDRBDAllocationParams) error {
 	if v, err := assertRoot(ctx); !v {
 		return err
 	}
 	nodename = a.parseNodename(nodename)
 	if a.localhost == nodename {
-		return a.getLocalNodeDRBDAllocation(ctx)
+		return a.getLocalNodeDRBDAllocation(ctx, params)
 	}
 	return a.proxy(ctx, nodename, func(c *client.T) (*http.Response, error) {
-		return c.GetNodeDRBDAllocation(ctx.Request().Context(), nodename)
+		return c.GetNodeDRBDAllocation(ctx.Request().Context(), nodename, &params)
 	})
 }
 
-func (a *DaemonAPI) getLocalNodeDRBDAllocation(ctx echo.Context) error {
+func (a *DaemonAPI) getLocalNodeDRBDAllocation(ctx echo.Context, params api.GetNodeDRBDAllocationParams) error {
 	log := LogHandler(ctx, "GetNodeDRBDAllocation")
 	log.Tracef("starting")
 
@@ -106,7 +108,15 @@ func (a *DaemonAPI) getLocalNodeDRBDAllocation(ctx echo.Context) error {
 		return JSONProblemf(ctx, http.StatusInternalServerError, "Get Node DRBD allocation", detail, err)
 	}
 
-	if minor, err := digest.FreeMinor(pendingDRBDAllocations.minors()); err != nil {
+	minors, ports := pendingDRBDAllocations.minors(), pendingDRBDAllocations.ports()
+	if params.ExcludeMinor != nil {
+		minors = append(minors, *params.ExcludeMinor...)
+	}
+	if params.ExcludePort != nil {
+		ports = append(ports, *params.ExcludePort...)
+	}
+
+	if minor, err := digest.FreeMinor(minors); err != nil {
 		detail := "get free minor from drbd dump digest: %s"
 		log.Errorf(detail, err)
 		return JSONProblemf(ctx, http.StatusInternalServerError, "Get Node DRBD allocation", detail, err)
@@ -114,7 +124,7 @@ func (a *DaemonAPI) getLocalNodeDRBDAllocation(ctx echo.Context) error {
 		resp.Minor = minor
 	}
 
-	if port, err := digest.FreePort(pendingDRBDAllocations.ports()); err != nil {
+	if port, err := digest.FreePort(ports); err != nil {
 		detail := "get free port from drbd dump digest: %s"
 		log.Errorf(detail, err)
 		return JSONProblemf(ctx, http.StatusInternalServerError, "Get Node DRBD allocation", detail, err)
@@ -123,5 +133,25 @@ func (a *DaemonAPI) getLocalNodeDRBDAllocation(ctx echo.Context) error {
 	}
 
 	pendingDRBDAllocations.add(resp)
+	peers := drbdPeerUses(digest, a.localhost)
+	resp.Peers = &peers
 	return ctx.JSON(http.StatusOK, resp)
+}
+
+// drbdPeerUses returns what the drbd configuration of this node says the other
+// nodes use, in the order of their names.
+func drbdPeerUses(digest drbd.Digest, localhost string) []api.DRBDNodeUse {
+	l := make([]api.DRBDNodeUse, 0, len(digest.Hosts))
+	for _, nodename := range slices.Sorted(maps.Keys(digest.Hosts)) {
+		if nodename == localhost {
+			continue
+		}
+		use := digest.Hosts[nodename]
+		l = append(l, api.DRBDNodeUse{
+			Node:   nodename,
+			Minors: append([]int{}, use.Minors...),
+			Ports:  append([]int{}, use.Ports...),
+		})
+	}
+	return l
 }
