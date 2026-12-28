@@ -108,8 +108,10 @@ func newPeerSayings(items api.InstanceItems, p naming.Path, rid, localhost strin
 
 // latePeers returns the peers whose replica misses writes this node has: all
 // those not in sync with a primary, which writes on, and for a secondary,
-// those missing writes it has. It is nil, not read, with a role that does not
-// tell which, or a peer not known to miss some.
+// those missing writes it has. A peer counted out of sync and not known to miss
+// some is late too: left out, it would be told it is not, and with no list, the
+// others known late would not be told. It is nil, not read, with a role that
+// does not tell which.
 func latePeers(st drbd.Status) []string {
 	if st.Role != "Primary" && st.Role != "Secondary" {
 		return nil
@@ -119,12 +121,8 @@ func latePeers(st drbd.Status) []string {
 		if c.IsInSync() {
 			continue
 		}
-		misses := c.MissesWrites()
-		switch {
-		case st.Role == "Primary" || misses == drbd.AheadYes:
+		if st.Role == "Primary" || c.MissesWrites() != drbd.AheadNo {
 			l = append(l, c.Name)
-		case misses == drbd.AheadUnknown:
-			return nil
 		}
 	}
 	return l

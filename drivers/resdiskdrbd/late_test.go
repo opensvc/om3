@@ -62,7 +62,7 @@ func TestLatePeers(t *testing.T) {
 		"a primary resyncing its peer":          {lateStatus("Primary", "UpToDate", syncing), []string{"n2"}},
 		"a secondary cut writes nothing":        {lateStatus("Secondary", "UpToDate", cut), []string{}},
 		"resynced from another, it misses none": {lateStatus("Secondary", "UpToDate", aheadConn("n2", drbd.AheadNo)), []string{}},
-		"its generations not read":              {lateStatus("Secondary", "UpToDate", missing, aheadConn("n3", drbd.AheadUnknown)), nil},
+		"its generations not read":              {lateStatus("Secondary", "UpToDate", missing, aheadConn("n3", drbd.AheadUnknown)), []string{"n2", "n3"}},
 		"a primary needs no generations":        {lateStatus("Primary", "UpToDate", aheadConn("n2", drbd.AheadUnknown)), []string{"n2"}},
 		"a role not known":                      {lateStatus("Unknown", "UpToDate", missing), nil},
 		"a former primary, its peer cut since":  {lateStatus("Secondary", "UpToDate", missing), []string{"n2"}},
