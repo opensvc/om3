@@ -118,6 +118,9 @@ func (t *T) Stop(ctx context.Context) error {
 		return err
 	} else if !v {
 		t.Log().Infof("%s is already down", t.Label(ctx))
+		if err := t.unlinkGone(ctx, lo); err != nil {
+			t.Log().Warnf("%s", err)
+		}
 	} else if err := t.detach(ctx, lo); err != nil {
 		return err
 	}

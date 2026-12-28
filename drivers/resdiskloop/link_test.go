@@ -93,6 +93,27 @@ func TestLinkOfAnother(t *testing.T) {
 	assert.FileExists(t, p)
 }
 
+// The stop of a loop device deleted already removes its link, unless another
+// file has the device now.
+func TestStopRemovesTheLinkOfADeviceGone(t *testing.T) {
+	ctx := context.Background()
+	losetupListing(t, "/dev/loop4 /srv/b.img\n")
+	r := newLinked(t, "disk#0")
+	p := r.linkPath()
+	require.NoError(t, r.Stop(ctx), "no link")
+
+	require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+	require.NoError(t, os.Symlink("/dev/loop3", p))
+	require.NoError(t, r.Stop(ctx))
+	assert.NoDirExists(t, filepath.Dir(p))
+
+	require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+	require.NoError(t, os.Symlink("/dev/loop4", p))
+	require.ErrorContains(t, r.unlinkGone(ctx, r.loop()), "/srv/b.img")
+	require.NoError(t, r.Stop(ctx), "the link does not fail the stop")
+	assert.True(t, r.isLinked("/dev/loop4"))
+}
+
 // An object with no id has no link.
 func TestNoLinkWithoutAnID(t *testing.T) {
 	ctx := context.Background()

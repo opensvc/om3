@@ -76,6 +76,29 @@ func (t *T) unlink(dev string) error {
 	return nil
 }
 
+// unlinkGone removes the link left by a loop device not deleted by the stop, as
+// by a losetup -d: the kernel may give its number to another file, which the
+// link would then lead to. A number given already may be the one of an object
+// of the same id, which made the link: it is left, and reported.
+func (t *T) unlinkGone(ctx context.Context, lo *loop.T) error {
+	p := t.linkPath()
+	if p == "" {
+		return nil
+	}
+	target, err := os.Readlink(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if entry, err := lo.Get(ctx, target); err != nil {
+		return fmt.Errorf("%s is left: %w", p, err)
+	} else if entry != nil {
+		return fmt.Errorf("%s is left: it names %s, now the loop device of %s: remove it if no other object has the same id", p, target, entry.BackFile)
+	}
+	return t.unlink(target)
+}
+
 // isLinked says whether the link leads to dev.
 func (t *T) isLinked(dev string) bool {
 	p := t.linkPath()
