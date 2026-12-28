@@ -115,6 +115,7 @@ func (t *T) Start(ctx context.Context) error {
 		return err
 	} else if v {
 		t.Log().Infof("md %s is already assembled", t.Label(ctx))
+		t.linkV2Name()
 		return nil
 	}
 	if err := dev.Activate(ctx); err != nil {
@@ -123,8 +124,40 @@ func (t *T) Start(ctx context.Context) error {
 	actionrollback.Register(ctx, func(ctx context.Context) error {
 		return dev.Deactivate(ctx)
 	})
-	// drop the create_static_name(devpath) py code ??
+	t.linkV2Name()
 	return nil
+}
+
+// linkV2Name makes <var>/dev/<rid>.0, the name v2 gave the array, a link to
+// /dev/md/<name>: a configuration written then, as the one of a drbd, may name
+// it, and the link v2 left leads to a /dev/mdN the kernel may have given to
+// another array since. The array is up without it, so a failure is warned of.
+func (t *T) linkV2Name() {
+	dir := filepath.Join(filepath.Dir(t.VarDir()), "dev")
+	p := filepath.Join(dir, strings.ReplaceAll(t.RID(), "#", ".")+".0")
+	if err := replaceLink(p, "/dev/md/"+t.GetName()); err != nil {
+		t.Log().Warnf("make the link of the v2 name of the array: %s", err)
+	}
+}
+
+// replaceLink makes p a link to target, in place of the link it is. What is
+// there and no link is left, and is an error.
+func replaceLink(p, target string) error {
+	current, err := os.Readlink(p)
+	switch {
+	case err == nil && current == target:
+		return nil
+	case err == nil:
+		if err := os.Remove(p); err != nil {
+			return err
+		}
+	case !errors.Is(err, os.ErrNotExist):
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+		return err
+	}
+	return os.Symlink(target, p)
 }
 
 func (t *T) Stop(ctx context.Context) error {

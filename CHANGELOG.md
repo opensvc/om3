@@ -48,6 +48,13 @@ says the actions an upgrade needs under **Upgrade**.
   `grant_always` and `provisioning_required`, their strategies
   `requires_unless`, and the drivers `alias_of` and `provision_grant`, in
   place of the same names in camelCase. The api version is 6.0.0.
+* **The devices of a loop and of a disk have the same name at every boot.** A
+  `disk.loop` exposes `/dev/opensvc/<object id>/<rid>.0`, a link it makes at its
+  start and removes at its stop, in place of the `/dev/loopN` it leads to, and a
+  `disk.disk` its `/dev/disk/by-id` link in place of `/dev/dm-N`. A `disk.md`
+  makes again the link v2 gave its arrays, `<var>/dev/<rid>.0`. The start of a
+  loop fails when an object of the same id, as a configuration file copied by
+  hand makes, has the link: give one of them another `id`.
 * **A resource says up or down, standby or not, and an instance on standby says
   `standby`.** `stdby up` and `stdby down` are no more:
     * a standby resource is `up` or `down` as the others, its `standby` flag

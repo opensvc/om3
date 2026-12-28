@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/google/uuid"
+
 	"github.com/opensvc/om3/v3/core/actionrollback"
 	"github.com/opensvc/om3/v3/core/provisioned"
 	"github.com/opensvc/om3/v3/core/resource"
@@ -21,8 +23,9 @@ import (
 type (
 	T struct {
 		resdisk.T
-		File string `json:"file"`
-		Size *int64 `json:"size"`
+		File     string    `json:"file"`
+		Size     *int64    `json:"size"`
+		ObjectID uuid.UUID `json:"object_id"`
 	}
 )
 
@@ -57,7 +60,7 @@ func (t *T) Start(ctx context.Context) error {
 			return fmt.Errorf("%s exists but is empty", t.File)
 		}
 		t.Log().Infof("%s is already setup", t.Label(ctx))
-		return nil
+		return t.linkDevice(ctx, lo)
 	}
 	if err := t.autoProvision(ctx); err != nil {
 		return err
@@ -66,8 +69,46 @@ func (t *T) Start(ctx context.Context) error {
 		return err
 	}
 	actionrollback.Register(ctx, func(ctx context.Context) error {
-		return lo.FileDelete(ctx, t.File)
+		return t.detach(ctx, lo)
 	})
+	return t.linkDevice(ctx, lo)
+}
+
+// linkDevice makes the link to the loop device the file is set up with.
+func (t *T) linkDevice(ctx context.Context, lo *loop.T) error {
+	entry, err := lo.FileGet(ctx, t.File)
+	if err != nil {
+		return err
+	}
+	if entry == nil {
+		return fmt.Errorf("%s has no loop device", t.File)
+	}
+	return t.link(ctx, lo, entry.Name)
+}
+
+// detach removes the link then the loop device: the other way round, an
+// interruption would leave the link to a /dev/loopN free for another file. The
+// link is made again when the device stays.
+func (t *T) detach(ctx context.Context, lo *loop.T) error {
+	entry, err := lo.FileGet(ctx, t.File)
+	if err != nil {
+		return err
+	}
+	if entry == nil {
+		return nil
+	}
+	linked := t.isLinked(entry.Name)
+	if err := t.unlink(entry.Name); err != nil {
+		return err
+	}
+	if err := lo.Delete(ctx, entry.Name); err != nil {
+		if linked {
+			if linkErr := t.link(ctx, lo, entry.Name); linkErr != nil {
+				t.Log().Warnf("link the loop device not deleted: %s", linkErr)
+			}
+		}
+		return err
+	}
 	return nil
 }
 
@@ -77,7 +118,7 @@ func (t *T) Stop(ctx context.Context) error {
 		return err
 	} else if !v {
 		t.Log().Infof("%s is already down", t.Label(ctx))
-	} else if err := lo.FileDelete(ctx, t.File); err != nil {
+	} else if err := t.detach(ctx, lo); err != nil {
 		return err
 	}
 	if err := t.autoUnprovision(ctx); err != nil {
@@ -153,6 +194,9 @@ func (t *T) Label(_ context.Context) string {
 func (t *T) Info(ctx context.Context) (resource.InfoKeys, error) {
 	m := resource.InfoKeys{
 		{Key: "file", Value: t.File},
+	}
+	if p := t.linkPath(); p != "" {
+		m = append(m, resource.InfoKey{Key: "link", Value: p})
 	}
 	return m, nil
 }
@@ -307,7 +351,7 @@ func (t *T) unprovision(ctx context.Context) error {
 // is what the resources above rest on: a file grown without a capacity refresh
 // is larger than the device still exposing the size it was set up with.
 func (t *T) CurrentSize(ctx context.Context) (int64, error) {
-	if dev := t.exposedDevice(ctx, t.loop()); dev != nil {
+	if dev := t.loopDevice(ctx, t.loop()); dev != nil {
 		return dev.Size()
 	}
 	stat, err := t.fileExists()
@@ -378,7 +422,7 @@ func (t *T) Resize(ctx context.Context, to int64) error {
 	if err := os.Truncate(t.File, to); err != nil {
 		return err
 	}
-	dev := t.exposedDevice(ctx, t.loop())
+	dev := t.loopDevice(ctx, t.loop())
 	if dev == nil {
 		// Not set up: the device takes the size of the file when it is.
 		return nil
@@ -386,7 +430,9 @@ func (t *T) Resize(ctx context.Context, to int64) error {
 	return t.loop().SetCapacity(ctx, dev.Path())
 }
 
-func (t *T) exposedDevice(ctx context.Context, lo *loop.T) *device.T {
+// loopDevice returns the loop device the file is set up with, by the
+// /dev/loopN the kernel gives it, nil when it is not.
+func (t *T) loopDevice(ctx context.Context, lo *loop.T) *device.T {
 	i, err := lo.FileGet(ctx, t.File)
 	if err != nil {
 		return nil
@@ -398,11 +444,15 @@ func (t *T) exposedDevice(ctx context.Context, lo *loop.T) *device.T {
 	return &dev
 }
 
+// ExposedDevices returns the loop device by its link, a name it keeps, or by
+// its /dev/loopN when it has none, as one set up by an agent not making it.
 func (t *T) ExposedDevices(ctx context.Context) device.L {
-	lo := t.loop()
-	dev := t.exposedDevice(ctx, lo)
+	dev := t.loopDevice(ctx, t.loop())
 	if dev == nil {
 		return device.L{}
+	}
+	if t.isLinked(dev.Path()) {
+		return device.L{device.New(t.linkPath(), device.WithLogger(t.Log()))}
 	}
 	return device.L{*dev}
 }

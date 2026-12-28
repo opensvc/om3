@@ -36,14 +36,29 @@ func (t *T) devPath() string {
 	return matches[0]
 }
 
+// ExposedDevices returns the multipath device by its /dev/disk/by-id link,
+// made of the id of the disk: the /dev/dm-N it leads to differs by node, and
+// from a boot to the next.
 func (t *T) ExposedDevices(ctx context.Context) device.L {
-	l := make(device.L, 0)
-	p, err := realpath.Realpath(t.devPath())
-	if err != nil {
-		return l
+	p := t.devPath()
+	if _, err := realpath.Realpath(p); p == "" || err != nil {
+		return device.L{}
 	}
-	l = append(l, device.New(p))
-	return l
+	return device.L{device.New(p, device.WithLogger(t.Log()))}
+}
+
+// kernelDevices returns the multipath device by its /dev/dm-N, for the tools
+// working on the map itself.
+func (t *T) kernelDevices() device.L {
+	p := t.devPath()
+	if p == "" {
+		return device.L{}
+	}
+	p, err := realpath.Realpath(p)
+	if err != nil {
+		return device.L{}
+	}
+	return device.L{device.New(p, device.WithLogger(t.Log()))}
 }
 
 func (t *T) Status(ctx context.Context) status.T {
@@ -58,7 +73,7 @@ func (t *T) Status(ctx context.Context) status.T {
 }
 
 func (t *T) unconfigure(ctx context.Context) error {
-	for _, dev := range t.ExposedDevices(ctx) {
+	for _, dev := range t.kernelDevices() {
 		slaves, err := dev.Slaves()
 		if err != nil {
 			return fmt.Errorf("%s get slaves: %w", dev, err)
