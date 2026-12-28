@@ -61,7 +61,20 @@ func TestStatusReplicationSource(t *testing.T) {
 	require.False(t, ok)
 	require.Equal(t, "reference resources down/down: fs#1:down", reason)
 
+	// A logical volume standby for the drbd built on it is up on every node:
+	// the fs.flag resource is what tells the active one.
+	st.Resources["disk#0"] = resource.Status{Status: status.Up, Type: "disk.lv", IsStandby: true}
+	ok, reason = st.ReplicationSource()
+	require.False(t, ok, reason)
+	st.Resources["fs#1"] = resource.Status{Status: status.Up, Type: "fs.flag"}
+	ok, reason = st.ReplicationSource()
+	require.True(t, ok, reason)
 	delete(st.Resources, "fs#1")
+	ok, reason = st.ReplicationSource()
+	require.False(t, ok)
+	require.Contains(t, reason, "fs.flag")
+	delete(st.Resources, "disk#0")
+
 	ok, _ = st.ReplicationSource()
 	require.False(t, ok, "no reference resource left")
 }

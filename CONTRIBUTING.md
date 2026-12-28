@@ -174,6 +174,24 @@ keys of their data read from the struct.
 `TestEveryKindHasAText` compares the texts with `msgbus.Kinds()` both ways: a
 kind with no text, or a text of no kind, fails the build.
 
+# Statuses
+
+## Answer an instance of standby resources only with a fs.flag
+
+An instance with nothing up but standby resources is `standby`, on every node:
+nothing in it tells the active one, but a drbd primary, which counts as up. So
+it is never up, high availability does not count it as started, and its syncs
+have no source. An object made of a logical volume, a drbd on it and an app is
+such an one for the syncs only: they read neither the drbd nor the app, and the
+logical volume is standby for the drbd.
+
+This is decided, not a gap to close. The answer is in the configuration: a
+`fs.flag` resource, which is not standby, holds a flag file on the node the
+object runs on. Before changing what the statuses, the monitor or the syncs
+read of the standby resources for such an object, see that a `fs.flag` does not
+already settle it, and say so to the user where the case shows, as
+`instance.IsReplicationSource` does.
+
 # Data and api
 
 ## Name a map in the singular

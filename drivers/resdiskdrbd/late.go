@@ -249,7 +249,10 @@ func (t *T) lateReason(st drbd.Status) string {
 // which leaves a split brain.
 //
 // The daemon knows the peers there. The writes of a node lost are lost: the
-// start goes on, as it does with no daemon to ask, and when forced.
+// start goes on, as it does when forced. With the daemon down, nothing says if
+// the peers are there: the record says if this replica is late, and only an
+// operator starts, who can force. A daemon that fails to answer is asked again,
+// as it may know a peer having the writes.
 func (t *T) waitNotLate(ctx context.Context, dev DRBDDriver) error {
 	begin := time.Now()
 	waiting := false
@@ -265,13 +268,27 @@ func (t *T) waitNotLate(ctx context.Context, dev DRBDDriver) error {
 			}
 			continue
 		}
-		if st.IsInSync() {
+		if st.IsInSync() && len(st.Connections) > 0 {
+			// A drbd with no connection is in sync with nobody, as one
+			// of a single node, or one whose peers were removed.
 			return nil
 		}
-		l, err := peersFindingLate(ctx, t.Path, t.RID(), hostname.Hostname())
+		l, err := t.latePerPeersOrRecord(ctx)
 		if err != nil {
-			t.Log().Warnf("drbd %s: promote without knowing if a peer has writes this replica misses: %s (peers: %s)", t.Res, err, st.Peers())
-			return nil
+			reason := fmt.Sprintf("drbd %s: the daemon did not say if a peer has writes this replica misses: %s (peers: %s)", t.Res, err, st.Peers())
+			if actioncontext.IsForce(ctx) {
+				t.Log().Warnf("%s: promote without knowing, as forced", reason)
+				return nil
+			}
+			if time.Since(begin) >= waitConnectedTimeout {
+				return fmt.Errorf("%s: start with --force to promote without knowing", reason)
+			}
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("%s: %w", reason, ctx.Err())
+			case <-time.After(waitUpToDateInterval):
+			}
+			continue
 		}
 		sources, diverged := splitDiverged(st, notInSync(&st, l))
 		if len(diverged) > 0 && !waiting {
@@ -298,6 +315,28 @@ func (t *T) waitNotLate(ctx context.Context, dev DRBDDriver) error {
 		case <-time.After(waitUpToDateInterval):
 		}
 	}
+}
+
+// latePerPeersOrRecord returns the nodes having writes this replica misses, as
+// the peers say, or as the record does with the daemon down. The error says the
+// daemon runs and did not answer.
+func (t *T) latePerPeersOrRecord(ctx context.Context) ([]string, error) {
+	l, err := peersFindingLate(ctx, t.Path, t.RID(), hostname.Hostname())
+	if err == nil {
+		return l, nil
+	}
+	if !client.IsDaemonDown(err) {
+		return nil, err
+	}
+	rec, err := t.loadLate()
+	if err != nil {
+		t.Log().Warnf("drbd %s: the daemon is down, and the late record is not readable: %s", t.Res, err)
+		return nil, nil
+	}
+	if rec == nil {
+		return nil, nil
+	}
+	return rec.Sources, nil
 }
 
 // splitDiverged returns the nodes of l whose writes this node misses without

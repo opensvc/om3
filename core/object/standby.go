@@ -32,9 +32,15 @@ type Standby struct {
 //
 //   - a resource saying standby=false: its configuration is right.
 //   - a shared resource, nor through it: started on the nodes not running
-//     the object, a non clustered filesystem would be mounted twice.
+//     the object, a non clustered filesystem would be mounted twice. One
+//     saying standby=true is meant to be up there, and takes what it is
+//     built on along.
 //   - a resource of another group than disk and fs. Starting a volume starts
 //     another object, its filesystem included.
+//
+// An object may be left with standby resources only, or the syncs of an object
+// with standby ones only to read: a fs.flag resource, not standby, is what
+// tells the node it runs on.
 //
 // The disabled resources are not told apart: a resource below a replica
 // disabled for a while stays as it is.

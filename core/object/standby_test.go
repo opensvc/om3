@@ -127,6 +127,10 @@ func TestStandbyOf(t *testing.T) {
 			conf: standbyStack + "\n[disk#1]\nshared = true\n",
 			want: map[string]string{"disk#3": "", "disk#2": "disk#3"},
 		},
+		"a shared resource saying yes takes what is below": {
+			conf: "[disk#1]\ntype = lv\nvg = data\nname = a\n[fs#1]\ntype = xfs\ndev = disk#1\nmnt = /srv/a\nshared = true\nstandby = true\n",
+			want: map[string]string{"fs#1": "", "disk#1": "fs#1"},
+		},
 		"nor is a volume": {
 			conf: "[volume#1]\nname = v\n[fs#1]\ntype = bind\ndev = {volume#1.mnt}/a\nmnt = /srv/a\nstandby = true\n",
 			want: map[string]string{"fs#1": ""},

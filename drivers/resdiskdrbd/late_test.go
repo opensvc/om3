@@ -4,7 +4,8 @@ package resdiskdrbd
 
 import (
 	"context"
-	"errors"
+	"net"
+	"syscall"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/opensvc/om3/v3/core/resource"
 	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/util/drbd"
+	"github.com/opensvc/om3/v3/util/plog"
 )
 
 func lateConn(name, role, cstate, dstate string, oos uint64) drbd.StatusConnection {
@@ -137,6 +139,15 @@ func TestLateReasonNeedsASource(t *testing.T) {
 	require.Contains(t, drv.lateReason(*st), "drbd r misses writes of n1 since ")
 }
 
+// lateObject is the object of a drbd keeping its late record in varDir.
+type lateObject struct {
+	resource.ObjectDriver
+	varDir string
+}
+
+func (o lateObject) Log() *plog.Logger { return plog.NewDefaultLogger() }
+func (o lateObject) VarDir() string    { return o.varDir }
+
 // startDRBD is a drbd defined and connecting, whose status is the next of
 // statuses each time it is read, the last one repeated.
 type startDRBD struct {
@@ -161,7 +172,21 @@ func TestAStartWaitsForTheWritesTheReplicaMisses(t *testing.T) {
 	diverged := lateStatus("Secondary", "UpToDate", lateConn("n1", "Unknown", "StandAlone", "DUnknown", 10))
 	n1Says := func() ([]string, error) { return []string{"n1"}, nil }
 	nobody := func() ([]string, error) { return nil, nil }
-	noDaemon := func() ([]string, error) { return nil, errors.New("connection refused") }
+	noDaemon := func() ([]string, error) {
+		return nil, &net.OpError{Op: "dial", Net: "unix", Err: syscall.ECONNREFUSED}
+	}
+	noAnswer := func() ([]string, error) { return nil, context.DeadlineExceeded }
+	answers := func(l ...func() ([]string, error)) func() ([]string, error) {
+		return func() ([]string, error) {
+			f := l[0]
+			if len(l) > 1 {
+				l = l[1:]
+			}
+			return f()
+		}
+	}
+	alone := lateStatus("Secondary", "UpToDate")
+	fromN1 := &lateRecord{Since: time.Now(), Sources: []string{"n1"}}
 
 	origTimeout, origInterval, origPeers := waitConnectedTimeout, waitUpToDateInterval, peersFindingLate
 	t.Cleanup(func() {
@@ -172,6 +197,7 @@ func TestAStartWaitsForTheWritesTheReplicaMisses(t *testing.T) {
 	for name, tc := range map[string]struct {
 		statuses []*drbd.Status
 		peers    func() ([]string, error)
+		record   *lateRecord
 		isForced bool
 		isAsked  bool
 		wantErr  string
@@ -183,6 +209,16 @@ func TestAStartWaitsForTheWritesTheReplicaMisses(t *testing.T) {
 		"resyncing, then in sync":             {statuses: []*drbd.Status{syncing, synced}, peers: n1Says},
 		"cut from a node lost, or idle":       {statuses: []*drbd.Status{cut}, peers: nobody, isAsked: true},
 		"cut, no daemon to ask":               {statuses: []*drbd.Status{cut}, peers: noDaemon, isAsked: true},
+		"cut, no daemon, known late":          {statuses: []*drbd.Status{cut}, peers: noDaemon, record: fromN1, isAsked: true, wantErr: "misses writes of n1"},
+		"cut, no daemon, known late, forced":  {statuses: []*drbd.Status{cut}, peers: noDaemon, record: fromN1, isAsked: true, isForced: true},
+		"no daemon, resynced since":           {statuses: []*drbd.Status{cut, synced}, peers: noDaemon, record: fromN1, isAsked: true},
+		"no daemon, its own disk was late":    {statuses: []*drbd.Status{cut}, peers: noDaemon, record: &lateRecord{Since: time.Now()}, isAsked: true},
+		"late, the node lost":                 {statuses: []*drbd.Status{cut}, peers: nobody, record: fromN1, isAsked: true},
+		"cut, no answer":                      {statuses: []*drbd.Status{cut}, peers: noAnswer, isAsked: true, wantErr: "did not say"},
+		"cut, no answer, forced":              {statuses: []*drbd.Status{cut}, peers: noAnswer, isAsked: true, isForced: true},
+		"cut, an answer at last":              {statuses: []*drbd.Status{cut}, peers: answers(noAnswer, noAnswer, nobody), isAsked: true},
+		"no connection, late":                 {statuses: []*drbd.Status{alone}, peers: n1Says, isAsked: true, wantErr: "misses writes of n1"},
+		"no peer":                             {statuses: []*drbd.Status{alone}, peers: nobody, isAsked: true},
 		"split brain":                         {statuses: []*drbd.Status{diverged}, peers: n1Says, isAsked: true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -194,6 +230,8 @@ func TestAStartWaitsForTheWritesTheReplicaMisses(t *testing.T) {
 			ctx := actioncontext.WithForce(context.Background(), tc.isForced)
 			drv := &T{Res: "r"}
 			require.NoError(t, drv.SetRID("disk#1"))
+			drv.SetObject(lateObject{varDir: t.TempDir()})
+			require.NoError(t, drv.saveLate(tc.record))
 			err := drv.waitNotLate(ctx, &startDRBD{statuses: tc.statuses})
 			require.Equal(t, tc.isAsked, isAsked, "the daemon asked")
 			if tc.wantErr == "" {

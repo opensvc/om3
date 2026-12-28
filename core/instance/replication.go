@@ -43,7 +43,9 @@ func IsReferenceResource(group driver.Group, name string) bool {
 //
 // As v2 did, their aggregated availability must be up, or not applicable with
 // their overall status up. An instance with no reference resource gives no
-// way to tell the active one from the others, so none is. force makes an
+// way to tell the active one from the others, so none is. Neither does one
+// whose reference resources are all standby, as the logical volume a drbd
+// replicates: a fs.flag resource, not standby, is what tells it. force makes an
 // instance whose reference resources are neither down nor not applicable the
 // source anyway, forced saying so, and reason why it would not be otherwise.
 func IsReplicationSource(refs []ReferenceStatus, force bool) (ok bool, reason string, forced bool) {
@@ -70,6 +72,9 @@ func IsReplicationSource(refs []ReferenceStatus, force bool) (ok bool, reason st
 		return false, "no ip, volume, fs, share, disk or container resource tells the active instance", false
 	}
 	reason = fmt.Sprintf("reference resources %s/%s: %s", avail, overall, strings.Join(notUp, ","))
+	if len(notUp) == 0 {
+		reason = fmt.Sprintf("reference resources %s/%s: all standby, none tells the active instance, as a fs.flag resource would", avail, overall)
+	}
 	if force && !avail.Is(status.Down, status.NotApplicable, status.Undef) && !overall.Is(status.Down, status.NotApplicable, status.Undef) {
 		return true, reason, true
 	}

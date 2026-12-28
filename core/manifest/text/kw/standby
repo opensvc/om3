@@ -11,6 +11,11 @@ that logical volume. The resource must be named by its id or by a reference, as
 leads to no resource. It is not deduced for a shared resource, nor for a volume.
 Set `standby = false` to keep a resource out of it.
 
+An instance with nothing up but standby resources is `standby`, never `up`, but
+with a drbd primary. An object with no other resource than standby ones needs
+one that is not, to tell the node it runs on: add a `fs.flag` resource, which
+only holds a flag file.
+
 A typical use-case is a synchronized filesystem on non-shared disks. The
 remote filesystem must be mounted to not overflow the underlying filesystem.
 
