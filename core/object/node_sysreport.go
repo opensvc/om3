@@ -2,11 +2,8 @@ package object
 
 import (
 	"bytes"
-	"context"
-	"fmt"
 	"io"
 	"mime/multipart"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -113,25 +110,12 @@ func (t Node) SendSysreport(archive string, deleted []string, full bool) error {
 		return err
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), sysreportPostTimeout)
-	defer cancel()
-	method, path := http.MethodPost, oc3path.FeedNodeSysreport
-	req, err := oc3.NewRequestWithContext(ctx, method, path, &body)
-	if err != nil {
-		return fmt.Errorf("create collector request %s %s: %w", method, path, err)
-	}
-	req.Header.Set("Content-Type", w.FormDataContentType())
-	resp, err := oc3.Do(req)
-	if err != nil {
-		return fmt.Errorf("collector %s %s: %w", method, path, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusAccepted {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return fmt.Errorf("unexpected collector response status code for %s %s: wanted %d got %d: %s",
-			method, path, http.StatusAccepted, resp.StatusCode, bytes.TrimSpace(b))
-	}
-	return nil
+	return t.postFeed(oc3, feedRequest{
+		path:        oc3path.FeedNodeSysreport,
+		body:        body.Bytes(),
+		contentType: w.FormDataContentType(),
+		timeout:     sysreportPostTimeout,
+	})
 }
 
 func addSysreportArchivePart(w *multipart.Writer, archive string) error {

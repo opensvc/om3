@@ -166,6 +166,14 @@ says the actions an upgrade needs under **Upgrade**.
 * **The provision of a drbd no longer fails with the clocks of the nodes a few
   seconds apart.** The node provisioning read the end of the allocation of its
   peers, 5 seconds, on its own clock.
+* **`om node register` waits for the collector to know the cluster of the
+  node.** On a new cluster, the nodes registering right after the first one
+  failed to push their disks, on a 409: the collector takes them for members
+  once the first reports them, seconds later. The asset, package, disk and
+  sysreport pushes are now sent again for a minute when the collector asks
+  to, with a `Retry-After` header. After that, the registration ends with a
+  warning, and the scheduled pushes send the disks and the checks. With a
+  collector not sending this header yet, the registration fails as before.
 
 * **A status command that never returns no longer keeps the status lock
   forever.** A resource status command that waited on a container engine
