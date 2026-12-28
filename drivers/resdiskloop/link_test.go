@@ -15,11 +15,14 @@ import (
 	"github.com/opensvc/om3/v3/util/sessioncache"
 )
 
-// losetupListing makes losetup, on the PATH, list the loop devices of out.
+// losetupListing makes losetup, on the PATH, list the loop devices of out, and
+// delete them.
 func losetupListing(t *testing.T, out string) {
 	t.Helper()
 	dir := t.TempDir()
-	script := "#!/bin/sh\ncat <<EOT\nNAME BACK-FILE\n" + out + "EOT\n"
+	list := filepath.Join(dir, "list")
+	require.NoError(t, os.WriteFile(list, []byte("NAME BACK-FILE\n"+out), 0o644))
+	script := "#!/bin/sh\nif [ \"$1\" = -d ]; then sed -i \"\\#^$2 #d\" " + list + "; else cat " + list + "; fi\n"
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "losetup"), []byte(script), 0o755))
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	sessioncache.Clear("losetup")
@@ -112,6 +115,24 @@ func TestStopRemovesTheLinkOfADeviceGone(t *testing.T) {
 	require.ErrorContains(t, r.unlinkGone(ctx, r.loop()), "/srv/b.img")
 	require.NoError(t, r.Stop(ctx), "the link does not fail the stop")
 	assert.True(t, r.isLinked("/dev/loop4"))
+}
+
+// The stop of a file attached again by hand removes the link to the device it
+// had, unless another file has that device now.
+func TestStopRemovesTheLinkToAFormerDevice(t *testing.T) {
+	ctx := context.Background()
+	for target, isLeft := range map[string]bool{"/dev/loop9": false, "/dev/loop4": true} {
+		losetupListing(t, "/dev/loop3 /srv/a.img\n/dev/loop4 /srv/b.img\n")
+		r := newLinked(t, "disk#0")
+		p := r.linkPath()
+		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+		require.NoError(t, os.Symlink(target, p))
+		require.NoError(t, r.Stop(ctx))
+		assert.Equal(t, isLeft, r.isLinked(target), target)
+		entry, err := r.loop().FileGet(ctx, r.File)
+		require.NoError(t, err)
+		assert.Nil(t, entry)
+	}
 }
 
 // An object with no id has no link.

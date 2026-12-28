@@ -98,7 +98,12 @@ func (t *T) detach(ctx context.Context, lo *loop.T) error {
 		return nil
 	}
 	linked := t.isLinked(entry.Name)
-	if err := t.unlink(entry.Name); err != nil {
+	if !linked {
+		// The file may have been given another device by hand.
+		if err := t.unlinkGone(ctx, lo); err != nil {
+			t.Log().Warnf("%s", err)
+		}
+	} else if err := t.unlink(entry.Name); err != nil {
 		return err
 	}
 	if err := lo.Delete(ctx, entry.Name); err != nil {
