@@ -580,7 +580,9 @@ func (t *T) ProvisionStart(_ context.Context) error {
 }
 
 // getDRBDAllocations reserves a minor and a port on each node, for a while,
-// whose id is also what a peer accepts a configuration file with.
+// whose id is also what a peer accepts a configuration file with. The end of
+// that while is told by the clock of the node, which is the one refusing an
+// allocation expired: this node may have another time.
 func (t *T) getDRBDAllocations(ctx context.Context, nodes []string) (map[string]api.DRBDAllocation, error) {
 	c, err := client.New()
 	if err != nil {
@@ -705,9 +707,6 @@ func (t *T) nodeTemplateData(ctx context.Context, nodeID int, nodename string, a
 		port int
 	)
 	obj := t.GetObject().(object.Configurer)
-	if time.Now().After(allocation.ExpiredAt) {
-		return NodeTemplateData{}, fmt.Errorf("drbd allocation for node %s has expired", nodename)
-	}
 	dev := fmt.Sprintf("/dev/drbd%d", allocation.Minor)
 	if s, err := obj.Config().EvalAs(key.T{Section: t.RID(), Option: "disk"}, nodename); err != nil {
 		return NodeTemplateData{}, err

@@ -159,6 +159,13 @@ says the actions an upgrade needs under **Upgrade**.
   resources using them on this node, and drbdadm refused all their drbd
   resources. A node now takes none its peers have in their files, and one sent
   a file drbdadm refuses keeps the file it had, the provision failing.
+  **Upgrade:** a node whose drbd configuration is refused already takes no new
+  resource. Run `drbdadm dump-xml` on each node, and remove by hand the section,
+  or the file, of the resource no longer provisioned that the error names.
+
+* **The provision of a drbd no longer fails with the clocks of the nodes a few
+  seconds apart.** The node provisioning read the end of the allocation of its
+  peers, 5 seconds, on its own clock.
 
 * **A status command that never returns no longer keeps the status lock
   forever.** A resource status command that waited on a container engine

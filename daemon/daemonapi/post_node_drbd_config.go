@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/labstack/echo/v4"
 
@@ -35,8 +34,8 @@ func (a *DaemonAPI) PostNodeDRBDConfig(ctx echo.Context, nodename string, params
 }
 
 func (a *DaemonAPI) postLocalDRBDConfig(ctx echo.Context, params api.PostNodeDRBDConfigParams, payload api.PostNodeDRBDConfigRequest) error {
-	if a, ok := pendingDRBDAllocations.get(payload.AllocationID); !ok || time.Now().After(a.ExpiredAt) {
-		return JSONProblemf(ctx, http.StatusBadRequest, "Invalid body", "drbd allocation expired: %#v", a)
+	if _, ok := pendingDRBDAllocations.get(payload.AllocationID); !ok {
+		return JSONProblemf(ctx, http.StatusBadRequest, "Invalid body", "the drbd allocation %s has expired, or is not one of this node", payload.AllocationID)
 	}
 	if !isDRBDResName(params.Name) {
 		return JSONProblem(ctx, http.StatusBadRequest, "Invalid body", "The 'name' parameter must be a basename.")

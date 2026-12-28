@@ -26,6 +26,12 @@ var (
 	pendingDRBDAllocations *pendingDRBDAllocationsMap
 )
 
+// drbdAllocationLife is how long a node keeps the minor and the port it
+// allocated from being allocated again, and accepts the configuration of the
+// resource they are for: the time the provision takes to ask all the nodes,
+// then to send it to each.
+const drbdAllocationLife = time.Minute
+
 func newPendingDRBDAllocationsMap() *pendingDRBDAllocationsMap {
 	t := pendingDRBDAllocationsMap{
 		m: make(map[uuid.UUID]api.DRBDAllocation),
@@ -33,9 +39,13 @@ func newPendingDRBDAllocationsMap() *pendingDRBDAllocationsMap {
 	return &t
 }
 
+// get returns the allocation of this id, false when there is none or it has
+// expired. It takes the lock, unlike the other methods, whose caller holds it.
 func (t *pendingDRBDAllocationsMap) get(id uuid.UUID) (api.DRBDAllocation, bool) {
+	t.Lock()
+	defer t.Unlock()
 	a, ok := t.m[id]
-	return a, ok
+	return a, ok && !time.Now().After(a.ExpiredAt)
 }
 
 func (t *pendingDRBDAllocationsMap) minors() []int {
@@ -98,7 +108,7 @@ func (a *DaemonAPI) getLocalNodeDRBDAllocation(ctx echo.Context, params api.GetN
 
 	resp := api.DRBDAllocation{
 		ID:        uuid.New(),
-		ExpiredAt: time.Now().Add(5 * time.Second),
+		ExpiredAt: time.Now().Add(drbdAllocationLife),
 	}
 
 	digest, err := drbd.GetDigest()
