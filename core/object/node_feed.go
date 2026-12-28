@@ -76,8 +76,7 @@ func (t Node) postFeedOnce(oc3 *httphelper.T, r feedRequest) (time.Duration, err
 	ctx, cancel, timeout := t.collectorRequestContext(context.Background())
 	if r.timeout > 0 {
 		cancel()
-		timeout = r.timeout
-		ctx, cancel = context.WithTimeout(context.Background(), timeout)
+		ctx, cancel = context.WithTimeout(context.Background(), r.timeout)
 	}
 	defer cancel()
 
@@ -89,7 +88,10 @@ func (t Node) postFeedOnce(oc3 *httphelper.T, r feedRequest) (time.Duration, err
 		req.Header.Set("Content-Type", r.contentType)
 	}
 	resp, err := oc3.Do(req)
-	if err != nil {
+	if err != nil && r.timeout > 0 {
+		// collectorRequestError names collector.timeout as the limit.
+		return 0, fmt.Errorf("collector %s %s: %w", method, r.path, err)
+	} else if err != nil {
 		return 0, collectorRequestError(err, method, r.path, timeout)
 	}
 	defer func() { _ = resp.Body.Close() }()

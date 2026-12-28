@@ -102,6 +102,22 @@ func TestPostFeedDoesNotRetry(t *testing.T) {
 	}
 }
 
+// A request with its own limit does not blame collector.timeout past it.
+func TestPostFeedOwnTimeout(t *testing.T) {
+	done := make(chan struct{})
+	url, _ := feedServer(t, func(http.ResponseWriter, string, int) bool {
+		<-done
+		return false
+	})
+	t.Cleanup(func() { close(done) })
+	n := setupFeedNode(t, url, time.Second)
+	oc3, err := n.CollectorFeeder()
+	require.NoError(t, err)
+	err = n.postFeed(oc3, feedRequest{path: oc3path.FeedNodeSysreport, body: []byte("{}"), timeout: 100 * time.Millisecond})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.NotContains(t, err.Error(), "collector.timeout")
+}
+
 func TestRetryAfter(t *testing.T) {
 	for _, tc := range []struct {
 		code int
