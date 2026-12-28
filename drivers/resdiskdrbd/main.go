@@ -201,6 +201,9 @@ func (t *T) Down(ctx context.Context) error {
 // Up function brings up the DRBD device and waits until its state is stable and
 // not in a diskless configuration.
 func (t *T) Up(ctx context.Context) error {
+	if err := t.checkDisk(ctx); err != nil {
+		return err
+	}
 	dev := t.drbd(ctx)
 	if err := dev.Up(ctx); err != nil {
 		return err
@@ -601,8 +604,8 @@ func (t *T) getDRBDAllocations(ctx context.Context, nodes []string) (map[string]
 
 // diskDevpath returns the device the disk keyword names on a node: a path,
 // as written, the device of that node, or the id of a resource of the
-// service, the device it exposes, as a logical volume, which is the one of
-// this node, of the same name on the others.
+// service, the device it exposes on this node: another node names its own, if
+// it is another, as it provisions: see correctDisk.
 func (t *T) diskDevpath(ctx context.Context, s string) (string, error) {
 	if !vpath.IsResourceRef(s) && !strings.HasPrefix(s, "{") {
 		return s, nil
@@ -1123,7 +1126,10 @@ func (t *T) ProvisionAsLeader(ctx context.Context) error {
 	resource.RegisterProvisionUndo(ctx, t, func(ctx context.Context) error {
 		return t.UnprovisionAsLeader(ctx)
 	})
-	err = t.writeConfig(lockCtx)
+	if err = t.writeConfig(lockCtx); err == nil {
+		// The file may be one found there.
+		err = t.correctDisk(lockCtx)
+	}
 	unlock()
 	if err != nil {
 		return err
@@ -1186,7 +1192,10 @@ func (t *T) lockedJoin(ctx context.Context, b []byte) error {
 	} else if err := os.WriteFile(drbd.ResConfigFile(t.Res), b, 0644); err != nil {
 		return err
 	}
-	return t.join(ctx)
+	if err := t.join(ctx); err != nil {
+		return err
+	}
+	return t.correctDisk(ctx)
 }
 
 // onSectionText is the on section of a member joining a resource, as the
@@ -1330,8 +1339,10 @@ func (t *T) WipeMD(ctx context.Context) error {
 // its peers never had: metadata found and not wiped fails the unprovision,
 // the configuration kept to wipe it again. Metadata that can not be read, as
 // on a backing device gone, is no concern of the unprovision, which goes on.
+// Neither is the metadata of another device than the disk of this node, as the
+// configuration of the leader may name until this node corrected it.
 func (t *T) wipeUndefinedMD(ctx context.Context) error {
-	if !t.isConfigured() {
+	if !t.isConfigured() || !t.isDiskToWipe(ctx) {
 		return nil
 	}
 	dev := t.drbd(ctx)

@@ -55,6 +55,12 @@ says the actions an upgrade needs under **Upgrade**.
   makes again the link v2 gave its arrays, `<var>/dev/<rid>.0`. The start of a
   loop fails when an object of the same id, as a configuration file copied by
   hand makes, has the link: give one of them another `id`.
+* **A drbd does not start on another device than its `disk`.** Its resource file
+  may name another one, as a `/dev/loopN` the kernel gave to another file since,
+  and drbd attached it if it held metadata.
+
+  **Upgrade:** when a start fails for it, set the disk the error names in the
+  `on <node>` section of the resource file, on every node.
 * **A resource says up or down, standby or not, and an instance on standby says
   `standby`.** `stdby up` and `stdby down` are no more:
     * a standby resource is `up` or `down` as the others, its `standby` flag
@@ -138,6 +144,14 @@ says the actions an upgrade needs under **Upgrade**.
   resource of their volumes, which has none. Remove it from the volumes
   already created, `disk#0.name` for a `loop` pool and `disk#1.name` for a
   `drbd` one, to end the warning.
+
+* **A drbd on a resource of the service is no longer provisioned on the device
+  of another node.** `disk = disk#1` wrote the device of the node provisioning
+  first for every node. A node where the resource has another one, as another
+  `/dev/loopN`, created its metadata there, or adopted the metadata found there,
+  and wiped it when the provision was undone. Each node now names its own device
+  in the resource file, and sends it to its peers. With a `template`, the
+  provision fails instead.
 
 * **A status command that never returns no longer keeps the status lock
   forever.** A resource status command that waited on a container engine

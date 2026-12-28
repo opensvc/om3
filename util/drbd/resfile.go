@@ -16,6 +16,7 @@ var (
 	reNodeID    = regexp.MustCompile(`(?m)^[ \t]*node-id[ \t]+(\d+)[ \t]*;`)
 	reMeshHosts = regexp.MustCompile(`(?m)^([ \t]*hosts\b)([^;]*);`)
 	reMesh      = regexp.MustCompile(`(?m)^[ \t]*connection-mesh[ \t]*\{`)
+	reDisk      = regexp.MustCompile(`(?m)^([ \t]*disk[ \t]+)([^\s;{]+)([ \t]*;)`)
 	reMaxPeers  = regexp.MustCompile(`(?m)^# max-peers (\d+)\b`)
 )
 
@@ -107,4 +108,42 @@ func ResAddHost(b []byte, node, section string) ([]byte, error) {
 	}
 	s = reMeshHosts.ReplaceAllString(s, "${1}${2} "+node+";")
 	return []byte(s), nil
+}
+
+// ResSetDisk returns the configuration of a resource with disk as the disk of
+// node. An on section naming no disk, or several, as one of several volumes
+// does, is refused.
+func ResSetDisk(b []byte, node, disk string) ([]byte, error) {
+	start, end, ok := resOnSection(b, node)
+	if !ok {
+		return nil, fmt.Errorf("the configuration has no on section of node %s", node)
+	}
+	l := reDisk.FindAllSubmatchIndex(b[start:end], -1)
+	if len(l) != 1 {
+		return nil, fmt.Errorf("the on section of node %s names %d disks, not one", node, len(l))
+	}
+	return slices.Concat(b[:start+l[0][4]], []byte(disk), b[start+l[0][5]:]), nil
+}
+
+// resOnSection returns where the on section of node starts and ends, its
+// closing brace left out.
+func resOnSection(b []byte, node string) (start, end int, ok bool) {
+	for _, m := range reOnSection.FindAllSubmatchIndex(b, -1) {
+		if string(b[m[2]:m[3]]) != node {
+			continue
+		}
+		depth := 1
+		for i := m[1]; i < len(b); i++ {
+			switch b[i] {
+			case '{':
+				depth++
+			case '}':
+				depth--
+			}
+			if depth == 0 {
+				return m[1], i, true
+			}
+		}
+	}
+	return 0, 0, false
 }
