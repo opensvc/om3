@@ -60,7 +60,7 @@ type (
 		// late is the record of the lateness of the replica of this node,
 		// lateSources the peers there now having the writes it misses, and
 		// latePeers the peers missing the writes of this node, as read by
-		// the last status evaluation.
+		// the last status evaluation, nil when it could not.
 		late        *lateRecord
 		lateSources []string
 		latePeers   []string
@@ -460,6 +460,7 @@ func (t *T) StatusInfo(context.Context) map[string]any {
 }
 
 func (t *T) Status(ctx context.Context) status.T {
+	t.latePeers = nil
 	dev := t.drbd(ctx)
 	isDefined, err := dev.IsDefined(ctx)
 	if err != nil {

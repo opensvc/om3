@@ -116,8 +116,8 @@ says the actions an upgrade needs under **Upgrade**.
   lost them. Repair the link, or start with `om <path> instance start --force`
   without them. A node lost blocks nothing: its writes are lost. The start
   fails too, unless forced, when the replica was late when last seen and the
-  daemon is stopped, or the drbd of the node having the writes is down, and
-  with a daemon that does not answer.
+  daemon is stopped, or the node having the writes does not say, as with its
+  drbd down, and with a daemon that does not answer.
 
 * **The `fs.bind` and `fs.none` drivers are no longer reported unusable.**
   `config validate` warned of an "unusable driver on this node" for every

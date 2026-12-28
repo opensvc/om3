@@ -210,7 +210,7 @@ type (
 
 	// LatePeerser is a replicated resource able to say which peers miss
 	// writes this node has. A peer cut from the node writing does not know
-	// it by itself.
+	// it by itself. Nil says it could not read it, and not that none does.
 	LatePeerser interface {
 		LatePeers(context.Context) []string
 	}
@@ -328,8 +328,9 @@ type (
 		DependsOnPeers bool `json:"depends_on_peers,omitempty"`
 
 		// LatePeers are the nodes whose replica of the data of this
-		// resource misses writes this node has.
-		LatePeers []string `json:"late_peers,omitempty"`
+		// resource misses writes this node has. It is empty when they
+		// miss none, and nil, not said, when this node did not read it.
+		LatePeers []string `json:"late_peers,omitzero"`
 
 		// StartBlocker says what would refuse a start of the resource on
 		// this node now, nil when nothing would.

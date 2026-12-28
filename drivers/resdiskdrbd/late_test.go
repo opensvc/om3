@@ -4,6 +4,7 @@ package resdiskdrbd
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"os"
 	"syscall"
@@ -48,10 +49,10 @@ func TestLatePeers(t *testing.T) {
 		st   *drbd.Status
 		want []string
 	}{
-		"in sync":                              {lateStatus("Primary", "UpToDate", synced), nil},
+		"in sync":                              {lateStatus("Primary", "UpToDate", synced), []string{}},
 		"a primary writes on without its peer": {lateStatus("Primary", "UpToDate", cut), []string{"n2"}},
 		"a primary resyncing its peer":         {lateStatus("Primary", "UpToDate", syncing), []string{"n2"}},
-		"a secondary cut writes nothing":       {lateStatus("Secondary", "UpToDate", cut), nil},
+		"a secondary cut writes nothing":       {lateStatus("Secondary", "UpToDate", cut), []string{}},
 		"a former primary, its peer cut since": {lateStatus("Secondary", "UpToDate", missing), []string{"n2"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -104,7 +105,8 @@ func TestNextLate(t *testing.T) {
 
 func TestPeerSayings(t *testing.T) {
 	p := naming.Path{Namespace: "root", Kind: naming.KindVol, Name: "v"}
-	item := func(object, node string, s status.T, late ...string) api.InstanceItem {
+	none := []string{}
+	item := func(object, node string, s status.T, late []string) api.InstanceItem {
 		return api.InstanceItem{
 			Meta: api.InstanceMeta{Object: object, Node: node},
 			Data: api.Instance{Status: &instance.Status{Resources: instance.ResourceStatuses{
@@ -113,15 +115,31 @@ func TestPeerSayings(t *testing.T) {
 		}
 	}
 	items := api.InstanceItems{
-		item(p.String(), "n1", status.Up, "n2", "n3"),
-		item(p.String(), "n2", status.Standby, "n2"),
-		item(p.String(), "n3", status.Down),
-		item(p.String(), "n6", status.Standby),
-		item("other", "n4", status.Up, "n2"),
-		{Meta: api.InstanceMeta{Object: p.String(), Node: "n5"}},
+		item(p.String(), "n1", status.Up, []string{"n2", "n3"}),
+		item(p.String(), "n2", status.Standby, []string{"n2"}),
+		item(p.String(), "n3", status.Standby, none),
+		item(p.String(), "n4", status.Warn, none),
+		item(p.String(), "n5", status.Down, none),
+		item("other", "n6", status.Up, []string{"n2"}),
+		// A node says only with the list it read, whatever its status.
+		item(p.String(), "s1", status.Up, nil),
+		item(p.String(), "s2", status.Standby, nil),
+		item(p.String(), "s3", status.Warn, nil),
+		item(p.String(), "s4", status.Down, nil),
+		item(p.String(), "s5", status.NotApplicable, nil),
+		item(p.String(), "s6", status.Undef, nil),
+		{Meta: api.InstanceMeta{Object: p.String(), Node: "s7"}},
 	}
-	require.Equal(t, peerSayings{late: []string{"n1"}, silent: []string{"n3", "n5"}}, newPeerSayings(items, p, "disk#2", "n2"))
-	require.Empty(t, newPeerSayings(items, p, "disk#1", "n2").late)
+	silent := []string{"s1", "s2", "s3", "s4", "s5", "s6", "s7"}
+	require.Equal(t, peerSayings{late: []string{"n1"}, silent: silent}, newPeerSayings(items, p, "disk#2", "n2"))
+	require.Equal(t, peerSayings{silent: append([]string{"n1", "n3", "n4", "n5"}, silent...)}, newPeerSayings(items, p, "disk#1", "n2"), "a resource they do not have")
+
+	// The list goes through json: none late is not the same as not said.
+	b, err := json.Marshal(items)
+	require.NoError(t, err)
+	var decoded api.InstanceItems
+	require.NoError(t, json.Unmarshal(b, &decoded))
+	require.Equal(t, newPeerSayings(items, p, "disk#2", "n2"), newPeerSayings(decoded, p, "disk#2", "n2"))
 }
 
 // A source says the peer late until its own status is read again: drbd here
@@ -191,6 +209,12 @@ func TestAStartWaitsForTheWritesTheReplicaMisses(t *testing.T) {
 	}
 	alone := lateStatus("Secondary", "UpToDate")
 	fromN1 := &lateRecord{Since: time.Now(), Sources: []string{"n1"}}
+	n1SaysN3Silent := func() (peerSayings, error) {
+		return peerSayings{late: []string{"n1"}, silent: []string{"n3"}}, nil
+	}
+	n3Conn := lateConn("n3", "Unknown", "Connecting", "DUnknown", 0)
+	bothCut := lateStatus("Secondary", "UpToDate", lateConn("n1", "Unknown", "Connecting", "DUnknown", 0), n3Conn)
+	n3Cut := lateStatus("Secondary", "UpToDate", lateConn("n1", "Secondary", "Connected", "UpToDate", 0), n3Conn)
 
 	origTimeout, origInterval, origPeers := waitConnectedTimeout, waitUpToDateInterval, askPeers
 	t.Cleanup(func() {
@@ -228,7 +252,14 @@ func TestAStartWaitsForTheWritesTheReplicaMisses(t *testing.T) {
 		"late from a node with its drbd down": {statuses: []*drbd.Status{cut}, peers: n1Silent, record: fromN1, isAsked: true, wantErr: "misses writes of n1"},
 		"the same, forced":                    {statuses: []*drbd.Status{cut}, peers: n1Silent, record: fromN1, isAsked: true, isForced: true},
 		"the same, resynced at last":          {statuses: []*drbd.Status{cut, cut, synced}, peers: n1Silent, record: fromN1, isAsked: true},
-		"the same, record broken":             {statuses: []*drbd.Status{cut}, peers: n1Silent, isBroken: true, isAsked: true, wantErr: "the late record does not say"},
+		"the same, record broken":             {statuses: []*drbd.Status{cut}, peers: n1Silent, isBroken: true, isAsked: true, wantErr: "may miss writes of n1"},
+		"the same, the peer says at last":     {statuses: []*drbd.Status{cut}, peers: answers(n1Silent, nobody), isBroken: true, isAsked: true},
+		"resynced from n1, n3 not saying": {
+			statuses: []*drbd.Status{bothCut, bothCut, n3Cut}, peers: n1SaysN3Silent, isBroken: true, isAsked: true, wantErr: "may miss writes of n3",
+		},
+		"resynced from n1, n3 not named": {
+			statuses: []*drbd.Status{bothCut, bothCut, n3Cut}, peers: n1SaysN3Silent, record: fromN1, isAsked: true,
+		},
 		"a node with its drbd down, not late": {statuses: []*drbd.Status{cut}, peers: n1Silent, isAsked: true},
 		"no connection, late":                 {statuses: []*drbd.Status{alone}, peers: n1Says, isAsked: true, wantErr: "misses writes of n1"},
 		"no peer":                             {statuses: []*drbd.Status{alone}, peers: nobody, isAsked: true},
@@ -286,7 +317,8 @@ func TestAStatusKeepsARecordNotReadableUntilThePeersSay(t *testing.T) {
 		"no daemon, drbd down": {err: daemonDown, isKept: true},
 		"a peer silent":        {st: cut, says: peerSayings{silent: []string{"n1"}}, isKept: true},
 		"nobody says late":     {st: cut},
-		"a peer says late":     {st: cut, says: peerSayings{late: []string{"n1"}, silent: []string{"n3"}}, sources: []string{"n1"}},
+		"late, a peer silent":  {st: cut, says: peerSayings{late: []string{"n1"}, silent: []string{"n3"}}, isKept: true},
+		"a peer says late":     {st: cut, says: peerSayings{late: []string{"n1"}}, sources: []string{"n1"}},
 		"in sync":              {st: synced, err: daemonDown},
 	} {
 		t.Run(name, func(t *testing.T) {
