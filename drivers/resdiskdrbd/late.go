@@ -108,13 +108,23 @@ func newPeerSayings(items api.InstanceItems, p naming.Path, rid, localhost strin
 
 // latePeers returns the peers whose replica misses writes this node has: all
 // those not in sync with a primary, which writes on, and for a secondary,
-// those it counts data out of sync for, written while it was the primary. It
-// is never nil, which would say they were not read.
+// those missing writes it has. It is nil, not read, with a role that does not
+// tell which, or a peer not known to miss some.
 func latePeers(st drbd.Status) []string {
+	if st.Role != "Primary" && st.Role != "Secondary" {
+		return nil
+	}
 	l := make([]string, 0)
 	for _, c := range st.Connections {
-		if !c.IsInSync() && (st.Role == "Primary" || c.OutOfSync() > 0) {
+		if c.IsInSync() {
+			continue
+		}
+		misses := c.MissesWrites()
+		switch {
+		case st.Role == "Primary" || misses == drbd.AheadYes:
 			l = append(l, c.Name)
+		case misses == drbd.AheadUnknown:
+			return nil
 		}
 	}
 	return l
@@ -218,41 +228,62 @@ func notInSync(st *drbd.Status, l []string) []string {
 // nextLate returns the record to keep after prev, nil when the replica of this
 // node holds the writes of its peers.
 //
-// A replica found late is so until it is in sync with a node known to have the
-// writes: one that said it is late, or the primary. Another secondary may miss
-// them too. The node promoted is the one the data is replicated from, its
-// replica no longer late.
+// A replica found late is so until it is in sync with each node that said so,
+// as one of them may have writes the others miss, or with the primary, which
+// has the data in use. Another secondary may miss them too. The node promoted
+// is the one the data is replicated from, its replica no longer late.
 func nextLate(prev *lateRecord, st *drbd.Status, sources []string, now time.Time) *lateRecord {
 	if st != nil && st.Role == "Primary" {
 		return nil
 	}
+	var kept []string
+	if prev != nil {
+		kept = sourcesLeft(prev.Sources, st)
+	}
 	if len(sources) > 0 || (st != nil && !st.IsUpToDate()) {
-		rec := &lateRecord{Since: now, Sources: sources}
+		rec := &lateRecord{Since: now, Sources: union(kept, sources)}
 		if prev != nil {
 			rec.Since = prev.Since
-			if len(sources) == 0 {
-				rec.Sources = prev.Sources
-			}
 		}
 		return rec
 	}
 	if prev == nil || st == nil {
 		return prev
 	}
-	sourceLeft := false
-	for _, c := range st.Connections {
-		isSource := slices.Contains(prev.Sources, c.Name)
-		if c.IsInSync() && (isSource || c.PeerRole == "Primary") {
-			return nil
-		}
-		sourceLeft = sourceLeft || isSource
+	if len(kept) > 0 {
+		return &lateRecord{Since: prev.Since, Sources: kept}
 	}
-	if !sourceLeft && slices.ContainsFunc(st.Connections, drbd.StatusConnection.IsInSync) {
-		// The local disk alone said it was late, or the nodes that said
-		// it are no longer members.
+	if slices.ContainsFunc(st.Connections, drbd.StatusConnection.IsInSync) {
+		// In sync with them all, or the local disk alone said it was
+		// late, or the nodes that said it are no longer members.
 		return nil
 	}
 	return prev
+}
+
+// sourcesLeft returns the nodes of l the replica of this node is still to be
+// in sync with to hold their writes. A disk not up to date is in sync with
+// nobody yet.
+func sourcesLeft(l []string, st *drbd.Status) []string {
+	if st == nil || !st.IsUpToDate() {
+		return l
+	}
+	if slices.ContainsFunc(st.Connections, func(c drbd.StatusConnection) bool {
+		return c.PeerRole == "Primary" && c.IsInSync()
+	}) {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(l), func(nodename string) bool {
+		c := st.Connection(nodename)
+		return c == nil || c.IsInSync()
+	})
+}
+
+// union returns the nodes of a and b, sorted.
+func union(a, b []string) []string {
+	l := slices.Concat(a, b)
+	slices.Sort(l)
+	return slices.Compact(l)
 }
 
 func (t *lateRecord) equal(o *lateRecord) bool {
@@ -407,7 +438,7 @@ func (t *T) lateFrom(ctx context.Context) (l []string, recErr, err error) {
 // start on this node would not prevent, where it may be the one last used.
 func splitDiverged(st drbd.Status, l []string) (sources, diverged []string) {
 	for _, nodename := range l {
-		if c := st.Connection(nodename); c != nil && c.OutOfSync() > 0 {
+		if c := st.Connection(nodename); c != nil && c.MissesWrites() == drbd.AheadYes {
 			diverged = append(diverged, nodename)
 		} else {
 			sources = append(sources, nodename)

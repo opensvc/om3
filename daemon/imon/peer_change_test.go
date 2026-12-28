@@ -33,6 +33,14 @@ func TestPeerChangeSeenBy(t *testing.T) {
 		"fs#1":   resource.Status{Status: status.Up},
 	}}
 
+	says := func(late []string) instance.Status {
+		return instance.Status{Avail: status.Up, Resources: instance.ResourceStatuses{
+			"disk#1": resource.Status{Status: status.Up, LatePeers: late},
+			"fs#1":   resource.Status{Status: status.Up},
+		}}
+	}
+	none := []string{}
+
 	for _, tc := range []struct {
 		name  string
 		local instance.Status
@@ -48,6 +56,22 @@ func TestPeerChangeSeenBy(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, got := peerChangeSeenBy(tc.local, running, tc.cur)
+			require.Equal(t, tc.want, got)
+		})
+	}
+
+	// None late is not the same as not said.
+	for name, tc := range map[string]struct {
+		prev, cur []string
+		want      bool
+	}{
+		"the peer can say again":    {nil, none, true},
+		"the peer can not say more": {none, nil, true},
+		"it says none still":        {none, []string{}, false},
+		"it does not say still":     {nil, nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, got := peerChangeSeenBy(dependent, says(tc.prev), says(tc.cur))
 			require.Equal(t, tc.want, got)
 		})
 	}

@@ -30,3 +30,38 @@ func TestParseStatus(t *testing.T) {
 	_, err = ParseStatus([]byte("[]"))
 	assert.Error(t, err)
 }
+
+// The generations read from drbd 9.3 on 3 nodes: the second field is zero for a
+// peer this node has no writes for, whatever it counts out of sync.
+func TestParseAhead(t *testing.T) {
+	const flags = ":7F626C29FF3B1538:0000000000000000:1:1:0:0:0:0:0:0:0:0:0:1:0:0\n"
+	for name, tc := range map[string]struct {
+		s       string
+		want    Ahead
+		wantErr bool
+	}{
+		"resynced from another peer": {"A1EACE1B1D4A394A:0000000000000000" + flags, AheadNo, false},
+		"wrote without the peer":     {"05DA9695EE7B9DD4:A1EACE1B1D4A394A" + flags, AheadYes, false},
+		"the flag of the primary":    {"05DA9695EE7B9DD5:0000000000000001" + flags, AheadNo, false},
+		"empty":                      {"", AheadUnknown, true},
+		"not generations":            {"foo:bar", AheadUnknown, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := parseAhead(tc.s)
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.wantErr, err != nil)
+		})
+	}
+}
+
+func TestMissesWrites(t *testing.T) {
+	conn := func(l ...StatusConnPeerDevice) StatusConnection { return StatusConnection{PeerDevices: l} }
+	synced := StatusConnPeerDevice{}
+	no := StatusConnPeerDevice{OutOfSync: 8, Ahead: AheadNo}
+	yes := StatusConnPeerDevice{OutOfSync: 8, Ahead: AheadYes}
+	unknown := StatusConnPeerDevice{OutOfSync: 8}
+	assert.Equal(t, AheadNo, conn(synced).MissesWrites())
+	assert.Equal(t, AheadNo, conn(synced, no).MissesWrites())
+	assert.Equal(t, AheadUnknown, conn(unknown, no).MissesWrites())
+	assert.Equal(t, AheadYes, conn(unknown, yes).MissesWrites(), "one volume is enough")
+}

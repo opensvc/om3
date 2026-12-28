@@ -28,8 +28,16 @@ func lateConn(name, role, cstate, dstate string, oos uint64) drbd.StatusConnecti
 		Name:            name,
 		PeerRole:        role,
 		ConnectionState: cstate,
-		PeerDevices:     []drbd.StatusConnPeerDevice{{PeerDiskState: dstate, OutOfSync: oos}},
+		PeerDevices:     []drbd.StatusConnPeerDevice{{PeerDiskState: dstate, OutOfSync: oos, Ahead: drbd.AheadYes}},
 	}
+}
+
+// aheadConn is a connection to a peer not in sync, for which this node counts
+// data out of sync, with what the data generations say of it.
+func aheadConn(name string, ahead drbd.Ahead) drbd.StatusConnection {
+	c := lateConn(name, "Unknown", "Connecting", "DUnknown", 8192)
+	c.PeerDevices[0].Ahead = ahead
+	return c
 }
 
 func lateStatus(role, disk string, conns ...drbd.StatusConnection) *drbd.Status {
@@ -49,11 +57,15 @@ func TestLatePeers(t *testing.T) {
 		st   *drbd.Status
 		want []string
 	}{
-		"in sync":                              {lateStatus("Primary", "UpToDate", synced), []string{}},
-		"a primary writes on without its peer": {lateStatus("Primary", "UpToDate", cut), []string{"n2"}},
-		"a primary resyncing its peer":         {lateStatus("Primary", "UpToDate", syncing), []string{"n2"}},
-		"a secondary cut writes nothing":       {lateStatus("Secondary", "UpToDate", cut), []string{}},
-		"a former primary, its peer cut since": {lateStatus("Secondary", "UpToDate", missing), []string{"n2"}},
+		"in sync":                               {lateStatus("Primary", "UpToDate", synced), []string{}},
+		"a primary writes on without its peer":  {lateStatus("Primary", "UpToDate", cut), []string{"n2"}},
+		"a primary resyncing its peer":          {lateStatus("Primary", "UpToDate", syncing), []string{"n2"}},
+		"a secondary cut writes nothing":        {lateStatus("Secondary", "UpToDate", cut), []string{}},
+		"resynced from another, it misses none": {lateStatus("Secondary", "UpToDate", aheadConn("n2", drbd.AheadNo)), []string{}},
+		"its generations not read":              {lateStatus("Secondary", "UpToDate", missing, aheadConn("n3", drbd.AheadUnknown)), nil},
+		"a primary needs no generations":        {lateStatus("Primary", "UpToDate", aheadConn("n2", drbd.AheadUnknown)), []string{"n2"}},
+		"a role not known":                      {lateStatus("Unknown", "UpToDate", missing), nil},
+		"a former primary, its peer cut since":  {lateStatus("Secondary", "UpToDate", missing), []string{"n2"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Equal(t, tc.want, latePeers(*tc.st))
@@ -71,6 +83,10 @@ func TestNextLate(t *testing.T) {
 	n1Cut := lateConn("n1", "Unknown", "Connecting", "DUnknown", 0)
 	n3Synced := lateConn("n3", "Secondary", "Connected", "UpToDate", 0)
 	n3Primary := lateConn("n3", "Primary", "Connected", "UpToDate", 0)
+	n3Cut := lateConn("n3", "Unknown", "Connecting", "DUnknown", 0)
+	n1Primary := lateConn("n1", "Primary", "Connected", "UpToDate", 0)
+	fromN3 := &lateRecord{Since: since, Sources: []string{"n3"}}
+	fromBoth := &lateRecord{Since: since, Sources: []string{"n1", "n3"}}
 
 	for name, tc := range map[string]struct {
 		prev    *lateRecord
@@ -91,11 +107,19 @@ func TestNextLate(t *testing.T) {
 		"another secondary may be late too": {
 			fromN1, lateStatus("Secondary", "UpToDate", n1Cut, n3Synced), nil, fromN1,
 		},
-		"in sync with the new primary":  {fromN1, lateStatus("Secondary", "UpToDate", n1Cut, n3Primary), nil, nil},
-		"the source is not a member":    {fromN1, lateStatus("Secondary", "UpToDate", n3Synced), nil, nil},
-		"local disk resynced":           {local, lateStatus("Secondary", "UpToDate", n1Synced), nil, nil},
-		"local disk with no peer":       {local, lateStatus("Secondary", "UpToDate", n1Cut), nil, local},
-		"promoted, it is the reference": {fromN1, lateStatus("Primary", "UpToDate", n1Cut), nil, nil},
+		"in sync with the new primary":    {fromN1, lateStatus("Secondary", "UpToDate", n1Cut, n3Primary), nil, nil},
+		"the source is not a member":      {fromN1, lateStatus("Secondary", "UpToDate", n3Synced), nil, nil},
+		"local disk resynced":             {local, lateStatus("Secondary", "UpToDate", n1Synced), nil, nil},
+		"local disk with no peer":         {local, lateStatus("Secondary", "UpToDate", n1Cut), nil, local},
+		"a source not saying is kept":     {fromN3, lateStatus("Secondary", "UpToDate", n1Cut, n3Cut), []string{"n1"}, fromBoth},
+		"the same, down here":             {fromN3, nil, []string{"n1"}, fromBoth},
+		"resyncing from one of them":      {fromBoth, lateStatus("Secondary", "Inconsistent", n1Synced, n3Cut), []string{"n1"}, fromBoth},
+		"resynced from one of them":       {fromBoth, lateStatus("Secondary", "UpToDate", n1Synced, n3Cut), nil, fromN3},
+		"resynced from the primary":       {fromBoth, lateStatus("Secondary", "UpToDate", n1Primary, n3Cut), nil, nil},
+		"resynced from them all":          {fromBoth, lateStatus("Secondary", "UpToDate", n1Synced, n3Synced), nil, nil},
+		"one resynced, one not a member":  {fromBoth, lateStatus("Secondary", "UpToDate", n1Synced), nil, nil},
+		"one synced, the other says late": {fromBoth, lateStatus("Secondary", "UpToDate", n1Synced, n3Cut), []string{"n3"}, fromN3},
+		"promoted, it is the reference":   {fromN1, lateStatus("Primary", "UpToDate", n1Cut), nil, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			require.Equal(t, tc.want, nextLate(tc.prev, tc.st, tc.sources, now))
@@ -256,6 +280,23 @@ func TestAStartWaitsForTheWritesTheReplicaMisses(t *testing.T) {
 		"the same, the peer says at last":     {statuses: []*drbd.Status{cut}, peers: answers(n1Silent, nobody), isBroken: true, isAsked: true},
 		"resynced from n1, n3 not saying": {
 			statuses: []*drbd.Status{bothCut, bothCut, n3Cut}, peers: n1SaysN3Silent, isBroken: true, isAsked: true, wantErr: "may miss writes of n3",
+		},
+		"resynced from n1, n3 named and not saying": {
+			statuses: []*drbd.Status{n3Cut}, peers: func() (peerSayings, error) { return peerSayings{silent: []string{"n3"}}, nil },
+			record: &lateRecord{Since: time.Now(), Sources: []string{"n3"}}, isAsked: true, wantErr: "misses writes of n3",
+		},
+		"resynced from n1, its data counted out of sync for n3": {
+			statuses: []*drbd.Status{lateStatus("Secondary", "UpToDate", lateConn("n1", "Secondary", "Connected", "UpToDate", 0), aheadConn("n3", drbd.AheadNo))},
+			peers:    func() (peerSayings, error) { return peerSayings{silent: []string{"n3"}}, nil },
+			record:   &lateRecord{Since: time.Now(), Sources: []string{"n3"}}, isAsked: true, wantErr: "misses writes of n3",
+		},
+		"split brain not known": {
+			statuses: []*drbd.Status{lateStatus("Secondary", "UpToDate", aheadConn("n1", drbd.AheadUnknown))},
+			peers:    n1Says, isAsked: true, wantErr: "misses writes of n1",
+		},
+		"resynced from n1, n3 lost": {
+			statuses: []*drbd.Status{n3Cut}, peers: nobody,
+			record: &lateRecord{Since: time.Now(), Sources: []string{"n3"}}, isAsked: true,
 		},
 		"resynced from n1, n3 not named": {
 			statuses: []*drbd.Status{bothCut, bothCut, n3Cut}, peers: n1SaysN3Silent, record: fromN1, isAsked: true,

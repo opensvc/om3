@@ -56,9 +56,10 @@ func (t *Manager) onInstanceStateFileUpdated(c *msgbus.InstanceStateFileUpdated)
 // refreshOnPeerChange refreshes the local instance status when a peer
 // instance changed in a way a local resource status depends on: a resource
 // saying its status depends on the peers, whose peer counterpart changed
-// status or finds other peers late, or whose peer instance changed
-// availability, as a peer started or stopped. A peer taking or dropping a reservation, or swapping the roles of
-// a replicated device, changes nothing local that would tell.
+// status, finds other peers late, or begins or ceases to say which are, or
+// whose peer instance changed availability, as a peer started or stopped. A
+// peer taking or dropping a reservation, or swapping the roles of a replicated
+// device, changes nothing local that would tell.
 //
 // Only these changes trigger it, not a new log line or timestamp,
 // so two nodes depending on each other stop refreshing once their statuses
@@ -85,7 +86,9 @@ func peerChangeSeenBy(local, prev, cur instance.Status) (string, bool) {
 		if prev.Resources[rid].Status != cur.Resources[rid].Status {
 			return rid, true
 		}
-		if !slices.Equal(prev.Resources[rid].LatePeers, cur.Resources[rid].LatePeers) {
+		was, is := prev.Resources[rid].LatePeers, cur.Resources[rid].LatePeers
+		// None late is not the same as not said.
+		if (was == nil) != (is == nil) || !slices.Equal(was, is) {
 			return "the late peers of " + rid, true
 		}
 	}
