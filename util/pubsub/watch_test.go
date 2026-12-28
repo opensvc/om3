@@ -94,7 +94,8 @@ func TestAStuckSubscriberHoldsNeitherTheBusNorTheOthers(t *testing.T) {
 
 	assert.Equal(t, uint64(1000), stuck.lag())
 	assert.Equal(t, sequence(1000), receive(t, stuck, 1000, 5*time.Second), "the stuck subscriber loses nothing")
-	assert.Zero(t, stuck.lag())
+	// the last message is counted until the forwarder is back from its send
+	assert.Eventually(t, func() bool { return stuck.lag() == 0 }, 5*time.Second, time.Millisecond, "no message is left waiting")
 	assert.Empty(t, fatal)
 }
 
