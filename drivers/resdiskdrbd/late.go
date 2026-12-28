@@ -16,6 +16,7 @@ import (
 	"github.com/opensvc/om3/v3/core/actioncontext"
 	"github.com/opensvc/om3/v3/core/client"
 	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/util/drbd"
 	"github.com/opensvc/om3/v3/util/hostname"
@@ -38,45 +39,69 @@ type (
 		// to date.
 		Sources []string `json:"sources,omitempty"`
 	}
+
+	// peerSayings is what the instances of the other nodes there say of the
+	// replica of this node.
+	peerSayings struct {
+		// late are the nodes saying it misses writes they have.
+		late []string
+
+		// silent are the nodes whose drbd is down, or its status not
+		// read: they may have writes this replica misses, and can not
+		// say.
+		silent []string
+	}
 )
+
+// errLateRecord says the late record is there and not readable.
+var errLateRecord = errors.New("the late record does not say if this replica misses writes")
 
 // latePeersTimeout bounds the question asked to the daemon: a status is not
 // held by a daemon that does not answer.
 const latePeersTimeout = 5 * time.Second
 
-// peersFindingLate returns the nodes whose instance of p says, of the resource
-// rid, that the replica of localhost misses writes, as the daemon of this node
-// knows the instances. It is replaced by the tests.
-var peersFindingLate = func(ctx context.Context, p naming.Path, rid, localhost string) ([]string, error) {
+// askPeers returns what the other instances of p say, of the resource rid, of
+// the replica of localhost, as the daemon of this node knows the instances. It
+// is replaced by the tests.
+var askPeers = func(ctx context.Context, p naming.Path, rid, localhost string) (peerSayings, error) {
 	c, err := client.New()
 	if err != nil {
-		return nil, err
+		return peerSayings{}, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, latePeersTimeout)
 	defer cancel()
 	selector := p.String()
 	resp, err := c.GetInstancesWithResponse(ctx, &api.GetInstancesParams{Path: &selector})
 	if err != nil {
-		return nil, err
+		return peerSayings{}, err
 	}
 	if resp.JSON200 == nil {
-		return nil, fmt.Errorf("get the instances of %s: %s", p, resp.Status())
+		return peerSayings{}, fmt.Errorf("get the instances of %s: %s", p, resp.Status())
 	}
-	return findingLate(resp.JSON200.Items, p, rid, localhost), nil
+	return newPeerSayings(resp.JSON200.Items, p, rid, localhost), nil
 }
 
-func findingLate(items api.InstanceItems, p naming.Path, rid, localhost string) []string {
-	var l []string
+func newPeerSayings(items api.InstanceItems, p naming.Path, rid, localhost string) peerSayings {
+	var t peerSayings
 	for _, item := range items {
-		if item.Meta.Node == localhost || item.Meta.Object != p.String() || item.Data.Status == nil {
+		if item.Meta.Node == localhost || item.Meta.Object != p.String() {
 			continue
 		}
-		if slices.Contains(item.Data.Status.Resources[rid].LatePeers, localhost) {
-			l = append(l, item.Meta.Node)
+		if item.Data.Status == nil {
+			t.silent = append(t.silent, item.Meta.Node)
+			continue
+		}
+		r := item.Data.Status.Resources[rid]
+		switch {
+		case slices.Contains(r.LatePeers, localhost):
+			t.late = append(t.late, item.Meta.Node)
+		case r.Status.Is(status.Down, status.Undef):
+			t.silent = append(t.silent, item.Meta.Node)
 		}
 	}
-	slices.Sort(l)
-	return l
+	slices.Sort(t.late)
+	slices.Sort(t.silent)
+	return t
 }
 
 // latePeers returns the peers whose replica misses writes this node has: all
@@ -140,19 +165,23 @@ func (t *T) evalLate(ctx context.Context, st *drbd.Status) {
 	t.late = nil
 	prev, err := t.loadLate()
 	if err != nil {
-		// A record not readable is made again from what is seen now.
 		t.StatusLog().Error("late record: %s", err)
 	}
+	isSure := true
 	if st == nil || (st.Role != "Primary" && !st.IsInSync()) {
-		l, err := peersFindingLate(ctx, t.Path, t.RID(), hostname.Hostname())
+		says, err := askPeers(ctx, t.Path, t.RID(), hostname.Hostname())
 		if err != nil {
 			// With no daemon to ask, the record tells.
 			t.Log().Debugf("drbd %s: ask which peers find this replica late: %s", t.Res, err)
 		}
-		t.lateSources = notInSync(st, l)
+		t.lateSources = notInSync(st, says.late)
+		isSure = len(t.lateSources) > 0 || (err == nil && len(says.silent) == 0)
 	}
 	rec := nextLate(prev, st, t.lateSources, time.Now())
-	if !rec.equal(prev) || err != nil {
+	// A record not readable is made again from what is seen now, once the
+	// peers all say: removed before, a start would find no record, and
+	// promote a replica it does not know late.
+	if (err == nil && !rec.equal(prev)) || (err != nil && isSure) {
 		if err := t.saveLate(rec); err != nil {
 			t.StatusLog().Error("late record: %s", err)
 		}
@@ -249,8 +278,9 @@ func (t *T) lateReason(st drbd.Status) string {
 // which leaves a split brain.
 //
 // The daemon knows the peers there. The writes of a node lost are lost: the
-// start goes on, as it does when forced. With the daemon down, nothing says if
-// the peers are there: the record says if this replica is late, and only an
+// start goes on, as it does when forced. A node there with its drbd down has its
+// writes still: the record says if this replica misses some. It says so too
+// with the daemon down, nothing telling then if the peers are there: only an
 // operator starts, who can force. A daemon that fails to answer is asked again,
 // as it may know a peer having the writes.
 func (t *T) waitNotLate(ctx context.Context, dev DRBDDriver) error {
@@ -273,7 +303,16 @@ func (t *T) waitNotLate(ctx context.Context, dev DRBDDriver) error {
 			// of a single node, or one whose peers were removed.
 			return nil
 		}
-		l, err := t.latePerPeersOrRecord(ctx)
+		l, err := t.lateFrom(ctx)
+		if errors.Is(err, errLateRecord) {
+			// Asked again, it would say no more.
+			reason := fmt.Sprintf("drbd %s: %s (peers: %s)", t.Res, err, st.Peers())
+			if actioncontext.IsForce(ctx) {
+				t.Log().Warnf("%s: promote without knowing, as forced", reason)
+				return nil
+			}
+			return fmt.Errorf("%s: start with --force to promote without knowing", reason)
+		}
 		if err != nil {
 			reason := fmt.Sprintf("drbd %s: the daemon did not say if a peer has writes this replica misses: %s (peers: %s)", t.Res, err, st.Peers())
 			if actioncontext.IsForce(ctx) {
@@ -303,7 +342,7 @@ func (t *T) waitNotLate(ctx context.Context, dev DRBDDriver) error {
 			return nil
 		}
 		if time.Since(begin) >= waitConnectedTimeout {
-			return fmt.Errorf("%s, and is not connected to resync them: repair the replication link, or start with --force to lose them", reason)
+			return fmt.Errorf("%s, and is not connected to resync them: repair the replication link, start their drbd if it is down, or start with --force to lose them", reason)
 		}
 		if !waiting {
 			t.Log().Infof("%s: wait for the resync before promoting", reason)
@@ -317,26 +356,35 @@ func (t *T) waitNotLate(ctx context.Context, dev DRBDDriver) error {
 	}
 }
 
-// latePerPeersOrRecord returns the nodes having writes this replica misses, as
-// the peers say, or as the record does with the daemon down. The error says the
-// daemon runs and did not answer.
-func (t *T) latePerPeersOrRecord(ctx context.Context) ([]string, error) {
-	l, err := peersFindingLate(ctx, t.Path, t.RID(), hostname.Hostname())
-	if err == nil {
-		return l, nil
-	}
-	if !client.IsDaemonDown(err) {
+// lateFrom returns the nodes having writes this replica misses: the ones saying
+// so, and of the ones that can not say, those the record names. With the daemon
+// down, none can say. The error is errLateRecord when the record is needed and
+// not readable, or says the daemon runs and did not answer.
+func (t *T) lateFrom(ctx context.Context) ([]string, error) {
+	says, err := askPeers(ctx, t.Path, t.RID(), hostname.Hostname())
+	isDaemonDown := client.IsDaemonDown(err)
+	if err != nil && !isDaemonDown {
 		return nil, err
+	}
+	if !isDaemonDown && len(says.silent) == 0 {
+		return says.late, nil
 	}
 	rec, err := t.loadLate()
 	if err != nil {
-		t.Log().Warnf("drbd %s: the daemon is down, and the late record is not readable: %s", t.Res, err)
-		return nil, nil
+		if len(says.late) > 0 {
+			return says.late, nil
+		}
+		return nil, fmt.Errorf("%w: %w", errLateRecord, err)
 	}
-	if rec == nil {
-		return nil, nil
+	l := says.late
+	if rec != nil {
+		for _, nodename := range rec.Sources {
+			if isDaemonDown || slices.Contains(says.silent, nodename) {
+				l = append(l, nodename)
+			}
+		}
 	}
-	return rec.Sources, nil
+	return l, nil
 }
 
 // splitDiverged returns the nodes of l whose writes this node misses without

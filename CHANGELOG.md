@@ -114,9 +114,10 @@ says the actions an upgrade needs under **Upgrade**.
   the resync too, and fails if the node having the writes, alive, does not
   connect: the start of the daemon after the application failed on that node
   lost them. Repair the link, or start with `om <path> instance start --force`
-  without them. A node lost blocks nothing: its writes are lost. With the
-  daemon stopped, the start fails too when the replica was late when last
-  seen, and with a daemon that does not answer, unless forced.
+  without them. A node lost blocks nothing: its writes are lost. The start
+  fails too, unless forced, when the replica was late when last seen and the
+  daemon is stopped, or the drbd of the node having the writes is down, and
+  with a daemon that does not answer.
 
 * **The `fs.bind` and `fs.none` drivers are no longer reported unusable.**
   `config validate` warned of an "unusable driver on this node" for every
