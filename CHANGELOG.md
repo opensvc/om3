@@ -148,7 +148,9 @@ says the actions an upgrade needs under **Upgrade**.
 * **Nor does the live move of a guest.** It moved to a replica cut from the one
   the guest was writing, and went on there without the last writes. It now waits
   for the resync before it touches the destination, and fails, the guest left
-  running, when the replication link stays cut or in a split brain.
+  running, when the replication link stays cut or in a split brain, or when a
+  `drbdadm verify` found blocks that differ there: disconnect then connect the
+  peer to resync it.
 
 * **A guest on a drbd no longer opens the drbd of another object.** Each node
   gives a drbd resource the `/dev/drbdN` it has free, and the provision wrote

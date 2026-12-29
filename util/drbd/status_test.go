@@ -54,6 +54,18 @@ func TestParseAhead(t *testing.T) {
 	}
 }
 
+func TestConnectionOutOfSync(t *testing.T) {
+	c := StatusConnection{ConnectionState: ConnStateConnected, PeerDevices: []StatusConnPeerDevice{
+		{PeerDiskState: DiskStateUpToDate},
+		{PeerDiskState: DiskStateUpToDate},
+	}}
+	assert.Zero(t, c.OutOfSync())
+	c.PeerDevices[0].OutOfSync = 4
+	c.PeerDevices[1].OutOfSync = 1024
+	assert.Equal(t, uint64(1028), c.OutOfSync())
+	assert.True(t, c.IsInSync(), "a verify leaves the peer up to date")
+}
+
 func TestMissesWrites(t *testing.T) {
 	conn := func(l ...StatusConnPeerDevice) StatusConnection { return StatusConnection{PeerDevices: l} }
 	synced := StatusConnPeerDevice{}

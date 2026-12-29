@@ -172,6 +172,11 @@ func TestAMoveWaitsForThePeerToHoldTheWrites(t *testing.T) {
 	synced := from(conn("Connected", "Established", "UpToDate"))
 	cut := from(conn("Connecting", "Off", "DUnknown"))
 	syncing := from(conn("Connected", "SyncSource", "Inconsistent"))
+	verified := conn("Connected", "Established", "UpToDate")
+	verified.PeerDevices[0].OutOfSync = 1024
+	verifying := conn("Connected", "VerifyS", "UpToDate")
+	verifying.PeerDevices[0].OutOfSync = 1024
+	otherVerified := lateConn("n3", "Secondary", "Connected", "UpToDate", 1024)
 	long := []*drbd.Status{cut}
 	for range 20 {
 		long = append(long, syncing)
@@ -187,6 +192,10 @@ func TestAMoveWaitsForThePeerToHoldTheWrites(t *testing.T) {
 		"a resync cut":                        {statuses: slices.Concat(long, []*drbd.Status{cut}), wantErr: "no resync began"},
 		"a split brain":                       {statuses: []*drbd.Status{from(conn("StandAlone", "Off", "DUnknown"))}, wantErr: "not connected"},
 		"the peer diskless":                   {statuses: []*drbd.Status{from(conn("Connected", "Established", "Diskless"))}, wantErr: "no resync began"},
+		"blocks a verify found":               {statuses: []*drbd.Status{from(verified)}, wantErr: "differs from the one of this node by 1024 KiB"},
+		"a verify runs":                       {statuses: []*drbd.Status{from(verifying), from(verified)}, wantErr: "run drbdadm disconnect r:n2, then drbdadm connect r:n2"},
+		"verified, then resynced":             {statuses: []*drbd.Status{from(verified), cut, syncing, synced}},
+		"a verify of another peer":            {statuses: []*drbd.Status{from(conn("Connected", "Established", "UpToDate"), otherVerified)}},
 		"another peer in sync":                {statuses: []*drbd.Status{from(lateConn("n3", "Secondary", "Connected", "UpToDate", 0))}, wantErr: "not connected"},
 	} {
 		t.Run(name, func(t *testing.T) {

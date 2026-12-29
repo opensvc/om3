@@ -228,6 +228,18 @@ func (t StatusConnection) IsInSync() bool {
 	return true
 }
 
+// OutOfSync returns the data, in KiB, the replicas of this node and of the peer
+// are known to differ by. A peer in sync has some after a verify that found
+// blocks that differ: its disk stays up to date, and no resync begins until a
+// new connection.
+func (t StatusConnection) OutOfSync() uint64 {
+	var n uint64
+	for _, pd := range t.PeerDevices {
+		n += pd.OutOfSync
+	}
+	return n
+}
+
 // IsResyncing says whether a resync with the peer runs, begins, or is paused.
 func (t StatusConnection) IsResyncing() bool {
 	if t.ConnectionState != ConnStateConnected {
