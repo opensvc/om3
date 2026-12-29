@@ -78,6 +78,42 @@ func foreignRows(b []byte, name string) ([]VGInfo, error) {
 	return l, nil
 }
 
+// ExistsHidden says the volume group is on the disks this node sees, the ones
+// its lvm devices file does not list included.
+func (t *VG) ExistsHidden(ctx context.Context) (bool, error) {
+	cmd := command.New(
+		command.WithContext(ctx),
+		command.WithName("vgs"),
+		command.WithArgs(reportArgs("--devicesfile", "", "--foreign", "-o", "vg_name")),
+		command.WithLogger(t.Log()),
+		command.WithCommandLogLevel(zerolog.InfoLevel),
+		command.WithStdoutLogLevel(zerolog.TraceLevel),
+		command.WithStderrLogLevel(zerolog.ErrorLevel),
+		command.WithBufferedStdout(),
+	)
+	out, err := cmd.Output()
+	if err != nil {
+		return false, fmt.Errorf("list the volume groups of all the disks: %w", err)
+	}
+	return hasVG(out, t.VGName)
+}
+
+// hasVG says a report of vgs lists the volume group name.
+func hasVG(b []byte, name string) (bool, error) {
+	data, err := parseReport(b)
+	if err != nil {
+		return false, err
+	}
+	for _, report := range data.Report {
+		for _, d := range report.VG {
+			if d.VGName == name {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 // ForeignSystemID returns the lvm system id the volume group belongs to when
 // it is not the one of this node, and an empty string when the group is
 // usable on this node, or absent.

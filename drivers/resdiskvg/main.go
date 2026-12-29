@@ -89,6 +89,11 @@ type (
 	VGDriverImportDeviceser interface {
 		ImportDevices(context.Context) error
 	}
+	// VGDriverHiddenLister is implemented by a volume group driver able to
+	// list a group its node does not use, for its devices are not imported.
+	VGDriverHiddenLister interface {
+		ExistsHidden(context.Context) (bool, error)
+	}
 )
 
 func New() resource.Driver {

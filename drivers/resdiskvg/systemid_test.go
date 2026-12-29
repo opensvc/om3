@@ -75,7 +75,13 @@ type hiddenVG struct {
 	importErr error
 	visible   bool
 	imports   int
+
+	// onDisk and listErr are what ExistsHidden answers.
+	onDisk  bool
+	listErr error
 }
+
+func (t *hiddenVG) ExistsHidden(context.Context) (bool, error) { return t.onDisk, t.listErr }
 
 func (t *hiddenVG) Exists(context.Context) (bool, error) { return t.visible && t.id == "", nil }
 func (t *hiddenVG) ForeignSystemID(context.Context) (string, error) {
@@ -98,7 +104,8 @@ func (t *hiddenVG) ImportDevices(context.Context) error {
 
 // An unprovision looks for a group its node does not see behind the lvm
 // devices file, rather than take it as removed. It imports nothing for a group
-// it sees, and a failed import is the one of a group that is gone.
+// it sees. A failed import is not an error for a group that is gone, and is one
+// for a group still on its disks, or when that is unknown.
 func TestAnUnprovisionImportsAHiddenVG(t *testing.T) {
 	ctx := context.Background()
 
@@ -117,9 +124,20 @@ func TestAnUnprovisionImportsAHiddenVG(t *testing.T) {
 		require.Zero(t, vg.imports)
 	}
 
-	vg = &hiddenVG{importErr: errors.New("vgimportdevices data error 5")}
+	importErr := errors.New("vgimportdevices data error 5")
+	vg = &hiddenVG{importErr: importErr}
 	require.NoError(t, TakeUnusedVG(ctx, vg))
 	require.Equal(t, 1, vg.imports)
+
+	vg = &hiddenVG{importErr: importErr, onDisk: true}
+	err := TakeUnusedVG(ctx, vg)
+	require.ErrorIs(t, err, importErr)
+	require.ErrorContains(t, err, "vg data is still on its disks")
+
+	vg = &hiddenVG{importErr: importErr, listErr: errors.New("vgs error 5")}
+	err = TakeUnusedVG(ctx, vg)
+	require.ErrorIs(t, err, importErr)
+	require.ErrorContains(t, err, "vgs error 5")
 }
 
 // The physical volumes of a group of another node are listed: a start

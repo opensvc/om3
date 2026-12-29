@@ -4,6 +4,7 @@ package resdiskvg
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -83,8 +84,9 @@ func TakeUnusedVG(ctx context.Context, vg VGDriver) error {
 // all. With a lvm devices file, the group a node never started looks removed:
 // its unprovision there would leave it on its disks, and say it is done.
 //
-// A failed import, which its command logs, is not an error: the group may be
-// gone, as removed by a former unprovision that failed after.
+// The import fails for a group that is gone, as removed by a former unprovision
+// that failed after, which is not an error. It is one when the group is still on
+// the disks, or when that can not be told.
 func importHidden(ctx context.Context, vg VGDriver) error {
 	i, ok := vg.(VGDriverImportDeviceser)
 	if !ok {
@@ -96,7 +98,19 @@ func importHidden(ctx context.Context, vg VGDriver) error {
 	if foreign, err := isForeign(ctx, vg); err != nil || foreign {
 		return err
 	}
-	_ = i.ImportDevices(ctx)
+	importErr := i.ImportDevices(ctx)
+	if importErr == nil {
+		return nil
+	}
+	lister, ok := vg.(VGDriverHiddenLister)
+	if !ok {
+		return importErr
+	}
+	if exists, err := lister.ExistsHidden(ctx); err != nil {
+		return errors.Join(importErr, err)
+	} else if exists {
+		return fmt.Errorf("vg %s is still on its disks, which are not imported on this node: %w", vg.FQN(), importErr)
+	}
 	return nil
 }
 

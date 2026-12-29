@@ -136,3 +136,23 @@ func TestParseSystemID(t *testing.T) {
 	_, err = parseSystemID("")
 	require.Error(t, err)
 }
+
+// A group its devices file hides is looked for by its exact name, in both
+// formats of report. A report with no group is the one of a group that is gone.
+func TestAHiddenVGIsFoundByItsName(t *testing.T) {
+	for name, report := range map[string]string{
+		"json": `{"report": [{"vg": [{"vg_name":"root"}, {"vg_name":"data1"}]}]}`,
+		"text": "  LVM2_VG_NAME='root'\n  LVM2_VG_NAME='data1'\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			for vg, expected := range map[string]bool{"data1": true, "data": false} {
+				v, err := hasVG([]byte(report), vg)
+				require.NoError(t, err)
+				require.Equal(t, expected, v, vg)
+			}
+		})
+	}
+	v, err := hasVG(nil, "data1")
+	require.NoError(t, err)
+	require.False(t, v)
+}
