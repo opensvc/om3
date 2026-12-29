@@ -326,6 +326,11 @@ says the actions an upgrade needs under **Upgrade**.
   A failed install now also counts for `max_lag_age`, and a full copy received
   but not installed lets the next update send the changes only.
 
+* **`sync.btrfs` forgets nothing of its peers on a failed snapshot.** Snapshots
+  taken but not confirmed stayed, and the next sync took them for ones received
+  from another node. They are deleted. A node also no longer says a peer waits
+  for a full copy when another node was the source since.
+
 ## 3.0.3
 
 ### Added

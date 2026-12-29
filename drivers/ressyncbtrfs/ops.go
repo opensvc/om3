@@ -261,6 +261,7 @@ func (o *execOps) takeRun(label, head string, rels []string, dir string) (run, e
 		return run{}, err
 	}
 	all := append([]string{""}, rels...)
+	name := filepath.Base(dir)
 	lines := []string{"set -e", "mkdir -p " + shQuote(filepath.Join(root, dir))}
 	for _, rel := range all {
 		src := filepath.Join(root, head, rel)
@@ -269,19 +270,18 @@ func (o *execOps) takeRun(label, head string, rels []string, dir string) (run, e
 	}
 	o.t.Log().Infof("snapshot %s in %s", strings.Join(append([]string{head}, prefixed(head, rels)...), " "), dir)
 	if _, err := o.t.run("", strings.Join(lines, "\n")); err != nil {
-		return run{}, err
+		return run{Name: name}, err
 	}
 	runs, err := o.listRuns("", label, filepath.Dir(dir))
 	if err != nil {
-		return run{}, err
+		return run{Name: name}, err
 	}
-	name := filepath.Base(dir)
 	for _, r := range runs {
 		if r.Name == name {
 			return r, nil
 		}
 	}
-	return run{}, fmt.Errorf("the snapshots taken in %s are not listed", dir)
+	return run{Name: name}, fmt.Errorf("the snapshots taken in %s are not listed", dir)
 }
 
 func prefixed(head string, rels []string) []string {

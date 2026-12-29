@@ -44,6 +44,9 @@ type fakeCluster struct {
 	// mounted are the nodes the destination subvolume is mounted on.
 	mounted map[string]bool
 
+	// failTake has takeRun fail once the snapshots are made.
+	failTake bool
+
 	// down are the nodes the operations fail on.
 	down map[string]bool
 
@@ -142,6 +145,9 @@ func (c *fakeCluster) takeRun(label, head string, rels []string, dir string) (ru
 			return run{}, fmt.Errorf("no subvolume %s", filepath.Join(head, rel))
 		}
 		m[filepath.Join(dir, snapName(rel))] = c.newSubvol(src.content, true, "")
+	}
+	if c.failTake {
+		return run{Name: filepath.Base(dir)}, errors.New("snapshots not listed")
 	}
 	runs, err := c.listRuns("", label, filepath.Dir(dir))
 	if err != nil {

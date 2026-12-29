@@ -284,6 +284,10 @@ func (t *T) PrepareSync(ctx context.Context) (func() error, error) {
 
 // takeRun takes a run of the source subvolume now, and of the writable
 // subvolumes nested in it when recursive.
+//
+// One the snapshots were asked of but not confirmed is deleted: left as the
+// newest run of the resource, the next sync would read it as received from
+// another source, and forget what this node knows of its peers.
 func (t *T) takeRun() (run, time.Time, error) {
 	var (
 		rels []string
@@ -296,6 +300,12 @@ func (t *T) takeRun() (run, time.Time, error) {
 	}
 	now := time.Now()
 	r, err := t.ops.takeRun(t.src.label, t.src.subvol, rels, filepath.Join(t.runsDir(), newRunName(now)))
+	if err != nil && r.Name != "" {
+		if e := t.deleteRun(r); e != nil {
+			err = errors.Join(err, fmt.Errorf("delete the run %s: %w", r.Name, e))
+		}
+		r = run{}
+	}
 	return r, now, err
 }
 
@@ -457,7 +467,8 @@ func (t *T) Status(ctx context.Context) status.T {
 }
 
 // statusStranded warns about the peers the source can send no increment to
-// until an administrator asks a full copy for them.
+// until an administrator asks a full copy for them. What this node knew of them
+// before another one was the source says nothing of them now.
 func (t *T) statusStranded(nodenames []string) status.T {
 	state, err := t.loadSyncState()
 	if err != nil {
@@ -470,10 +481,31 @@ func (t *T) statusStranded(nodenames []string) status.T {
 		if !ok || st.StrandedAt.IsZero() {
 			continue
 		}
+		if t.isStale(state) {
+			return status.Undef
+		}
 		t.StatusLog().Warn("%s: not synced since %s: %s: run '%s'", nodename, st.StrandedAt.Format(time.RFC3339), st.StrandedReason, t.fullCommand(nodename))
 		result.Add(status.Warn)
 	}
 	return result
+}
+
+// isStale says another node was the source since the last sync of this one, the
+// newest run being one it sent. The run of a sync in progress is newer too, its
+// state saved at the end, and a doubt keeps the state.
+func (t *T) isStale(state syncState) bool {
+	if l, err := t.Running(); err != nil || len(l) > 0 {
+		return false
+	}
+	if err := t.parse(); err != nil {
+		return false
+	}
+	defer t.ops.release()
+	runs, err := t.ops.listRuns("", t.src.label, t.runsDir())
+	if err != nil {
+		return false
+	}
+	return len(runs) == 0 || runs[len(runs)-1].headID() != state.LastRunID
 }
 
 // Label implements Label from resource.Driver interface,
