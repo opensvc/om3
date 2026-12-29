@@ -20,6 +20,7 @@ var (
 	kws = []*keywords.Keyword{
 		{
 			Attr:     "DirPath",
+			Example:  "/srv/{fqdn}/data",
 			Option:   "path",
 			Group:    GroupDirectory.ID,
 			Required: true,

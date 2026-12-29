@@ -20,6 +20,7 @@ var (
 	kws = []*keywords.Keyword{
 		{
 			Attr:     "UUID",
+			Example:  "c4a1e8d2-0b7f-4a65-9f0c-5d2e7b8a1f34",
 			Option:   "uuid",
 			Group:    resdisk.GroupReplication.ID,
 			Required: true,

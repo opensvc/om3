@@ -1538,6 +1538,7 @@ var (
 		Text:     keywords.NewText(fs, "text/kw/node/pool.mnt_opt"),
 	}
 	kwNodePoolArray = keywords.Keyword{
+		Example:  "array1",
 		Option:   "array",
 		Group:    nodeGroupSource.ID,
 		Required: true,
@@ -1547,6 +1548,7 @@ var (
 		Types:    []string{"freenas", "symmetrix", "hoc", "pure", "truenas"},
 	}
 	kwNodePoolRadosRBDPool = keywords.Keyword{
+		Example:  "rbd",
 		Option:   "rbd_pool",
 		Group:    nodeGroupSource.ID,
 		Section:  "pool",
@@ -1629,6 +1631,7 @@ var (
 		Types:   []string{"hoc"},
 	}
 	kwNodePoolSymmetrixSRP = keywords.Keyword{
+		Example:  "SRP_1",
 		Option:   "srp",
 		Group:    nodeGroupSource.ID,
 		Required: true,
@@ -1660,6 +1663,7 @@ var (
 		Types:   []string{"symmetrix"},
 	}
 	kwNodePoolDiskGroup = keywords.Keyword{
+		Example:  "tank",
 		Option:   "diskgroup",
 		Group:    nodeGroupSource.ID,
 		Required: true,
@@ -1704,6 +1708,7 @@ var (
 		Types:     []string{"freenas", "truenas"},
 	}
 	kwNodePoolName = keywords.Keyword{
+		Example:  "vg1",
 		Option:   "name",
 		Group:    nodeGroupSource.ID,
 		Required: true,
@@ -1776,6 +1781,7 @@ var (
 		Types:   []string{"drbd"},
 	}
 	kwNodePoolZpoolName = keywords.Keyword{
+		Example:  "tank",
 		Option:   "name",
 		Group:    nodeGroupSource.ID,
 		Required: true,

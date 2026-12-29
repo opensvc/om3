@@ -53,6 +53,7 @@ var (
 	KWName = keywords.Keyword{
 		Attr:         "Name",
 		Group:        GroupIdentity.ID,
+		Example:      "ct1",
 		Option:       "name",
 		Required:     true,
 		Scopable:     true,
