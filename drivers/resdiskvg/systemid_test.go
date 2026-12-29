@@ -68,6 +68,60 @@ func TestAnUnprovisionTakesAnUnusedVGOnly(t *testing.T) {
 	require.NoError(t, TakeUnusedVG(ctx, plainVG{}))
 }
 
+// hiddenVG is a volume group a lvm devices file hides until its devices are
+// imported: of this node when id is empty, of another one else.
+type hiddenVG struct {
+	foreignVG
+	importErr error
+	visible   bool
+	imports   int
+}
+
+func (t *hiddenVG) Exists(context.Context) (bool, error) { return t.visible && t.id == "", nil }
+func (t *hiddenVG) ForeignSystemID(context.Context) (string, error) {
+	if !t.visible {
+		return "", nil
+	}
+	return t.id, nil
+}
+func (t *hiddenVG) ForeignTags(context.Context) ([]string, error) {
+	if !t.visible {
+		return nil, nil
+	}
+	return t.tags, nil
+}
+func (t *hiddenVG) ImportDevices(context.Context) error {
+	t.imports++
+	t.visible = t.importErr == nil
+	return t.importErr
+}
+
+// An unprovision looks for a group its node does not see behind the lvm
+// devices file, rather than take it as removed. It imports nothing for a group
+// it sees, and a failed import is the one of a group that is gone.
+func TestAnUnprovisionImportsAHiddenVG(t *testing.T) {
+	ctx := context.Background()
+
+	vg := &hiddenVG{}
+	require.NoError(t, TakeUnusedVG(ctx, vg))
+	require.True(t, vg.visible)
+
+	vg = &hiddenVG{foreignVG: foreignVG{id: "n1", tags: []string{"n1"}}}
+	require.ErrorContains(t, TakeUnusedVG(ctx, vg), "is tagged n1")
+	require.Equal(t, 1, vg.imports)
+	require.False(t, vg.taken)
+
+	for _, id := range []string{"", "n1"} {
+		vg = &hiddenVG{foreignVG: foreignVG{id: id}, visible: true}
+		require.NoError(t, TakeUnusedVG(ctx, vg))
+		require.Zero(t, vg.imports)
+	}
+
+	vg = &hiddenVG{importErr: errors.New("vgimportdevices data error 5")}
+	require.NoError(t, TakeUnusedVG(ctx, vg))
+	require.Equal(t, 1, vg.imports)
+}
+
 // The physical volumes of a group of another node are listed: a start
 // reserves them before it takes the group.
 func TestThePVsOfAForeignVGAreListed(t *testing.T) {

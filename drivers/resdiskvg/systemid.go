@@ -57,6 +57,9 @@ func isForeign(ctx context.Context, vg VGDriver) (bool, error) {
 // still tagged is refused, as in use on another node, or left so by one that
 // died: a start, then a stop, settle it.
 func TakeUnusedVG(ctx context.Context, vg VGDriver) error {
+	if err := importHidden(ctx, vg); err != nil {
+		return err
+	}
 	i, ok := vg.(VGDriverSystemIDer)
 	if !ok {
 		return nil
@@ -74,6 +77,27 @@ func TakeUnusedVG(ctx context.Context, vg VGDriver) error {
 			vg.FQN(), id, strings.Join(tags, ","))
 	}
 	return i.TakeSystemID(ctx)
+}
+
+// importHidden imports the devices of a volume group this node does not see at
+// all. With a lvm devices file, the group a node never started looks removed:
+// its unprovision there would leave it on its disks, and say it is done.
+//
+// A failed import, which its command logs, is not an error: the group may be
+// gone, as removed by a former unprovision that failed after.
+func importHidden(ctx context.Context, vg VGDriver) error {
+	i, ok := vg.(VGDriverImportDeviceser)
+	if !ok {
+		return nil
+	}
+	if exists, err := vg.Exists(ctx); err != nil || exists {
+		return err
+	}
+	if foreign, err := isForeign(ctx, vg); err != nil || foreign {
+		return err
+	}
+	_ = i.ImportDevices(ctx)
+	return nil
 }
 
 // pvsOf returns the physical volumes of the volume group, the ones of a group
