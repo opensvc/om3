@@ -1,0 +1,125 @@
+//go:build linux
+
+package lvm2
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/rs/zerolog"
+
+	"github.com/opensvc/om3/v3/util/capabilities"
+	"github.com/opensvc/om3/v3/util/command"
+	"github.com/opensvc/om3/v3/util/versioncmp"
+)
+
+const (
+	// JSONCapability says the lvm of the node makes json reports.
+	JSONCapability = "node.x.lvm2.json"
+
+	// jsonReportVersion is the first lvm version making json reports.
+	jsonReportVersion = "2.02.158"
+
+	// exitInvalidCommandLine is the exit code of a lvm command given an
+	// option it does not know.
+	exitInvalidCommandLine = 3
+)
+
+var (
+	versionRegexp = regexp.MustCompile(`LVM version:\s*([0-9]+(?:\.[0-9]+)*)`)
+
+	// prefixedFieldRegexp matches a field of a report made with
+	// --nameprefixes, as LVM2_VG_NAME='data'. lvm lets no quote in a name nor
+	// in a tag.
+	prefixedFieldRegexp = regexp.MustCompile(`LVM2_([A-Z0-9_]+)='([^']*)'`)
+)
+
+func init() {
+	capabilities.Register(capabilitiesScanner)
+}
+
+func capabilitiesScanner(ctx context.Context) ([]string, error) {
+	if !IsCapable() {
+		return nil, nil
+	}
+	cmd := command.New(
+		command.WithContext(ctx),
+		command.WithName("lvm"),
+		command.WithVarArgs("version"),
+		command.WithCommandLogLevel(zerolog.TraceLevel),
+		command.WithStdoutLogLevel(zerolog.TraceLevel),
+		command.WithStderrLogLevel(zerolog.TraceLevel),
+		command.WithBufferedStdout(),
+	)
+	// The exit code tells the device-mapper driver of the kernel, asked its
+	// version too, does not answer.
+	_ = cmd.Run()
+	if ok, err := makesJSONReports(string(cmd.Stdout())); err != nil || !ok {
+		return nil, nil
+	}
+	return []string{JSONCapability}, nil
+}
+
+// makesJSONReports says the lvm printing the version output s knows
+// --reportformat.
+func makesJSONReports(s string) (bool, error) {
+	m := versionRegexp.FindStringSubmatch(s)
+	if m == nil {
+		return false, fmt.Errorf("no lvm version in %q", s)
+	}
+	return versioncmp.AtLeast(m[1], jsonReportVersion)
+}
+
+// reportArgs returns the arguments args of a reporting command, as vgs and
+// lvs, following the ones of the format parseReport reads: json, or the
+// fields prefixed by their name on the nodes not known to make json reports.
+func reportArgs(args ...string) []string {
+	if capabilities.Has(JSONCapability) {
+		return append([]string{"--reportformat", "json"}, args...)
+	}
+	return append([]string{"--noheadings", "--nameprefixes"}, args...)
+}
+
+// parseReport returns the data of a report of vgs, or of lvs, made with
+// reportArgs. The format is told by the report, which another process of the
+// session may have made.
+func parseReport(b []byte) (ShowData, error) {
+	data := ShowData{}
+	b = bytes.TrimSpace(b)
+	if bytes.HasPrefix(b, []byte("{")) {
+		err := json.Unmarshal(b, &data)
+		return data, err
+	}
+	// The names of the fields are the ones of the json report, uppercase:
+	// the rows are decoded as its rows are. A row is both, its reader
+	// knowing which command it ran.
+	rows := make([]map[string]string, 0)
+	for _, line := range strings.Split(string(b), "\n") {
+		row := make(map[string]string)
+		for _, m := range prefixedFieldRegexp.FindAllStringSubmatch(line, -1) {
+			row[strings.ToLower(m[1])] = m[2]
+		}
+		if len(row) > 0 {
+			rows = append(rows, row)
+		} else if strings.TrimSpace(line) != "" {
+			return data, fmt.Errorf("unexpected line in the lvm report: %q", line)
+		}
+	}
+	b, err := json.Marshal(rows)
+	if err != nil {
+		return data, err
+	}
+	report := LVReport{}
+	if err := json.Unmarshal(b, &report.LV); err != nil {
+		return data, err
+	}
+	if err := json.Unmarshal(b, &report.VG); err != nil {
+		return data, err
+	}
+	data.Report = []LVReport{report}
+	return data, nil
+}

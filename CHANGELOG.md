@@ -202,6 +202,17 @@ says the actions an upgrade needs under **Upgrade**.
   find its filesystem or its drbd metadata. So was a thin snapshot, which lvm
   makes with the activation skip flag.
 
+* **The volume groups and the logical volumes work with lvm before 2.02.158.**
+  Their state was read from a json report, which these versions, as the one of
+  Ubuntu 16.04, do not make: every status and action of a `disk.vg` or of a
+  `disk.lv` failed. It is now read from a text report on a node without the new
+  `node.x.lvm2.json` capability, and the options an older lvm does not know are
+  left out. A lvm before 2.02.118 has no system ids: its volume groups work as
+  before.
+
+* **A volume group starts on a node with a lvm devices file and no
+  `vgimportdevices` command.** The start failed on the missing command.
+
 * **The provision of a drbd no longer fails with the clocks of the nodes a few
   seconds apart.** The node provisioning read the end of the allocation of its
   peers, 5 seconds, on its own clock.

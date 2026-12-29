@@ -4,7 +4,6 @@ package lvm2
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -16,10 +15,6 @@ import (
 	"github.com/opensvc/om3/v3/util/device"
 	"github.com/opensvc/om3/v3/util/sessioncache"
 )
-
-// exitInvalidCommandLine is the exit code of a lvm command given an option it
-// does not know.
-const exitInvalidCommandLine = 3
 
 var (
 	// ErrNoSystemID is the error of taking the volume group of another
@@ -47,7 +42,7 @@ func (t *VG) foreignShow(ctx context.Context) ([]VGInfo, error) {
 	cmd := command.New(
 		command.WithContext(ctx),
 		command.WithName("vgs"),
-		command.WithVarArgs("--foreign", "--reportformat", "json", "-o", "+tags,pv_name,systemid"),
+		command.WithArgs(reportArgs("--foreign", "-o", "+tags,pv_name,systemid")),
 		command.WithLogger(t.Log()),
 		command.WithCommandLogLevel(zerolog.TraceLevel),
 		command.WithStdoutLogLevel(zerolog.TraceLevel),
@@ -66,10 +61,10 @@ func (t *VG) foreignShow(ctx context.Context) ([]VGInfo, error) {
 }
 
 // foreignRows returns the rows of the volume group name having a system id in
-// a json report of vgs.
+// a report of vgs.
 func foreignRows(b []byte, name string) ([]VGInfo, error) {
-	data := ShowData{}
-	if err := json.Unmarshal(b, &data); err != nil {
+	data, err := parseReport(b)
+	if err != nil {
 		return nil, err
 	}
 	var l []VGInfo
