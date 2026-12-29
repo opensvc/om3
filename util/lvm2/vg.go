@@ -77,10 +77,19 @@ func (t *VG) Activate(ctx context.Context) error {
 
 // ActivateLVs activates the volumes of the group named, and no other.
 func (t *VG) ActivateLVs(ctx context.Context, names []string) error {
+	return t.changeLVs(ctx, "-ay", names)
+}
+
+// DeactivateLVs deactivates the volumes of the group named, and no other.
+func (t *VG) DeactivateLVs(ctx context.Context, names []string) error {
+	return t.changeLVs(ctx, "-an", names)
+}
+
+func (t *VG) changeLVs(ctx context.Context, option string, names []string) error {
 	if len(names) == 0 {
 		return nil
 	}
-	args := []string{"-ay"}
+	args := []string{option}
 	for _, name := range names {
 		args = append(args, t.VGName+"/"+name)
 	}

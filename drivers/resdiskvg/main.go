@@ -46,6 +46,7 @@ type (
 		HasTag(context.Context, string) (bool, error)
 		Tags(context.Context) ([]string, error)
 		ActivateLVs(ctx context.Context, names []string) error
+		DeactivateLVs(ctx context.Context, names []string) error
 		GetLVSummary(ctx context.Context, except ...string) (lvm2.LVSummary, error)
 		NeedActivate(lvm2.LVSummary) bool
 	}
@@ -139,12 +140,11 @@ func (t *T) Start(ctx context.Context) error {
 			return nil
 		}
 	}
-	if err := activate(ctx, vg, others); err != nil {
+	rollback, err := activate(ctx, vg, others)
+	if err != nil {
 		return err
 	}
-	actionrollback.Register(ctx, func(ctx context.Context) error {
-		return t.vg().Deactivate(ctx)
-	})
+	actionrollback.Register(ctx, rollback)
 	return nil
 }
 
@@ -166,16 +166,22 @@ func (t *T) volumesOfOthers() []string {
 	return l
 }
 
-// activate activates the volumes of the group but the ones in except.
-func activate(ctx context.Context, vg VGDriver, except []string) error {
+// activate activates the volumes of the group but the ones in except, and
+// returns what deactivates them. The ones in except may be active already, and
+// lvm refuses to deactivate a group having a volume in use, which would end the
+// rollback of the action there.
+func activate(ctx context.Context, vg VGDriver, except []string) (func(context.Context) error, error) {
 	if len(except) == 0 {
-		return vg.Activate(ctx)
+		return vg.Deactivate, vg.Activate(ctx)
 	}
 	r, err := vg.GetLVSummary(ctx, except...)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return vg.ActivateLVs(ctx, r.Inactive)
+	rollback := func(ctx context.Context) error {
+		return vg.DeactivateLVs(ctx, r.Inactive)
+	}
+	return rollback, vg.ActivateLVs(ctx, r.Inactive)
 }
 
 // resizer returns the volume group driver when it can report and change a

@@ -37,12 +37,22 @@ func (t *fakeLV) LogicalVolume() (string, string) { return t.vg, t.name }
 // fakeActivatedVG records what is activated.
 type fakeActivatedVG struct {
 	VGDriver
-	except, names []string
-	isAll         bool
+	except, names, deactivated []string
+	isAll, isAllDeactivated    bool
 }
 
 func (vg *fakeActivatedVG) Activate(context.Context) error {
 	vg.isAll = true
+	return nil
+}
+
+func (vg *fakeActivatedVG) Deactivate(context.Context) error {
+	vg.isAllDeactivated = true
+	return nil
+}
+
+func (vg *fakeActivatedVG) DeactivateLVs(_ context.Context, names []string) error {
+	vg.deactivated = names
 	return nil
 }
 
@@ -75,12 +85,19 @@ func TestVolumesOfOthers(t *testing.T) {
 func TestActivate(t *testing.T) {
 	ctx := context.Background()
 	vg := &fakeActivatedVG{}
-	require.NoError(t, activate(ctx, vg, nil))
+	rollback, err := activate(ctx, vg, nil)
+	require.NoError(t, err)
 	require.True(t, vg.isAll)
+	require.NoError(t, rollback(ctx))
+	require.True(t, vg.isAllDeactivated)
 
 	vg = &fakeActivatedVG{}
-	require.NoError(t, activate(ctx, vg, []string{"data"}))
+	rollback, err = activate(ctx, vg, []string{"data"})
+	require.NoError(t, err)
 	require.False(t, vg.isAll)
 	require.Equal(t, []string{"data"}, vg.except)
 	require.Equal(t, []string{"logs"}, vg.names)
+	require.NoError(t, rollback(ctx))
+	require.False(t, vg.isAllDeactivated, "data may have been active before")
+	require.Equal(t, []string{"logs"}, vg.deactivated)
 }

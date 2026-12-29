@@ -334,8 +334,9 @@ says the actions an upgrade needs under **Upgrade**.
 * **A standby `disk.vg` leaves the logical volumes of the service to their own
   `disk.lv`.** Its start activated them all, on every node, so the instance of a
   passive node was `warn` after a boot. It activates the ones no `disk.lv` of the
-  service names. Its status no longer warns of them, nor of the volumes flagged to
-  be skipped at activation, as the snapshots `sync.lv` keeps.
+  service names, and the rollback of a failed start deactivates these only. Its
+  status no longer warns of the others, nor of the volumes flagged to be skipped at
+  activation, as the snapshots `sync.lv` keeps.
 
 * **The minimal setup of a driver in `config doc` can be used as printed.** The
   command did not name the section of the keywords, and used a deprecated
