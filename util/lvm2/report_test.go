@@ -136,7 +136,7 @@ case "$*" in *--yes*) exit 3;; esac
 // other, as on a node whose capabilities are not scanned yet.
 func TestReportArgs(t *testing.T) {
 	scanLVMVersion(t, "2.02.98(2) (2012-10-15)")
-	require.Equal(t, []string{"--noheadings", "--nameprefixes", "--config", "report{quoted=1 columns_as_rows=0}", "-o", "devices"}, reportArgs("-o", "devices"))
+	require.Equal(t, []string{"--noheadings", "--nameprefixes", "--config", "config{checks=0} report{quoted=1 columns_as_rows=0 colums_as_rows=0}", "-o", "devices"}, reportArgs("-o", "devices"))
 	scanLVMVersion(t, "2.03.16(2) (2022-05-18)")
 	require.Equal(t, []string{"--reportformat", "json", "-o", "devices"}, reportArgs("-o", "devices"))
 }

@@ -88,16 +88,20 @@ func versionCapabilities(s string) []string {
 	return l
 }
 
+// textReportConfig overrides the settings of lvm.conf changing the text of a
+// report: the fields unquoted, or the table transposed. lvm 2.02.133 reads the
+// latter as colums_as_rows, the versions before and after as columns_as_rows:
+// both are given, and the check that warns of the one not known is disabled.
+const textReportConfig = "config{checks=0} report{quoted=1 columns_as_rows=0 colums_as_rows=0}"
+
 // reportArgs returns the arguments args of a reporting command, as vgs and
 // lvs, following the ones of the format parseReport reads: json, or the
-// fields prefixed by their name on the nodes not known to make json reports. The
-// settings of lvm.conf changing the text of a report are overridden: the fields
-// unquoted, or the table transposed.
+// fields prefixed by their name on the nodes not known to make json reports.
 func reportArgs(args ...string) []string {
 	if capabilities.Has(JSONCapability) {
 		return append([]string{"--reportformat", "json"}, args...)
 	}
-	return append([]string{"--noheadings", "--nameprefixes", "--config", "report{quoted=1 columns_as_rows=0}"}, args...)
+	return append([]string{"--noheadings", "--nameprefixes", "--config", textReportConfig}, args...)
 }
 
 // parseReport returns the data of a report of vgs, or of lvs, made with
