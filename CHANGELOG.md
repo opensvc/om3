@@ -338,6 +338,10 @@ says the actions an upgrade needs under **Upgrade**.
   status no longer warns of the others, nor of the volumes flagged to be skipped at
   activation, as the snapshots `sync.lv` keeps.
 
+* **The stop of an `ip.route` no longer fails when its container is stopped.** After
+  a crash of the container, or of its node, the stop, the unprovision and the purge
+  of the service failed with `failed to Statfs "": no such file or directory`.
+
 * **The minimal setup of a driver in `config doc` can be used as printed.** The
   command did not name the section of the keywords, and used a deprecated
   action. Some required keywords had no value.

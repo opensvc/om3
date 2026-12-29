@@ -4,6 +4,7 @@ package resiproute
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 
@@ -51,10 +52,20 @@ func (t *T) Start(ctx context.Context) error {
 	return nil
 }
 
-// Stop the Resource
+// Stop deletes the route from the network namespace of the container. A
+// container stopped, by a crash or the loss of the node, took the route with its
+// namespace.
 func (t *T) Stop(ctx context.Context) error {
-	netns, err := t.getNS(ctx)
+	path, err := t.netNSPath(ctx)
 	if err != nil {
+		t.Log().Infof("skip: %s", err)
+		return nil
+	}
+	netns, err := ns.GetNS(path)
+	if errors.As(err, &ns.NSPathNotExistErr{}) {
+		t.Log().Infof("skip: %s", err)
+		return nil
+	} else if err != nil {
 		return err
 	}
 	defer netns.Close()
@@ -74,15 +85,30 @@ func (t *T) Stop(ctx context.Context) error {
 }
 
 func (t *T) getNS(ctx context.Context) (ns.NetNS, error) {
-	if r := t.GetObjectDriver().ResourceByID(t.NetNS); r == nil {
-		return nil, fmt.Errorf("resource %s pointed by the netns keyword not found", t.NetNS)
-	} else if i, ok := r.(resource.NetNSPather); !ok {
-		return nil, fmt.Errorf("resource %s pointed by the netns keyword does not expose a netns path", t.NetNS)
-	} else if path, err := i.NetNSPath(ctx); err != nil {
+	path, err := t.netNSPath(ctx)
+	if err != nil {
 		return nil, err
-	} else {
-		return ns.GetNS(path)
 	}
+	return ns.GetNS(path)
+}
+
+func (t *T) netNSPath(ctx context.Context) (string, error) {
+	r := t.GetObjectDriver().ResourceByID(t.NetNS)
+	if r == nil {
+		return "", fmt.Errorf("resource %s pointed by the netns keyword not found", t.NetNS)
+	}
+	i, ok := r.(resource.NetNSPather)
+	if !ok {
+		return "", fmt.Errorf("resource %s pointed by the netns keyword does not expose a netns path", t.NetNS)
+	}
+	path, err := i.NetNSPath(ctx)
+	if err != nil {
+		return "", err
+	}
+	if path == "" {
+		return "", fmt.Errorf("resource %s has no network namespace", t.NetNS)
+	}
+	return path, nil
 }
 
 // Status evaluates and display the Resource status and logs
