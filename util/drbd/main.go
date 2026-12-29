@@ -273,6 +273,23 @@ func (t ConfigResource) GetHost(name string) (ConfigHost, bool) {
 	return ConfigHost{}, false
 }
 
+// GetResourceOfMinor returns the resource the node host has on the drbd device
+// of this minor, and the name of its volume there.
+func (t Config) GetResourceOfMinor(host, minor string) (ConfigResource, string, bool) {
+	for _, resource := range t.Resources {
+		h, ok := resource.GetHost(host)
+		if !ok {
+			continue
+		}
+		for _, volume := range h.Volumes {
+			if volume.Device.Minor == minor {
+				return resource, volume.Name, true
+			}
+		}
+	}
+	return ConfigResource{}, "", false
+}
+
 func (t ConfigHost) GetVolume(name string) (ConfigVolume, bool) {
 	for _, volume := range t.Volumes {
 		if volume.Name == name {
@@ -830,10 +847,6 @@ func (t *T) validateName() error {
 		return fmt.Errorf("device drbd res name is too long, 32 chars max (res name is %s)", t.res)
 	}
 	return nil
-}
-
-func (t *T) devpathFromName() string {
-	return "/dev/drbd/by-res/" + t.res + "/0"
 }
 
 func (t *T) Create(disk string, addr string, port int) error {

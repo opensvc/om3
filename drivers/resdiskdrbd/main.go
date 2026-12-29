@@ -39,6 +39,7 @@ import (
 	"github.com/opensvc/om3/v3/util/hostname"
 	"github.com/opensvc/om3/v3/util/key"
 	"github.com/opensvc/om3/v3/util/sizeconv"
+	"github.com/opensvc/om3/v3/util/udevadm"
 )
 
 type (
@@ -212,6 +213,8 @@ func (t *T) Up(ctx context.Context) error {
 	if err := t.waitForNonLocalDiskless(ctx, dev); err != nil {
 		return err
 	}
+	// The device is exposed by the link udev makes.
+	udevadm.Settle()
 	// flush devtree caches
 	return nil
 }
@@ -1407,6 +1410,7 @@ func (t *T) provisionCommon(ctx context.Context) error {
 		if err := dev.Up(ctx); err != nil {
 			return err
 		}
+		udevadm.Settle()
 	}
 	return nil
 }
@@ -1745,6 +1749,11 @@ func (t *T) Resize(ctx context.Context, _ int64) error {
 	return dev.Resize(ctx)
 }
 
+// ExposedDevices returns the devices of the resource by their name in
+// /dev/drbd/by-res, the same on every node, while the resource is up: each node
+// gives the resource the /dev/drbdN it has free, and what records one, as the
+// definition of a guest the nodes share, opens the drbd of another object on
+// the next node.
 func (t *T) ExposedDevices(ctx context.Context) device.L {
 	l := make(device.L, 0)
 	dump, err := drbd.GetConfig()
@@ -1760,7 +1769,7 @@ func (t *T) ExposedDevices(ctx context.Context) device.L {
 		return l
 	}
 	for _, volume := range host.Volumes {
-		l = append(l, device.New(volume.Device.Path))
+		l = append(l, device.New(drbd.StablePath(t.Res, volume.Name, volume.Device.Path)))
 	}
 	return l
 }

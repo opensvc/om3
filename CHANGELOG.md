@@ -137,6 +137,19 @@ says the actions an upgrade needs under **Upgrade**.
   for the resync before it touches the destination, and fails, the guest left
   running, when the replication link stays cut or in a split brain.
 
+* **A guest on a drbd no longer opens the drbd of another object.** Each node
+  gives a drbd resource the `/dev/drbdN` it has free, and the provision wrote
+  the one of its node in the definition of the guest, which the nodes share: on
+  another node, after a switch or a live move, the guest opened whatever drbd
+  had this number there. A `disk.drbd` now exposes `/dev/drbd/by-res/<res>/0`,
+  the same on every node.
+  **Upgrade:** the start corrects the definition of a guest already defined, and
+  the configuration of a `container.lxc` naming a `/dev/drbdN` as its root
+  filesystem or in a `lxc.mount.entry`. A guest whose definition still names a
+  drbd that is not of the object does not start. A guest running since before
+  the upgrade is not moved live to a node where its number is another drbd: stop
+  and start it first.
+
 * **The `fs.bind` and `fs.none` drivers are no longer reported unusable.**
   `config validate` warned of an "unusable driver on this node" for every
   bind mount, which mounted fine, and did not check the other keywords of its
