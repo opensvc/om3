@@ -90,12 +90,14 @@ func versionCapabilities(s string) []string {
 
 // reportArgs returns the arguments args of a reporting command, as vgs and
 // lvs, following the ones of the format parseReport reads: json, or the
-// fields prefixed by their name on the nodes not known to make json reports.
+// fields prefixed by their name on the nodes not known to make json reports. The
+// settings of lvm.conf changing the text of a report are overridden: the fields
+// unquoted, or the table transposed.
 func reportArgs(args ...string) []string {
 	if capabilities.Has(JSONCapability) {
 		return append([]string{"--reportformat", "json"}, args...)
 	}
-	return append([]string{"--noheadings", "--nameprefixes"}, args...)
+	return append([]string{"--noheadings", "--nameprefixes", "--config", "report{quoted=1 columns_as_rows=0}"}, args...)
 }
 
 // parseReport returns the data of a report of vgs, or of lvs, made with
