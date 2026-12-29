@@ -132,6 +132,11 @@ says the actions an upgrade needs under **Upgrade**.
   daemon is stopped, or the node having the writes does not say, as with its
   drbd down, and with a daemon that does not answer.
 
+* **Nor does the live move of a guest.** It moved to a replica cut from the one
+  the guest was writing, and went on there without the last writes. It now waits
+  for the resync before it touches the destination, and fails, the guest left
+  running, when the replication link stays cut or in a split brain.
+
 * **The `fs.bind` and `fs.none` drivers are no longer reported unusable.**
   `config validate` warned of an "unusable driver on this node" for every
   bind mount, which mounted fine, and did not check the other keywords of its

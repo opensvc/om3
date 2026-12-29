@@ -993,8 +993,51 @@ func (t *T) connectPeers(ctx context.Context, nodeIDs ...string) error {
 	return errs
 }
 
+// waitPeerInSync waits, before a live move, for the peer to hold all the writes
+// of this node: the guest goes on there on the replica of the peer. This node is
+// the one writing, so its own drbd tells, with no status of the peer to trust.
+//
+// A peer cut has waitConnectedTimeout to come back, and a resync the time the
+// move has left. A connection given up, as in a split brain, does not come back
+// alone. The move can not be forced: the guest would find other data under it.
+func (t *T) waitPeerInSync(ctx context.Context, dev DRBDDriver, peer string) error {
+	var lastLog time.Time
+	idleSince := time.Now()
+	for {
+		st, err := dev.Status(ctx)
+		if err != nil {
+			return err
+		}
+		c := st.Connection(peer)
+		if c != nil && c.IsInSync() {
+			return nil
+		}
+		reason := fmt.Sprintf("the replica of %s does not hold the writes of this node (peers: %s)", peer, st.Peers())
+		if c == nil || c.ConnectionState == drbd.ConnStateStandAlone {
+			return fmt.Errorf("%s, and is not connected to receive them", reason)
+		}
+		if c.IsResyncing() {
+			idleSince = time.Now()
+		} else if time.Since(idleSince) >= waitConnectedTimeout {
+			return fmt.Errorf("%s, and no resync began in %s", reason, waitConnectedTimeout)
+		}
+		if time.Since(lastLog) >= waitUpToDateLogInterval {
+			t.Log().Infof("drbd %s: %s: wait for the resync before the move, %d KiB out of sync", t.Res, reason, st.OutOfSync())
+			lastLog = time.Now()
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%s: %w", reason, ctx.Err())
+		case <-time.After(waitUpToDateInterval):
+		}
+	}
+}
+
 // PreMove prepares the peer connection and promotes it to primary for multi-primary mode during resource operations.
 func (t *T) PreMove(ctx context.Context, peer string) error {
+	if err := t.waitPeerInSync(ctx, t.drbd(ctx), peer); err != nil {
+		return fmt.Errorf("drbd %s: %w", t.Res, err)
+	}
 	t.Log().Infof("enabling multi-primary mode on peer connection %s:%s", t.Res, peer)
 	if err := t.drbd(ctx).ConfigurePeerMultiPrimary(ctx, peer, true); err != nil {
 		return fmt.Errorf("enable multi-primary mode on peer connection %s:%s: %w", t.Res, peer, err)
@@ -1063,7 +1106,7 @@ func (t *T) primaryPeer(ctx context.Context, nodename string) error {
 	case 403:
 		return fmt.Errorf("%s", resp.JSON403)
 	case 404:
-		return nil
+		return fmt.Errorf("%s", resp.Status())
 	case 500:
 		return fmt.Errorf("%s", resp.JSON500)
 	default:

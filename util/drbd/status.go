@@ -228,6 +228,21 @@ func (t StatusConnection) IsInSync() bool {
 	return true
 }
 
+// IsResyncing says whether a resync with the peer runs, begins, or is paused.
+func (t StatusConnection) IsResyncing() bool {
+	if t.ConnectionState != ConnStateConnected {
+		return false
+	}
+	for _, pd := range t.PeerDevices {
+		switch pd.ReplicationState {
+		case "", "Off", "Established":
+		default:
+			return true
+		}
+	}
+	return false
+}
+
 // MissesWrites says if the peer misses writes this node has, or that it is not
 // known.
 func (t StatusConnection) MissesWrites() Ahead {

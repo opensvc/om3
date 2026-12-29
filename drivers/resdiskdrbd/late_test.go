@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net"
 	"os"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -125,6 +126,63 @@ func TestNextLate(t *testing.T) {
 			require.Equal(t, tc.want, nextLate(tc.prev, tc.st, tc.sources, now))
 		})
 	}
+}
+
+// A live move waits for the peer to hold the writes of this node, whatever the
+// statuses of the daemons say, and gives up on a peer that will not.
+func TestAMoveWaitsForThePeerToHoldTheWrites(t *testing.T) {
+	origTimeout, origInterval := waitConnectedTimeout, waitUpToDateInterval
+	t.Cleanup(func() { waitConnectedTimeout, waitUpToDateInterval = origTimeout, origInterval })
+	waitConnectedTimeout, waitUpToDateInterval = 30*time.Millisecond, 5*time.Millisecond
+
+	from := func(conns ...drbd.StatusConnection) *drbd.Status { return lateStatus("Primary", "UpToDate", conns...) }
+	conn := func(cstate, rstate, dstate string) drbd.StatusConnection {
+		c := lateConn("n2", "Secondary", cstate, dstate, 0)
+		c.PeerDevices[0].ReplicationState = rstate
+		return c
+	}
+	synced := from(conn("Connected", "Established", "UpToDate"))
+	cut := from(conn("Connecting", "Off", "DUnknown"))
+	syncing := from(conn("Connected", "SyncSource", "Inconsistent"))
+	long := []*drbd.Status{cut}
+	for range 20 {
+		long = append(long, syncing)
+	}
+	for name, tc := range map[string]struct {
+		statuses []*drbd.Status
+		wantErr  string
+	}{
+		"in sync":                             {statuses: []*drbd.Status{synced}},
+		"cut":                                 {statuses: []*drbd.Status{cut}, wantErr: "no resync began"},
+		"cut, then in sync":                   {statuses: []*drbd.Status{cut, cut, synced}},
+		"a resync longer than the connection": {statuses: slices.Concat(long, []*drbd.Status{synced})},
+		"a resync cut":                        {statuses: slices.Concat(long, []*drbd.Status{cut}), wantErr: "no resync began"},
+		"a split brain":                       {statuses: []*drbd.Status{from(conn("StandAlone", "Off", "DUnknown"))}, wantErr: "not connected"},
+		"the peer diskless":                   {statuses: []*drbd.Status{from(conn("Connected", "Established", "Diskless"))}, wantErr: "no resync began"},
+		"another peer in sync":                {statuses: []*drbd.Status{from(lateConn("n3", "Secondary", "Connected", "UpToDate", 0))}, wantErr: "not connected"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			drv := &T{Res: "r"}
+			require.NoError(t, drv.SetRID("disk#1"))
+			drv.SetObject(lateObject{varDir: t.TempDir()})
+			err := drv.waitPeerInSync(context.Background(), &startDRBD{statuses: tc.statuses}, "n2")
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.wantErr)
+			}
+		})
+	}
+
+	t.Run("the move out of time", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+		drv := &T{Res: "r"}
+		require.NoError(t, drv.SetRID("disk#1"))
+		drv.SetObject(lateObject{varDir: t.TempDir()})
+		err := drv.waitPeerInSync(ctx, &startDRBD{statuses: []*drbd.Status{syncing}}, "n2")
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+	})
 }
 
 func TestPeerSayings(t *testing.T) {
