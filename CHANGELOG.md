@@ -317,6 +317,13 @@ says the actions an upgrade needs under **Upgrade**.
   neither written nor changed once the context of the status or of the
   action has ended.
 
+* **`sync.btrfs` keeps the run a peer received but could not install.** The
+  source did not record it, as when the destination was mounted, and deleted
+  it at the next sync if the peer was then unreachable. The two had no run in
+  common any more, and the peer needed a full copy asked by an administrator.
+  A failed install now also counts for `max_lag_age`, and a full copy received
+  but not installed lets the next update send the changes only.
+
 ## 3.0.3
 
 ### Added

@@ -87,8 +87,8 @@ type (
 		// until a send to the peer succeeds, the base found among them.
 		CandidateIDs []string `json:"candidate_ids,omitempty"`
 
-		// FailedAt is when a send to the peer first failed since the last
-		// one that succeeded. The peer is lagging since.
+		// FailedAt is when a sync of the peer, the send or the install,
+		// first failed since the last one that succeeded. The peer is lagging since.
 		FailedAt time.Time `json:"failed_at,omitzero"`
 
 		// StrandedAt is when the source found it could send the peer no
@@ -367,6 +367,17 @@ func (t *T) saveSyncState(state syncState) error {
 	return os.Rename(tmp, p)
 }
 
+// received says the peer holds the run of the identity id, not installed yet: what the
+// peer was lagging since stands. One stranded no longer is, as a full copy was
+// asked for it: it is lagging from now on.
+func (st *peerState) received(id string) {
+	if !st.StrandedAt.IsZero() {
+		*st = peerState{}
+	}
+	st.BaseID = id
+	st.CandidateIDs = nil
+}
+
 func (st *peerState) succeeded(id string) {
 	*st = peerState{BaseID: id}
 }
@@ -440,7 +451,7 @@ func (t *T) syncPeer(ctx context.Context, mode modeT, nodename string, local []r
 	if received, ok := findRun(peer, r.headID()); ok && len(received.Snaps) == len(r.Snaps) {
 		// Sent by a sync that stopped before it installed the copy or
 		// saved the state.
-		return t.installPeer(nodename, r, st)
+		return t.installPeer(nodename, r, st, now)
 	}
 	previous := local[:len(local)-1]
 	base, ok := newestCommon(previous, peer)
@@ -456,7 +467,7 @@ func (t *T) syncPeer(ctx context.Context, mode modeT, nodename string, local []r
 			return fmt.Errorf("%s: send %s: %w", nodename, r.Snaps[rel].Path, err)
 		}
 	}
-	return t.installPeer(nodename, r, st)
+	return t.installPeer(nodename, r, st, now)
 }
 
 // syncPeerFull sends r to nodename whole.
@@ -467,17 +478,20 @@ func (t *T) syncPeerFull(ctx context.Context, nodename string, r run, st *peerSt
 			return fmt.Errorf("%s: send %s: %w", nodename, r.Snaps[rel].Path, err)
 		}
 	}
-	return t.installPeer(nodename, r, st)
+	return t.installPeer(nodename, r, st, now)
 }
 
 // installPeer replaces the destination subvolume of nodename by the run it
 // received. Its other runs are deleted by prunePeer, once every peer is
 // synced.
 //
-// A failure to install leaves the peer with the run, and with the base it was
-// sent from: the next sync installs it, or sends the next run from either.
-func (t *T) installPeer(nodename string, r run, st *peerState) error {
+// A failure to install leaves the peer with the run, which is its base from the
+// receive on: the source keeps it, and the next sync sends the next run from it.
+// The peer is lagging, as one the send failed to.
+func (t *T) installPeer(nodename string, r run, st *peerState, now time.Time) error {
+	st.received(r.headID())
 	if err := t.ops.installHead(nodename, t.dst.label, filepath.Join(t.runsDir(), r.Name), r, t.dst.subvol); err != nil {
+		st.failed(now)
 		return fmt.Errorf("%s: install %s: %w", nodename, t.dst.subvol, err)
 	}
 	st.succeeded(r.headID())
