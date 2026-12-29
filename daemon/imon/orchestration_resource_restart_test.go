@@ -303,13 +303,13 @@ func TestAResourceNotProvisionedIsNotRestarted(t *testing.T) {
 	rcfg := &instance.ResourceConfig{IsMonitored: true, IsStandby: true, Restart: 2}
 	rmon := &instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 2}}
 	down := resource.Status{Status: status.Down, IsProvisioned: resource.ProvisionStatus{State: provisioned.False}}
-	needRestart, needMonitorAction, err := m.orchestrateResourcePlan("disk#1", rcfg, rmon, down, false)
+	needRestart, needMonitorAction, err := m.orchestrateResourcePlan("", "disk#1", rcfg, rmon, down, false)
 	assert.NoError(t, err)
 	assert.False(t, needRestart)
 	assert.False(t, needMonitorAction)
 
 	down.IsProvisioned.State = provisioned.True
-	needRestart, _, err = m.orchestrateResourcePlan("disk#1", rcfg, rmon, down, false)
+	needRestart, _, err = m.orchestrateResourcePlan("", "disk#1", rcfg, rmon, down, false)
 	assert.NoError(t, err)
 	assert.True(t, needRestart, "provisioned")
 }
@@ -504,7 +504,7 @@ func TestAResourceUndefKeepsItsRestartCount(t *testing.T) {
 			rcfg := &instance.ResourceConfig{IsMonitored: true, Restart: 2}
 			rmon := &instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 0}}
 			m.state.Resources.Set("app#1", *rmon)
-			needRestart, needMonitorAction, err := m.orchestrateResourcePlan("app#1", rcfg, rmon, rStatus, true)
+			needRestart, needMonitorAction, err := m.orchestrateResourcePlan("", "app#1", rcfg, rmon, rStatus, true)
 			assert.NoError(t, err)
 			assert.False(t, needRestart)
 			assert.False(t, needMonitorAction)
@@ -539,7 +539,7 @@ func TestAnUndefStatusGivesBackTheRetryOfAPlannedRestart(t *testing.T) {
 	m.state.Resources.Set("app#1", instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 1, LastAt: time.Now()}})
 	plan := func(s status.T) (needRestart, needMonitorAction bool) {
 		t.Helper()
-		needRestart, needMonitorAction, err := m.orchestrateResourcePlan("app#1", &rcfg, m.state.Resources.Get("app#1"), resource.Status{Status: s}, true)
+		needRestart, needMonitorAction, err := m.orchestrateResourcePlan("", "app#1", &rcfg, m.state.Resources.Get("app#1"), resource.Status{Status: s}, true)
 		require.NoError(t, err)
 		return needRestart, needMonitorAction
 	}

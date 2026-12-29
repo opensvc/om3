@@ -42,10 +42,40 @@ func TestASecondaryDrbdIsRestartedOnTheStartedInstanceOnly(t *testing.T) {
 			m.instStatus["node2"] = instance.Status{Resources: instance.ResourceStatuses{"disk#1": {Status: tc.peer}}}
 			rcfg := &instance.ResourceConfig{IsStandby: tc.isStandby, Restart: 2}
 			rmon := &instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 2}}
-			needRestart, needMonitorAction, err := m.orchestrateResourcePlan("disk#1", rcfg, rmon, resource.Status{Status: status.Standby, IsStandby: tc.isStandby}, tc.started)
+			needRestart, needMonitorAction, err := m.orchestrateResourcePlan("", "disk#1", rcfg, rmon, resource.Status{Status: status.Standby, IsStandby: tc.isStandby}, tc.started)
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantRestart, needRestart)
 			assert.False(t, needMonitorAction)
+		})
+	}
+}
+
+// The promotion of a drbd of a container is planned on what the same container
+// of the peers says, not on their resource of the same rid out of it.
+func TestAnEncapDrbdIsLookedForInTheContainerOfThePeers(t *testing.T) {
+	encap := func(rid string, s status.T) instance.EncapMap {
+		return instance.EncapMap{rid: {Status: instance.Status{Resources: instance.ResourceStatuses{"disk#1": {Status: s}}}}}
+	}
+	for name, tc := range map[string]struct {
+		peer        instance.Status
+		wantRestart bool
+	}{
+		"primary in the container":     {instance.Status{Encap: encap("container#1", status.Up)}, false},
+		"primary in another container": {instance.Status{Encap: encap("container#2", status.Up)}, true},
+		"the rid up out of it": {instance.Status{
+			Resources: instance.ResourceStatuses{"disk#1": {Status: status.Up}},
+			Encap:     encap("container#1", status.Standby),
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newRestartTestManager(status.Up, status.Up)
+			m.instStatus[m.localhost] = instance.Status{Resources: instance.ResourceStatuses{"container#1": {Status: status.Up}}}
+			m.instStatus["node2"] = tc.peer
+			rcfg := &instance.ResourceConfig{IsStandby: true, Restart: 2}
+			rmon := &instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 2}}
+			needRestart, _, err := m.orchestrateResourcePlan("container#1", "disk#1", rcfg, rmon, resource.Status{Status: status.Standby, IsStandby: true}, true)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantRestart, needRestart)
 		})
 	}
 }
