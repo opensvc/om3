@@ -93,10 +93,9 @@ func (t *Manager) onAffinityInstanceStatus(p naming.Path, node string, avail sta
 	t.onChange()
 }
 
-// isRunning says an instance of an avail status runs, if partly: up, warn,
-// or up with its standby resources.
+// isRunning says an instance of an avail status runs, if partly: up or warn.
 func isRunning(avail status.T) bool {
-	return avail.Is(status.Up, status.Warn, status.StandbyUpWithUp)
+	return avail.Is(status.Up, status.Warn)
 }
 
 // affineAvail returns the avail status of the instance of p on node,
@@ -132,7 +131,7 @@ func (t *Manager) affinityViolations(node string) []affinityViolation {
 	var l []affinityViolation
 	for _, p := range cfg.HardAffinity {
 		switch avail := affineAvail(p, node); avail {
-		case status.Up, status.StandbyUpWithUp, status.NotApplicable:
+		case status.Up, status.NotApplicable:
 		default:
 			cycle := t.hardAffinityCycle(p)
 			switch {
@@ -154,7 +153,7 @@ func (t *Manager) affinityViolations(node string) []affinityViolation {
 			continue
 		}
 		switch avail := affineAvail(p, node); avail {
-		case status.Down, status.StandbyUp, status.StandbyDown, status.NotApplicable:
+		case status.Down, status.Standby, status.NotApplicable:
 		default:
 			l = append(l, affinityViolation{text: fmt.Sprintf("hard anti affinity with %s not satisfied on %s (%s)", p, node, avail), path: p, anti: true})
 		}

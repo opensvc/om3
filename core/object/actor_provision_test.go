@@ -19,6 +19,11 @@ func TestRunningBeforeProvision(t *testing.T) {
 	res := func(s status.T, prov provisioned.T) resource.Status {
 		return resource.Status{Status: s, IsProvisioned: resource.ProvisionStatus{State: prov}}
 	}
+	standby := func(s status.T) resource.Status {
+		r := res(s, provisioned.True)
+		r.IsStandby = true
+		return r
+	}
 	for _, tc := range []struct {
 		name      string
 		resources instance.ResourceStatuses
@@ -32,6 +37,19 @@ func TestRunningBeforeProvision(t *testing.T) {
 			"fs#1": res(status.Up, provisioned.True),
 			"fs#2": res(status.Down, provisioned.False),
 		}, true},
+		{"running, with a standby resource, a resource being added", instance.ResourceStatuses{
+			"disk#1": standby(status.Up),
+			"fs#1":   res(status.Up, provisioned.True),
+			"fs#2":   res(status.Down, provisioned.False),
+		}, true},
+		{"standing by, its standby resource up", instance.ResourceStatuses{
+			"disk#1": standby(status.Up),
+			"fs#1":   res(status.Down, provisioned.True),
+		}, false},
+		{"standing by, a drbd left primary", instance.ResourceStatuses{
+			"disk#1": {Status: status.Up, IsStandby: true, Type: "disk.drbd", IsProvisioned: resource.ProvisionStatus{State: provisioned.True}},
+			"fs#1":   res(status.Down, provisioned.True),
+		}, false},
 		{"standing by, a disk up", instance.ResourceStatuses{
 			"disk#1":      res(status.Up, provisioned.True),
 			"container#1": res(status.Down, provisioned.True),

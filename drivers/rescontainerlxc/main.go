@@ -164,6 +164,9 @@ func (t *T) Start(ctx context.Context) error {
 	if err := t.startCgroup(); err != nil {
 		return err
 	}
+	if err := t.doDrbd(ctx); err != nil {
+		return err
+	}
 	if err := t.installCF(ctx); err != nil {
 		return err
 	}

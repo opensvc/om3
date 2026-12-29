@@ -1,5 +1,5 @@
-The action to trigger when a monitored resource is no longer in the "up" or
-"standby up" state, and all restart attempts for the resource have failed.
+The action to trigger when a monitored resource is no longer in the "up"
+state, or is "standby" on a started instance, and all restart attempts for the resource have failed.
 
 The `reboot` and `crash` monitor actions do not attempt to cleanly stop any
 processes. On Linux, they utilize system-level sysrq triggers.

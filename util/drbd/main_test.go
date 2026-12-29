@@ -33,6 +33,8 @@ func TestParseDump(t *testing.T) {
 		require.Nil(t, err)
 		require.Equal(t, expectedMinors, digest.Minors)
 		require.Equal(t, expectedPorts, digest.Ports)
+		use := HostUse{Minors: []int{0, 1, 2, 3, 4, 5}, Ports: []int{7289, 7290, 7291, 7292, 7293, 7294}}
+		require.Equal(t, map[string]HostUse{"magnetar": use, "pulsar": use}, digest.Hosts)
 	})
 	t.Run("parse dump", func(t *testing.T) {
 		dump, err := ParseConfig(b)

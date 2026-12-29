@@ -1,13 +1,9 @@
 package object
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 
@@ -259,15 +255,6 @@ func (t Node) getAsset() (asset.Data, error) {
 }
 
 func (t Node) pushAsset(data asset.Data) error {
-	var (
-		req  *http.Request
-		resp *http.Response
-
-		ioReader io.Reader
-
-		method = http.MethodPost
-		path   = oc3path.FeedNodeSystem
-	)
 	oc3, err := t.CollectorFeeder()
 	if err != nil {
 		return err
@@ -311,30 +298,9 @@ func (t Node) pushAsset(data asset.Data) error {
 	gen["hba"] = hba()
 	gen["targets"] = targets()
 
-	if b, err := json.MarshalIndent(gen, "  ", "  "); err != nil {
+	b, err := json.MarshalIndent(gen, "  ", "  ")
+	if err != nil {
 		return fmt.Errorf("encode request body: %w", err)
-	} else {
-		ioReader = bytes.NewBuffer(b)
 	}
-
-	ctx, cancel, timeout := t.collectorRequestContext(context.Background())
-	defer cancel()
-
-	req, err = oc3.NewRequestWithContext(ctx, method, path, ioReader)
-	if err != nil {
-		return fmt.Errorf("create collector request %s %s: %w", method, path, err)
-	}
-
-	resp, err = oc3.Do(req)
-	if err != nil {
-		return collectorRequestError(err, method, path, timeout)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusAccepted {
-		return fmt.Errorf("unexpected collector response status code for %s %s: wanted %d got %d",
-			method, path, http.StatusAccepted, resp.StatusCode)
-	}
-
-	return nil
+	return t.postFeed(oc3, feedRequest{path: oc3path.FeedNodeSystem, body: b})
 }

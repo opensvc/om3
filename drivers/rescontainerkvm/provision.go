@@ -345,6 +345,10 @@ var sysBlock = "/sys/block"
 // device is left out for its backing file.
 func stableDevpath(dev string) string {
 	base := filepath.Base(dev)
+	if real, err := filepath.EvalSymlinks(dev); err == nil && strings.HasPrefix(filepath.Base(real), "loop") {
+		// The link a loop resource exposes is there while it is up only.
+		base = filepath.Base(real)
+	}
 	read := func(rel string) string {
 		b, err := os.ReadFile(filepath.Join(sysBlock, base, rel))
 		if err != nil {

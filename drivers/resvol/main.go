@@ -92,7 +92,7 @@ func New() resource.Driver {
 func (t *T) startVolume(ctx context.Context, volume object.Vol) error {
 	if volumeStatus, err := t.statusVolume(ctx, volume); err != nil {
 		return err
-	} else if volumeStatus.Avail.Is(status.Up, status.StandbyUpWithUp) {
+	} else if volumeStatus.Avail.Is(status.Up) {
 		t.Log().Infof("volume %s is already up", volume.Path())
 		return nil
 	}
@@ -208,10 +208,7 @@ func (t *T) CanInstall(ctx context.Context) (bool, error) {
 }
 
 // takesInstalledKeys says the volume of this avail is mounted here, so the
-// keys can be installed in it: up. A volume on standby resources, as the
-// drbd devices of a volume of a drbd pool, is standby up with up once its
-// filesystem is mounted. That avail is the one a status evaluated in this
-// process says, and it reads as up once marshaled, so it counts as up.
+// keys can be installed in it: up.
 //
 // A volume warn is not known mounted: its avail is warn with its filesystem
 // down over a disk up, or with a device whose reservation another node
@@ -219,7 +216,7 @@ func (t *T) CanInstall(ctx context.Context) (bool, error) {
 // point, where the mount hides them, or to a device the node can not write.
 // The start of the volume installs them.
 func takesInstalledKeys(avail status.T) bool {
-	return avail.Is(status.Up, status.StandbyUpWithUp)
+	return avail == status.Up
 }
 
 // holdsInstalledKeys says the keys installed in the volume of this avail
@@ -247,6 +244,9 @@ func (t *T) Status(ctx context.Context) status.T {
 		return status.Undef
 	}
 	t.startBlocker = volumeStartBlocker(volume.Path(), data)
+	if !data.RPOBreachedAt.IsZero() {
+		t.StatusLog().RPOBreachesAt(data.RPOBreachedAt)
+	}
 	t.warnVolumeAccess(volume)
 	if data.Overall == status.Warn {
 		t.StatusLog().Warn("Volume %s has warnings", volume.Path())
@@ -404,7 +404,7 @@ func (t *T) claim(volume object.Vol) error {
 	t.Log().Infof("claim volume %s", volume.Path())
 
 	// use a local relation so the vol instance shutdown does not wait for a peer instance to stop
-	// e.g. a drbd vol is "stdby up" on secondary nodes, so shutdown must stop these instance and
+	// e.g. a drbd vol is "standby" on secondary nodes, so shutdown must stop these instance and
 	// we don't want them waiting for their remote children to stop.
 	child := fmt.Sprintf("%s@{nodename}", t.Path)
 

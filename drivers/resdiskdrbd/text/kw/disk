@@ -5,7 +5,10 @@ service are:
 * `disk#1` is the device a resource of the service exposes, as a logical
   volume. The resource must expose one device, and start before this one.
 
-The resource file of the drbd names the disk of every node: a resource id is
-the device the resource exposes on the node provisioning it, as a logical
-volume of the same name on the others. A different device can be set on
-different nodes using the `disk@<nodename>` scoping syntax.
+The resource file of the drbd names the disk of every node. Each node names
+the device the resource exposes there, which may have another name than on its
+peers. In a file made from a `template`, a node does not change its disk: its
+provision fails when the file names another device. A different device can be
+set on different nodes using the `disk@<nodename>` scoping syntax.
+
+The start fails when the resource file names another device than this one.

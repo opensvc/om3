@@ -365,7 +365,7 @@ func (t *Manager) orchestrateResourceRestart() {
 			continue
 		}
 		rmon := t.state.Resources.Get(rid)
-		needRestart, needMonitorAction, err := t.orchestrateResourcePlan(rid, rcfg, rmon, rstat, started)
+		needRestart, needMonitorAction, err := t.orchestrateResourcePlan("", rid, rcfg, rmon, rstat, started)
 		if err != nil {
 			t.log.Errorf("orchestrate resource plan for resource %s: %s", rid, err)
 			t.cancelResourceOrchestrateSchedules("plan error")
@@ -386,7 +386,7 @@ func (t *Manager) orchestrateResourceRestart() {
 	}
 
 	for encapRID, encapStatus := range t.instStatus[t.localhost].Encap {
-		if rStatus, ok := t.instStatus[t.localhost].Resources[encapRID]; ok && !rStatus.Status.Is(status.Up, status.StandbyUp) {
+		if rStatus, ok := t.instStatus[t.localhost].Resources[encapRID]; ok && !rStatus.Status.Is(status.Up, status.Standby) {
 			continue
 		}
 		for rid, rstat := range encapStatus.Resources {
@@ -396,7 +396,7 @@ func (t *Manager) orchestrateResourceRestart() {
 			}
 			// TODO: each encap rid should have a private rmon
 			rmon := t.state.Resources.Get(rid)
-			needRestart, needMonitorAction, err := t.orchestrateResourcePlan(rid, rcfg, rmon, rstat, started)
+			needRestart, needMonitorAction, err := t.orchestrateResourcePlan(encapRID, rid, rcfg, rmon, rstat, started)
 			if err != nil {
 				t.log.Errorf("orchestrate resource plan for resource %s: %s", rid, err)
 				t.cancelResourceOrchestrateSchedules("plan error")
@@ -719,12 +719,15 @@ func (t *Manager) cancelResourceOrchestrateSchedules(reason string) {
 // It returns flags indicating if a restart, or a monitor action is needed.
 // the monitor action is needed when all the following conditions are met:
 //
-//	    the resource status is not in [NotApplicable, Undef, Up, StandbyUp]
+//	    the resource status is not in [NotApplicable, Undef, Up], nor Standby
+//	    where that is its place: see isPassiveInPlace
 //	    the started is true or the resource configuration is standby
 //	    the remaining restarts is 0
 //		the `monitor` value is true
 //		the `monitor_action` is not `MonitorActionNone`
-func (t *Manager) orchestrateResourcePlan(rid string, rcfg *instance.ResourceConfig, rmon *instance.ResourceMonitor, rStatus resource.Status, started bool) (needRestart, needMonitorAction bool, err error) {
+//
+// encapRID is the container the resource is in, and "" for one of the node.
+func (t *Manager) orchestrateResourcePlan(encapRID, rid string, rcfg *instance.ResourceConfig, rmon *instance.ResourceMonitor, rStatus resource.Status, started bool) (needRestart, needMonitorAction bool, err error) {
 	if rcfg == nil {
 		err = fmt.Errorf("orchestrate resource plan called with nil resource monitor")
 		return
@@ -755,6 +758,18 @@ func (t *Manager) orchestrateResourcePlan(rid string, rcfg *instance.ResourceCon
 		}
 	}
 
+	// dropUnrun drops a restart planned that never ran, and gives back the
+	// retry its planning took: the value of scheduled says it took one.
+	dropUnrun := func(rid string, reason string) {
+		consumed := t.regularResourceOrchestrate.scheduled[rid] || t.standbyResourceOrchestrate.scheduled[rid]
+		dropScheduled(rid, reason)
+		if consumed && rmon != nil && rmon.Restart != nil {
+			rmon.Restart.Remaining++
+			t.state.Resources.Set(rid, *rmon)
+			t.change = true
+		}
+	}
+
 	switch {
 	case rcfg.IsDisabled:
 		reason := "is disabled"
@@ -773,17 +788,7 @@ func (t *Manager) orchestrateResourcePlan(rid string, rcfg *instance.ResourceCon
 		// flagged stopped or not provisioned keeps its count too.
 		reason := "status is undef"
 		or.log.Tracef("planFor rid %s skipped: %s", rid, reason)
-		// The value of scheduled says the planning of the restart took a
-		// retry. Read it before dropScheduled deletes it.
-		consumed := t.regularResourceOrchestrate.scheduled[rid] || t.standbyResourceOrchestrate.scheduled[rid]
-		dropScheduled(rid, reason)
-		if consumed && rmon != nil && rmon.Restart != nil {
-			// The restart planned never ran, so the retry its planning
-			// took is given back.
-			rmon.Restart.Remaining++
-			t.state.Resources.Set(rid, *rmon)
-			t.change = true
-		}
+		dropUnrun(rid, reason)
 	case rStatus.IsStopped:
 		reason := fmt.Sprintf("resource is explicitely stopped")
 		or.log.Tracef("planFor rid %s skipped: %s", rid, reason)
@@ -797,11 +802,19 @@ func (t *Manager) orchestrateResourcePlan(rid string, rcfg *instance.ResourceCon
 		or.log.Tracef("planFor rid %s skipped: %s", rid, reason)
 		dropScheduled(rid, reason)
 		resetRemaining(rid, reason)
-	case rStatus.Status.Is(status.NotApplicable, status.Up, status.StandbyUp):
+	case rStatus.Status.Is(status.NotApplicable, status.Up), t.isPassiveInPlace(encapRID, rid, rStatus.Status, started):
 		reason := fmt.Sprintf("status is %s", rStatus.Status)
 		or.log.Tracef("planFor rid %s skipped: %s", rid, reason)
 		dropScheduled(rid, reason)
 		resetRemaining(rid, reason)
+	case rStatus.Status == status.Standby && t.dataCompatPause() != "":
+		// Its start would take the active role, which a peer whose data
+		// is ignored may have since. The restarts of the other resources
+		// need nothing of the peers, and go on. The promotion is planned
+		// again once the pause is over, with the restarts it had left.
+		reason := t.dataCompatPause()
+		or.log.Tracef("planFor rid %s skipped: %s", rid, reason)
+		dropUnrun(rid, reason)
 	case t.isRestartScheduled(rid):
 		or.log.Tracef("planFor rid %s skipped: already scheduled", rid)
 	case t.monitorActionCalled():
@@ -823,6 +836,43 @@ func (t *Manager) orchestrateResourcePlan(rid string, rcfg *instance.ResourceCon
 		dropScheduled(rid, "not standby or instance is not started")
 	}
 	return
+}
+
+// isPassiveInPlace says the resource is in a passive role, as a secondary drbd,
+// and is to stay so.
+//
+// It is, on an instance not started, and on one with nothing running but its
+// standby resources: the action of an object stops its volumes too, whose
+// monitor still expects them started the time to see them down.
+//
+// On an instance started and running, a start gives it the active role back,
+// unless a peer has it: the start would be refused, or take it from the peer.
+// The live move of a guest leaves its volumes so for a while: the drbd is active
+// on the destination, and passive on the source, the volume of the source not
+// stopped yet.
+//
+// The peers are asked for the resource of the same container, encapRID, when it
+// is in one: a resource of the node may have the same rid.
+func (t *Manager) isPassiveInPlace(encapRID, rid string, s status.T, started bool) bool {
+	if s != status.Standby {
+		return false
+	}
+	if !started || !t.instStatus[t.localhost].IsRunning() {
+		return true
+	}
+	for node, instStatus := range t.instStatus {
+		if node == t.localhost {
+			continue
+		}
+		resources := instStatus.Resources
+		if encapRID != "" {
+			resources = instStatus.Encap[encapRID].Resources
+		}
+		if rstat, ok := resources[rid]; ok && rstat.Status == status.Up {
+			return true
+		}
+	}
+	return false
 }
 
 // cancelSchedule stops and clears any active scheduler associated with the

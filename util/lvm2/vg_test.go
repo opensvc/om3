@@ -1,6 +1,8 @@
 package lvm2
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -55,4 +57,21 @@ func TestDMVGName(t *testing.T) {
 	_, ok = dmVGName("app--db")
 	require.False(t, ok, "a doubled dash only")
 	require.Equal(t, "app--db-lv1", DMName("app-db", "lv1"), "the names DMName makes")
+}
+
+// vgcreate is given the kernel name of a loop device named by a link, which
+// udev did not make, and any other name as it is.
+func TestPVName(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	link := func(target, name string) string {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, target), nil, 0o600))
+		require.NoError(t, os.Symlink(target, filepath.Join(dir, name)))
+		return filepath.Join(dir, name)
+	}
+	loop, mapper := link("loop3", "disk.0.0"), link("dm-3", "mpatha")
+	require.Equal(t, filepath.Join(dir, "loop3"), pvName(loop))
+	require.Equal(t, filepath.Join(dir, "loop3"), pvName(filepath.Join(dir, "loop3")))
+	require.Equal(t, mapper, pvName(mapper))
+	require.Equal(t, "/dev/absent", pvName("/dev/absent"))
 }

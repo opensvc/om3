@@ -59,11 +59,11 @@ func TestStoppedFlagLoweredBy(t *testing.T) {
 		wantLowered     bool
 	}{
 		{"the instance is up", instance.MonitorStateIdle, status.Up, after, false, true},
-		{"the instance is standby up, as a stop leaves its standby resources", instance.MonitorStateIdle, status.StandbyUp, after, false, false},
-		{"the instance is standby up, the object runs all it should", instance.MonitorStateIdle, status.StandbyUp, after, true, true},
+		{"the instance is standby, as a stop leaves its standby resources", instance.MonitorStateIdle, status.Standby, after, false, false},
+		{"the instance is standby, the object runs all it should", instance.MonitorStateIdle, status.Standby, after, true, true},
 		{"the instance is down, the object runs all it should", instance.MonitorStateIdle, status.Down, after, true, true},
 		{"the instance is down, the object is short of what it should run", instance.MonitorStateIdle, status.Down, after, false, false},
-		{"the instance is standby down, the object is short of what it should run", instance.MonitorStateIdle, status.StandbyDown, after, false, false},
+		{"the instance is standby down, the object is short of what it should run", instance.MonitorStateIdle, status.Down, after, false, false},
 		{"the instance is warn, the object is short of what it should run", instance.MonitorStateIdle, status.Warn, after, false, false},
 		{"the instance is up in the middle of its stop", instance.MonitorStateStopProgress, status.Up, after, false, false},
 		{"the object runs all it should in the middle of a stop", instance.MonitorStateStopProgress, status.Down, after, true, false},

@@ -142,7 +142,7 @@ func (t *T) UnprovisionAsLeader(ctx context.Context) error {
 }
 
 func (t *T) ReservableDevices(ctx context.Context) device.L {
-	return t.ExposedDevices(ctx)
+	return t.kernelDevices()
 }
 
 func (t *T) ClaimedDevices(ctx context.Context) device.L {

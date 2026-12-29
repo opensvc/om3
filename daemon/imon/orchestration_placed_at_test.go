@@ -222,11 +222,11 @@ func TestAPlacementStopFailedHalfWayKeepsTheMonitoringOff(t *testing.T) {
 	require.True(t, m.state.OrchestrationIsDone)
 }
 
-// A placement whose stop failed leaving the instance stdby up ends failed,
+// A placement whose stop failed leaving the instance standby ends failed,
 // where a restart goes on: the stop may have failed on the final sync to the
 // destination, which must not start on the older copy of the data.
 func TestAPlacementStopFailedWithTheInstanceStandbyUpEndsFailed(t *testing.T) {
-	m := newPlacedAtTestManager(status.StandbyUp, status.StandbyUp, status.StandbyUp)
+	m := newPlacedAtTestManager(status.Standby, status.Standby, status.Standby)
 	m.state.State = instance.MonitorStateStopFailure
 	m.orchestratePlacedStopFromStopFailure()
 	require.Equal(t, instance.MonitorStateStopFailure, m.state.State)

@@ -3,6 +3,7 @@
 package resdiskdrbd
 
 import (
+	"bytes"
 	"context"
 	// Necessary to use go:embed
 	_ "embed"
@@ -38,6 +39,7 @@ import (
 	"github.com/opensvc/om3/v3/util/hostname"
 	"github.com/opensvc/om3/v3/util/key"
 	"github.com/opensvc/om3/v3/util/sizeconv"
+	"github.com/opensvc/om3/v3/util/udevadm"
 )
 
 type (
@@ -52,6 +54,18 @@ type (
 		Port     int         `json:"port"`
 		Network  string      `json:"network"`
 		Template string      `json:"template"`
+
+		// MaxDelay is how long the replica of a node may miss writes
+		// before it breaches its recovery point objective.
+		MaxDelay *time.Duration `json:"max_delay"`
+
+		// late is the record of the lateness of the replica of this node,
+		// lateSources the peers there now having the writes it misses, and
+		// latePeers the peers missing the writes of this node, as read by
+		// the last status evaluation, nil when it could not.
+		late        *lateRecord
+		lateSources []string
+		latePeers   []string
 	}
 	DRBDDriver interface {
 		Adjust(context.Context) error
@@ -189,6 +203,9 @@ func (t *T) Down(ctx context.Context) error {
 // Up function brings up the DRBD device and waits until its state is stable and
 // not in a diskless configuration.
 func (t *T) Up(ctx context.Context) error {
+	if err := t.checkDisk(ctx); err != nil {
+		return err
+	}
 	dev := t.drbd(ctx)
 	if err := dev.Up(ctx); err != nil {
 		return err
@@ -196,6 +213,8 @@ func (t *T) Up(ctx context.Context) error {
 	if err := t.waitForNonLocalDiskless(ctx, dev); err != nil {
 		return err
 	}
+	// The device is exposed by the link udev makes.
+	udevadm.Settle()
 	// flush devtree caches
 	return nil
 }
@@ -259,6 +278,12 @@ func (t *T) StartStandby(ctx context.Context) error {
 	return dev.Secondary(ctx)
 }
 
+// LatePeers implements resource.LatePeerser, as read by the last status
+// evaluation.
+func (t *T) LatePeers(context.Context) []string {
+	return t.latePeers
+}
+
 // StartBlocker implements resource.StartBlockerer: a disk not up to date
 // refuses a promotion. A resync from a peer up to date lifts it, but on a
 // disk the node does not have.
@@ -278,7 +303,16 @@ func (t *T) StartBlocker(ctx context.Context) *resource.StartBlocker {
 			Reason: fmt.Sprintf("drbd %s state unknown: %s", t.Res, err),
 		}
 	}
-	if st.IsUpToDate() || st.Role == "Primary" {
+	if st.Role == "Primary" {
+		return nil
+	}
+	if st.IsUpToDate() {
+		// A replica cut from its primary reads its disk up to date, and
+		// drbd promotes it without the writes it misses. The resync from
+		// the peer having them lifts it.
+		if reason := t.lateReason(st); reason != "" {
+			return &resource.StartBlocker{Reason: reason, Resync: true}
+		}
 		return nil
 	}
 	diskless := false
@@ -313,6 +347,9 @@ func (t *T) Start(ctx context.Context) error {
 		return nil
 	}
 	if err := t.waitUpToDate(ctx, dev); err != nil {
+		return err
+	}
+	if err := t.waitNotLate(ctx, dev); err != nil {
 		return err
 	}
 	if err := dev.Primary(ctx); err != nil {
@@ -430,6 +467,7 @@ func (t *T) StatusInfo(context.Context) map[string]any {
 }
 
 func (t *T) Status(ctx context.Context) status.T {
+	t.latePeers = nil
 	dev := t.drbd(ctx)
 	isDefined, err := dev.IsDefined(ctx)
 	if err != nil {
@@ -437,6 +475,11 @@ func (t *T) Status(ctx context.Context) status.T {
 		return status.Undef
 	}
 	if !isDefined {
+		if t.isConfigured() {
+			t.evalLate(ctx, nil)
+		} else if err := t.saveLate(nil); err != nil {
+			t.StatusLog().Error("late record: %s", err)
+		}
 		return status.Down
 	}
 	role, err := dev.Role(ctx)
@@ -451,13 +494,18 @@ func (t *T) Status(ctx context.Context) status.T {
 		t.StatusLog().Error("dstates: %s", err)
 		return status.Undef
 	}
+	st, statusErr := dev.Status(ctx)
+	if statusErr == nil {
+		t.latePeers = latePeers(st)
+		t.evalLate(ctx, &st)
+	}
 	switch states[0] {
 	case "Diskless", "DUnknown", "Unconfigured":
 		return status.Down
 	}
 
-	if st, err := dev.Status(ctx); err != nil {
-		t.StatusLog().Error("status: %s", err)
+	if statusErr != nil {
+		t.StatusLog().Error("status: %s", statusErr)
 	} else {
 		for _, s := range statusWarnings(t.Res, st) {
 			t.StatusLog().Warn("%s", s)
@@ -468,7 +516,7 @@ func (t *T) Status(ctx context.Context) status.T {
 	case "Primary":
 		return status.Up
 	case "Secondary":
-		return status.StandbyUp
+		return status.Standby
 	default:
 		t.StatusLog().Warn("unexpected drbd resource %s role: %s", t.Res, role)
 		return status.Warn
@@ -535,33 +583,89 @@ func (t *T) ProvisionStart(_ context.Context) error {
 }
 
 // getDRBDAllocations reserves a minor and a port on each node, for a while,
-// whose id is also what a peer accepts a configuration file with.
+// whose id is also what a peer accepts a configuration file with. The end of
+// that while is told by the clock of the node, which is the one refusing an
+// allocation expired: this node may have another time.
 func (t *T) getDRBDAllocations(ctx context.Context, nodes []string) (map[string]api.DRBDAllocation, error) {
-	allocations := make(map[string]api.DRBDAllocation)
 	c, err := client.New()
 	if err != nil {
 		return nil, err
 	}
-	for _, nodename := range nodes {
-		resp, err := c.GetNodeDRBDAllocationWithResponse(ctx, nodename)
+	return allocate(nodes, func(nodename string, use drbd.HostUse) (api.DRBDAllocation, error) {
+		params := api.GetNodeDRBDAllocationParams{}
+		if len(use.Minors) > 0 {
+			params.ExcludeMinor = &use.Minors
+		}
+		if len(use.Ports) > 0 {
+			params.ExcludePort = &use.Ports
+		}
+		resp, err := c.GetNodeDRBDAllocationWithResponse(ctx, nodename, &params)
 		switch {
 		case err != nil:
-			return nil, err
+			return api.DRBDAllocation{}, err
 		case resp.StatusCode() == 500:
-			return nil, fmt.Errorf("get node %s drbd allocations: %s", nodename, resp.JSON500)
+			return api.DRBDAllocation{}, fmt.Errorf("get node %s drbd allocations: %s", nodename, resp.JSON500)
 		case resp.StatusCode() == 200:
-			allocations[nodename] = *resp.JSON200
+			return *resp.JSON200, nil
 		default:
-			return nil, fmt.Errorf("get node %s drbd allocations: unexpected status code %d", nodename, resp.StatusCode())
+			return api.DRBDAllocation{}, fmt.Errorf("get node %s drbd allocations: unexpected status code %d", nodename, resp.StatusCode())
 		}
+	})
+}
+
+// allocate returns the allocation get asks each node for. A node allocates what
+// its own configuration leaves free, and the one of a peer may name it in a
+// resource it no longer has the configuration of, unprovisioned there or lost
+// with the node, with a minor or a port it then allocates again: drbdadm would
+// refuse the whole configuration of that peer. Such a node is asked again, for
+// others than the ones the peers say it uses.
+func allocate(nodes []string, get func(string, drbd.HostUse) (api.DRBDAllocation, error)) (map[string]api.DRBDAllocation, error) {
+	allocations := make(map[string]api.DRBDAllocation)
+	uses := make(map[string]drbd.HostUse)
+	for _, nodename := range nodes {
+		allocation, err := get(nodename, drbd.HostUse{})
+		if err != nil {
+			return nil, err
+		}
+		allocations[nodename] = allocation
+		if allocation.Peers == nil {
+			// The agent of the node does not say.
+			continue
+		}
+		for _, peer := range *allocation.Peers {
+			use := uses[peer.Node]
+			use.Minors = append(use.Minors, peer.Minors...)
+			use.Ports = append(use.Ports, peer.Ports...)
+			uses[peer.Node] = use
+		}
+	}
+	for _, nodename := range nodes {
+		use := uses[nodename]
+		isUsed := func(a api.DRBDAllocation) bool {
+			return slices.Contains(use.Minors, a.Minor) || slices.Contains(use.Ports, a.Port)
+		}
+		if !isUsed(allocations[nodename]) {
+			continue
+		}
+		slices.Sort(use.Minors)
+		slices.Sort(use.Ports)
+		use.Minors, use.Ports = slices.Compact(use.Minors), slices.Compact(use.Ports)
+		allocation, err := get(nodename, use)
+		if err != nil {
+			return nil, err
+		}
+		if isUsed(allocation) {
+			return nil, fmt.Errorf("node %s allocates the drbd minor %d and port %d, one of which its peers have in the configuration of another resource of this node: upgrade its agent", nodename, allocation.Minor, allocation.Port)
+		}
+		allocations[nodename] = allocation
 	}
 	return allocations, nil
 }
 
 // diskDevpath returns the device the disk keyword names on a node: a path,
 // as written, the device of that node, or the id of a resource of the
-// service, the device it exposes, as a logical volume, which is the one of
-// this node, of the same name on the others.
+// service, the device it exposes on this node: another node names its own, if
+// it is another, as it provisions: see correctDisk.
 func (t *T) diskDevpath(ctx context.Context, s string) (string, error) {
 	if !vpath.IsResourceRef(s) && !strings.HasPrefix(s, "{") {
 		return s, nil
@@ -606,9 +710,6 @@ func (t *T) nodeTemplateData(ctx context.Context, nodeID int, nodename string, a
 		port int
 	)
 	obj := t.GetObject().(object.Configurer)
-	if time.Now().After(allocation.ExpiredAt) {
-		return NodeTemplateData{}, fmt.Errorf("drbd allocation for node %s has expired", nodename)
-	}
 	dev := fmt.Sprintf("/dev/drbd%d", allocation.Minor)
 	if s, err := obj.Config().EvalAs(key.T{Section: t.RID(), Option: "disk"}, nodename); err != nil {
 		return NodeTemplateData{}, err
@@ -772,7 +873,7 @@ func (t *T) fetchConfig(ctx context.Context) error {
 		if err != nil {
 			continue
 		}
-		err = os.WriteFile(cf, b, os.ModePerm)
+		err = drbd.InstallConfig(t.Res, b)
 		if err != nil {
 			return err
 		}
@@ -802,22 +903,14 @@ func (t *T) writeConfig(ctx context.Context) error {
 		return fmt.Errorf("get template text: %w", err)
 	}
 
-	f, err := os.OpenFile(cf, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
-	if err := t.formatConfig(f, templateText, templateData); err != nil {
-		return err
-	}
-	b, err := os.ReadFile(cf)
-	if err != nil {
+	var buff bytes.Buffer
+	if err := t.formatConfig(&buff, templateText, templateData); err != nil {
 		return err
 	}
 	// The max-peers every member makes its metadata with, said for the
 	// nodes joining later to make theirs the same: see drbd.ResMaxPeers.
-	b = drbd.ResWithMaxPeers(b, t.maxPeers())
-	if err := os.WriteFile(cf, b, 0644); err != nil {
+	b := drbd.ResWithMaxPeers(buff.Bytes(), t.maxPeers())
+	if err := drbd.InstallConfig(t.Res, b); err != nil {
 		return err
 	}
 	if err := t.sendConfig(ctx, b, allocations); err != nil {
@@ -903,8 +996,51 @@ func (t *T) connectPeers(ctx context.Context, nodeIDs ...string) error {
 	return errs
 }
 
+// waitPeerInSync waits, before a live move, for the peer to hold all the writes
+// of this node: the guest goes on there on the replica of the peer. This node is
+// the one writing, so its own drbd tells, with no status of the peer to trust.
+//
+// A peer cut has waitConnectedTimeout to come back, and a resync the time the
+// move has left. A connection given up, as in a split brain, does not come back
+// alone. The move can not be forced: the guest would find other data under it.
+func (t *T) waitPeerInSync(ctx context.Context, dev DRBDDriver, peer string) error {
+	var lastLog time.Time
+	idleSince := time.Now()
+	for {
+		st, err := dev.Status(ctx)
+		if err != nil {
+			return err
+		}
+		c := st.Connection(peer)
+		if c != nil && c.IsInSync() {
+			return nil
+		}
+		reason := fmt.Sprintf("the replica of %s does not hold the writes of this node (peers: %s)", peer, st.Peers())
+		if c == nil || c.ConnectionState == drbd.ConnStateStandAlone {
+			return fmt.Errorf("%s, and is not connected to receive them", reason)
+		}
+		if c.IsResyncing() {
+			idleSince = time.Now()
+		} else if time.Since(idleSince) >= waitConnectedTimeout {
+			return fmt.Errorf("%s, and no resync began in %s", reason, waitConnectedTimeout)
+		}
+		if time.Since(lastLog) >= waitUpToDateLogInterval {
+			t.Log().Infof("drbd %s: %s: wait for the resync before the move, %d KiB out of sync", t.Res, reason, st.OutOfSync())
+			lastLog = time.Now()
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%s: %w", reason, ctx.Err())
+		case <-time.After(waitUpToDateInterval):
+		}
+	}
+}
+
 // PreMove prepares the peer connection and promotes it to primary for multi-primary mode during resource operations.
 func (t *T) PreMove(ctx context.Context, peer string) error {
+	if err := t.waitPeerInSync(ctx, t.drbd(ctx), peer); err != nil {
+		return fmt.Errorf("drbd %s: %w", t.Res, err)
+	}
 	t.Log().Infof("enabling multi-primary mode on peer connection %s:%s", t.Res, peer)
 	if err := t.drbd(ctx).ConfigurePeerMultiPrimary(ctx, peer, true); err != nil {
 		return fmt.Errorf("enable multi-primary mode on peer connection %s:%s: %w", t.Res, peer, err)
@@ -973,7 +1109,7 @@ func (t *T) primaryPeer(ctx context.Context, nodename string) error {
 	case 403:
 		return fmt.Errorf("%s", resp.JSON403)
 	case 404:
-		return nil
+		return fmt.Errorf("%s", resp.Status())
 	case 500:
 		return fmt.Errorf("%s", resp.JSON500)
 	default:
@@ -1082,7 +1218,10 @@ func (t *T) ProvisionAsLeader(ctx context.Context) error {
 	resource.RegisterProvisionUndo(ctx, t, func(ctx context.Context) error {
 		return t.UnprovisionAsLeader(ctx)
 	})
-	err = t.writeConfig(lockCtx)
+	if err = t.writeConfig(lockCtx); err == nil {
+		// The file may be one found there.
+		err = t.correctDisk(lockCtx)
+	}
 	unlock()
 	if err != nil {
 		return err
@@ -1142,10 +1281,13 @@ func (t *T) lockedJoin(ctx context.Context, b []byte) error {
 		if err := t.fetchConfig(ctx); err != nil {
 			return err
 		}
-	} else if err := os.WriteFile(drbd.ResConfigFile(t.Res), b, 0644); err != nil {
+	} else if err := drbd.InstallConfig(t.Res, b); err != nil {
 		return err
 	}
-	return t.join(ctx)
+	if err := t.join(ctx); err != nil {
+		return err
+	}
+	return t.correctDisk(ctx)
 }
 
 // onSectionText is the on section of a member joining a resource, as the
@@ -1190,7 +1332,7 @@ func (t *T) join(ctx context.Context) error {
 	}
 	if drbd.ResHasHost(b, me) {
 		if !ok {
-			return os.WriteFile(cf, drbd.ResWithMaxPeers(b, maxPeers), 0644)
+			return drbd.InstallConfig(t.Res, drbd.ResWithMaxPeers(b, maxPeers))
 		}
 		return nil
 	}
@@ -1221,7 +1363,7 @@ func (t *T) join(ctx context.Context) error {
 	}
 	nb = drbd.ResWithMaxPeers(nb, maxPeers)
 	t.Log().Infof("drbd %s: join the members %s as node-id %d", t.Res, strings.Join(members, " "), nodeData.NodeId)
-	if err := os.WriteFile(cf, nb, 0644); err != nil {
+	if err := drbd.InstallConfig(t.Res, nb); err != nil {
 		return err
 	}
 	for _, nodename := range members {
@@ -1268,6 +1410,7 @@ func (t *T) provisionCommon(ctx context.Context) error {
 		if err := dev.Up(ctx); err != nil {
 			return err
 		}
+		udevadm.Settle()
 	}
 	return nil
 }
@@ -1289,8 +1432,10 @@ func (t *T) WipeMD(ctx context.Context) error {
 // its peers never had: metadata found and not wiped fails the unprovision,
 // the configuration kept to wipe it again. Metadata that can not be read, as
 // on a backing device gone, is no concern of the unprovision, which goes on.
+// Neither is the metadata of another device than the disk of this node, as the
+// configuration of the leader may name until this node corrected it.
 func (t *T) wipeUndefinedMD(ctx context.Context) error {
-	if !t.isConfigured() {
+	if !t.isConfigured() || !t.isDiskToWipe(ctx) {
 		return nil
 	}
 	dev := t.drbd(ctx)
@@ -1604,6 +1749,11 @@ func (t *T) Resize(ctx context.Context, _ int64) error {
 	return dev.Resize(ctx)
 }
 
+// ExposedDevices returns the devices of the resource by their name in
+// /dev/drbd/by-res, the same on every node, while the resource is up: each node
+// gives the resource the /dev/drbdN it has free, and what records one, as the
+// definition of a guest the nodes share, opens the drbd of another object on
+// the next node.
 func (t *T) ExposedDevices(ctx context.Context) device.L {
 	l := make(device.L, 0)
 	dump, err := drbd.GetConfig()
@@ -1619,7 +1769,7 @@ func (t *T) ExposedDevices(ctx context.Context) device.L {
 		return l
 	}
 	for _, volume := range host.Volumes {
-		l = append(l, device.New(volume.Device.Path))
+		l = append(l, device.New(drbd.StablePath(t.Res, volume.Name, volume.Device.Path)))
 	}
 	return l
 }

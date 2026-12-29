@@ -12,6 +12,7 @@ import (
 	"github.com/opensvc/om3/v3/core/agentinfo"
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/node"
+	"github.com/opensvc/om3/v3/core/provisioned"
 	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/daemon/msgbus"
 )
@@ -276,4 +277,61 @@ func TestAnOrchestrationAnIgnoredPeerClearedAfterDoneSucceeds(t *testing.T) {
 
 	m = newManager(false)
 	assert.True(t, m.orchestrationPending.Failed, "node2 never seen done")
+}
+
+// While a peer is ignored, a drbd is not promoted, as the peer may have it
+// primary, and the other resources are restarted, which needs no peer. The
+// restart of the drbd planned before is dropped, with its retry given back.
+func TestOnlyThePromotionsAreHeldInADataCompatPause(t *testing.T) {
+	m := newRestartTestManager(status.Warn, status.Down)
+	m.regularResourceOrchestrate.log = m.log
+	m.standbyResourceOrchestrate.log = m.log
+	m.regularResourceOrchestrate.scheduled = make(map[string]bool)
+	m.standbyResourceOrchestrate.scheduled = make(map[string]bool)
+	m.cmdC = make(chan any, 1)
+	t.Cleanup(m.regularResourceOrchestrate.cancelSchedule)
+	t.Cleanup(m.standbyResourceOrchestrate.cancelSchedule)
+	delay := time.Hour
+	m.instConfig.ActorConfig = &instance.ActorConfig{Resources: instance.ResourceConfigs{
+		"disk#1": {IsStandby: true, IsMonitored: true, Restart: 2, RestartDelay: &delay},
+		"app#1":  {Restart: 2, RestartDelay: &delay},
+	}}
+	m.instConfig.Scope = []string{"node1", "node2"}
+	m.state.Resources = instance.ResourceMonitors{}
+	for _, rid := range []string{"disk#1", "app#1"} {
+		m.state.Resources.Set(rid, instance.ResourceMonitor{Restart: &instance.ResourceMonitorRestart{Remaining: 2, LastAt: time.Now()}})
+	}
+	setApp := func(s status.T) {
+		m.instStatus[m.localhost] = instance.Status{Avail: status.Warn, Provisioned: provisioned.True, UpdatedAt: time.Now(), Resources: instance.ResourceStatuses{
+			"disk#1": {Status: status.Standby, IsStandby: true},
+			"app#1":  {Status: s},
+			"fs#1":   {Status: status.Up},
+		}}
+	}
+	remaining := func(rid string) int { return m.state.Resources.Get(rid).Restart.Remaining }
+
+	setApp(status.Up)
+	m.orchestrateResourceRestart()
+	require.True(t, m.isRestartScheduled("disk#1"))
+	require.Equal(t, 1, remaining("disk#1"))
+
+	ignorePeer(m, "node2", true)
+	setApp(status.Down)
+	m.orchestrateResourceRestart()
+	assert.False(t, m.isRestartScheduled("disk#1"), "the promotion is held")
+	assert.Equal(t, 2, remaining("disk#1"), "its retry is given back")
+	assert.True(t, m.isRestartScheduled("app#1"), "a restart needing no peer goes on")
+
+	rmon := m.state.Resources.Get("disk#1")
+	rmon.Restart.Remaining = 0
+	m.state.Resources.Set("disk#1", *rmon)
+	m.orchestrateResourceRestart()
+	assert.Zero(t, m.state.MonitorActionExecutedAt, "nor is the monitor action run for it")
+	assert.Equal(t, 0, remaining("disk#1"), "nor its restarts given back")
+
+	rmon.Restart.Remaining = 2
+	m.state.Resources.Set("disk#1", *rmon)
+	ignorePeer(m, "node2", false)
+	m.orchestrateResourceRestart()
+	assert.True(t, m.isRestartScheduled("disk#1"), "it is planned again after the pause")
 }

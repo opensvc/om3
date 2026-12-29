@@ -39,6 +39,8 @@ var (
 			Scopable:     true,
 			StopToChange: true,
 			Text:         keywords.NewText(fs, "text/kw/dev"),
+			RestsOn:      true,
+			References:   &keywords.References{Groups: []string{"disk", "volume"}, Shape: keywords.ReferencesRID},
 		},
 		{
 			Attr:         "ManagePassphrase",

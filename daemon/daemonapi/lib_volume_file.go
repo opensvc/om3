@@ -12,7 +12,6 @@ import (
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/object"
-	"github.com/opensvc/om3/v3/core/vpath"
 	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/util/volfile"
 )
@@ -31,7 +30,7 @@ func (a *DaemonAPI) volumeHead(ctx echo.Context, namespace string, kind naming.K
 	if st == nil {
 		return "", JSONProblemf(ctx, http.StatusNotFound, "No local instance", "")
 	}
-	if !vpath.Accessible(st.Avail) {
+	if !st.IsAccessible() {
 		return "", JSONProblemf(ctx, http.StatusConflict, "Volume not available", "the %s instance is %s on %s", p, st.Avail, a.localhost)
 	}
 	vol, err := object.NewVol(p)

@@ -180,7 +180,7 @@ func (t *Manager) placedStart() {
 
 	instStatus := t.instStatus[t.localhost]
 	switch instStatus.Avail {
-	case status.Down, status.StandbyDown, status.StandbyUp:
+	case status.Down, status.Standby:
 		if t.setWaitFiles() {
 			return
 		}
@@ -199,7 +199,7 @@ func (t *Manager) placedStop() {
 
 	instStatus := t.instStatus[t.localhost]
 	switch instStatus.Avail {
-	case status.Down, status.StandbyDown, status.StandbyUp:
+	case status.Down, status.Standby:
 		t.skipPlacedStop()
 	case status.Up, status.Warn:
 		t.doPlacedStop()
@@ -268,7 +268,7 @@ func (t *Manager) skipPlacedStart() {
 // An instance partly up is a stop failed half way, left to the operator, the
 // monitoring off.
 //
-// An instance stdby up is not read as stopped here, where a restart does (see
+// An instance standby is not read as stopped here, where a restart does (see
 // orchestrateRestartedOnStopFailed): it is the shape of the instances sending
 // their files to the destination once stopped, from a standby mount, and a
 // stop failing there may be that final sync failing, the start back of the
@@ -277,7 +277,7 @@ func (t *Manager) skipPlacedStart() {
 func (t *Manager) orchestratePlacedStopFromStopFailure() {
 	instStatus := t.instStatus[t.localhost]
 	switch instStatus.Avail {
-	case status.Down, status.StandbyDown:
+	case status.Down:
 		t.loggerWithState().Infof("instance is down, clear stop failed")
 		t.change = true
 		t.state.State = instance.MonitorStateStopSuccess
@@ -350,7 +350,7 @@ func (t *Manager) orchestrateFailoverPlacedStartFromStopped() {
 	case status.Down:
 		t.stopPlacedStatusWait(&t.placedGiveUpWait)
 		t.placedStart()
-	case status.Warn, status.Up, status.StandbyUp:
+	case status.Warn, status.Up, status.Standby:
 		if !t.orchestrationIsDoneOnPeers() {
 			return
 		}

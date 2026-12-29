@@ -7,9 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/labstack/echo/v4"
 
@@ -36,8 +34,8 @@ func (a *DaemonAPI) PostNodeDRBDConfig(ctx echo.Context, nodename string, params
 }
 
 func (a *DaemonAPI) postLocalDRBDConfig(ctx echo.Context, params api.PostNodeDRBDConfigParams, payload api.PostNodeDRBDConfigRequest) error {
-	if a, ok := pendingDRBDAllocations.get(payload.AllocationID); !ok || time.Now().After(a.ExpiredAt) {
-		return JSONProblemf(ctx, http.StatusBadRequest, "Invalid body", "drbd allocation expired: %#v", a)
+	if _, ok := pendingDRBDAllocations.get(payload.AllocationID); !ok {
+		return JSONProblemf(ctx, http.StatusBadRequest, "Invalid body", "the drbd allocation %s has expired, or is not one of this node", payload.AllocationID)
 	}
 	if !isDRBDResName(params.Name) {
 		return JSONProblem(ctx, http.StatusBadRequest, "Invalid body", "The 'name' parameter must be a basename.")
@@ -49,7 +47,9 @@ func (a *DaemonAPI) postLocalDRBDConfig(ctx echo.Context, params api.PostNodeDRB
 	} else if unchanged {
 		return ctx.JSON(http.StatusOK, nil)
 	}
-	if err := writeDRBDConfig(cf, payload.Data); err != nil {
+	if err := drbd.InstallConfig(params.Name, payload.Data); errors.Is(err, drbd.ErrConfigRefused) {
+		return JSONProblemf(ctx, http.StatusConflict, http.StatusText(http.StatusConflict), "%s", err)
+	} else if err != nil {
 		return JSONProblemf(ctx, http.StatusInternalServerError, "Error writing drbd res file", "%s", err)
 	}
 	dev := drbd.New(params.Name, drbd.WithLogger(LogHandler(ctx, "PostNodeDRBDConfig")))
@@ -84,37 +84,10 @@ func applyDRBDConfig(ctx context.Context, dev drbdResource, cf string, previous 
 	if err == nil {
 		return nil
 	}
-	if restoreErr := writeDRBDConfig(cf, previous); restoreErr != nil {
+	if restoreErr := drbd.WriteConfigFile(cf, previous); restoreErr != nil {
 		return fmt.Errorf("%w: the former configuration could not be put back: %s", err, restoreErr)
 	}
 	return fmt.Errorf("%w: the former configuration is put back", err)
-}
-
-// writeDRBDConfig replaces the drbd configuration file cf by data, renaming
-// a file written aside over it: a write failing leaves the file as it was,
-// never a part of data. The file aside, a dot file not named .res, is no
-// configuration drbdadm reads.
-func writeDRBDConfig(cf string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(cf), "."+filepath.Base(cf)+".")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(f.Name()) }()
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(f.Name(), 0644); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), cf)
 }
 
 // drbdConfigChange says whether the configuration data of the resource name

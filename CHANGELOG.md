@@ -11,12 +11,88 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Added
 
+* **A drbd replica missing writes breaches its recovery point objective.**
+  The instance of a node whose drbd replica misses writes of the primary is
+  marked `L` in `om mon`, as one whose copy a `sync` resource left too old,
+  until a resync brings the writes. A replica whose primary died while
+  connected misses nothing and is not marked. The new `max_delay` keyword of
+  `disk.drbd`, none by default, is how long a replica may be late before the
+  mark, and the one of a `drbd` pool sets it on the volumes it creates. A
+  service is marked too when a volume it uses is.
+
+* **A resource is standby when a standby resource is built on it.** The loop,
+  the volume group and the logical volume under a drbd no longer need a
+  `standby = true` each, which a stop failed for want of, or a replica not
+  coming up on a passive node. The resource is named by its id or by a
+  reference, as `pvs = disk#1` or `vg = {disk#1.name}`: under a device path,
+  set `standby` as before. The value of `standby` in a resource always wins,
+  and a shared resource and a volume are left to it. The status of a resource
+  says the one it is standby for.
+* **The validation of a configuration checks the resources the device keywords
+  name.** `pvs = disk#7` with no such resource is warned of, and the web
+  interface proposes the resources to name.
+
 * **`DEFAULT.status_timeout` limits every instance status evaluation.**
   It is a new keyword, 5m by default, and 0 disables it. The keyword of
   this name in 3.0.3 is renamed `post_action_status_timeout`: see
   Changed. What the status says at the deadline: see Fixed.
 
 ### Changed
+
+* **A drbd is standby by default.** Without `standby = true`, a stop took the
+  replica down and the node missed the writes made since. Set
+  `standby = false`, on a node with `standby@<nodename>`, to keep one down.
+* **The api names all its fields in lower_snake case.** The keywords
+  (`/api/*/config/keywords`) say `default_text`, `default_option`,
+  `replaced_by`, `redact_secret`, `stop_to_change`, `grant_doc`,
+  `grant_always` and `provisioning_required`, their strategies
+  `requires_unless`, and the drivers `alias_of` and `provision_grant`, in
+  place of the same names in camelCase. The api version is 6.0.0.
+* **The devices of a loop and of a disk have the same name at every boot.** A
+  `disk.loop` exposes `/dev/opensvc/<object id>/<rid>.0`, a link it makes at its
+  start and removes at its stop, in place of the `/dev/loopN` it leads to, and a
+  `disk.disk` its `/dev/disk/by-id` link in place of `/dev/dm-N`. A `disk.md`
+  makes again the link v2 gave its arrays, `<var>/dev/<rid>.0`. The start of a
+  loop fails when an object of the same id, as a configuration file copied by
+  hand makes, has the link: give one of them another `id`.
+* **A drbd does not start on another device than its `disk`.** Its resource file
+  may name another one, as a `/dev/loopN` the kernel gave to another file since,
+  and drbd attached it if it held metadata.
+
+  **Upgrade:** when a start fails for it, set the disk the error names in the
+  `on <node>` section of the resource file, on every node.
+* **A resource says up or down, standby or not, and an instance on standby says
+  `standby`.** `stdby up` and `stdby down` are no more:
+    * a standby resource is `up` or `down` as the others, its `standby` flag
+      saying the rest;
+    * a resource is `standby` in a passive role, as a drbd secondary, alone
+      for now;
+    * an instance, and a group of its resources, is `standby` with its
+      standby resources up and the others down, and `down` with all of them
+      down. `om mon` still shows in red, `x`, an instance down with a standby
+      resource down.
+* **A started instance with a drbd secondary is warn, and the daemon restarts the
+  drbd**, which promotes it. It read `up`, as a secondary and a primary both
+  said `stdby up`. The daemon leaves it alone while a peer has it primary, as
+  in a live move, and while the instance has nothing running but its standby
+  resources, as during a stop.
+* **An instance down with a drbd primary is warn.** It read `stdby up`, as the
+  ones with a secondary, which drbd refuses to promote meanwhile. A primary
+  counts as a resource up that is not standby: an instance of nothing else is
+  `up` with it. A start asked of a failover object goes to the instance having
+  the primary, and a stop makes it secondary. The daemon does not start by
+  itself a failover object in `warn`, as before.
+
+  **Upgrade:** the data format level of the nodes goes to 3. During the upgrade
+  of a cluster, the nodes upgraded and the others ignore each other: the ha
+  orchestration of the objects they share is paused, and their orchestrations
+  are refused. Upgrade all the nodes in one go, as `om cluster update pkg` does,
+  the collector and the web interface first: a collector before this change
+  refuses the new status. A script, a monitoring probe or an event filter
+  reading `stdby up` or `stdby down` reads `standby` and `down` for an instance,
+  and `up` and `down`, with the `standby` field, for a resource. In a
+  `*_requires` keyword, `stdby up` still means a standby resource up, or a
+  drbd secondary, and `stdby down` one down.
 
 * **`DEFAULT.status_timeout` is renamed `post_action_status_timeout`.** The
   name read as the limit of every instance status evaluation, which the
@@ -32,6 +108,92 @@ says the actions an upgrade needs under **Upgrade**.
   the old meaning now cuts every status evaluation that takes longer.
 
 ### Fixed
+
+* **A hard affinity reads an instance up with standby resources as up**, and a
+  hard anti affinity one on standby as not running, whether the status is read
+  from the cache or evaluated by the start.
+
+* **A resource provisioned on a running instance with standby resources stays
+  started**, as on any running instance: the provision took the instance for
+  a stopped one, and stopped the resource it had just provisioned.
+
+* **A switch no longer loses the writes a drbd replica did not receive.**
+  drbd reads the disk of a secondary `UpToDate` when the replication link is
+  cut, while the primary keeps writing, and promotes it. A switch to that
+  node succeeded, without the writes made since, and left a split brain. It
+  now waits, before it stops the source, for the resync, as it does for a disk
+  not up to date.
+* **Nor does a start, of a node the replication link is cut from.** It waits for
+  the resync too, and fails if the node having the writes, alive, does not
+  connect: the start of the daemon after the application failed on that node
+  lost them. Repair the link, or start with `om <path> instance start --force`
+  without them. A node lost blocks nothing: its writes are lost. The start
+  fails too, unless forced, when the replica was late when last seen and the
+  daemon is stopped, or the node having the writes does not say, as with its
+  drbd down, and with a daemon that does not answer.
+
+* **Nor does the live move of a guest.** It moved to a replica cut from the one
+  the guest was writing, and went on there without the last writes. It now waits
+  for the resync before it touches the destination, and fails, the guest left
+  running, when the replication link stays cut or in a split brain.
+
+* **A guest on a drbd no longer opens the drbd of another object.** Each node
+  gives a drbd resource the `/dev/drbdN` it has free, and the provision wrote
+  the one of its node in the definition of the guest, which the nodes share: on
+  another node, after a switch or a live move, the guest opened whatever drbd
+  had this number there. A `disk.drbd` now exposes `/dev/drbd/by-res/<res>/0`,
+  the same on every node.
+  **Upgrade:** the start corrects the definition of a guest already defined, and
+  the configuration of a `container.lxc` naming a `/dev/drbdN` as its root
+  filesystem or in a `lxc.mount.entry`. The start fails when the `/dev/drbdN`
+  left there is not a drbd of the object, which has one it does not use, or is
+  one of its drbd on a node and another one on another node: name the drbd to use
+  by its `/dev/drbd/by-res` path. A guest running since before the upgrade is not
+  moved live to a node where its number is another drbd: stop and start it
+  first.
+
+* **The `fs.bind` and `fs.none` drivers are no longer reported unusable.**
+  `config validate` warned of an "unusable driver on this node" for every
+  bind mount, which mounted fine, and did not check the other keywords of its
+  section. `node drivers` listed both drivers as not available. The agent
+  looked for them in the filesystems of the kernel, where a bind mount, an
+  option of `mount`, is not.
+
+* **The volumes of a `loop` pool, and of a `drbd` pool on files, validate
+  without a warning.** These pools set a `name` keyword on the `disk.loop`
+  resource of their volumes, which has none. Remove it from the volumes
+  already created, `disk#0.name` for a `loop` pool and `disk#1.name` for a
+  `drbd` one, to end the warning.
+
+* **A drbd on a resource of the service is no longer provisioned on the device
+  of another node.** `disk = disk#1` wrote the device of the node provisioning
+  first for every node. A node where the resource has another one, as another
+  `/dev/loopN`, created its metadata there, or adopted the metadata found there,
+  and wiped it when the provision was undone. Each node now names its own device
+  in the resource file, and sends it to its peers. With a `template`, the
+  provision fails instead.
+
+* **A new drbd no longer breaks the drbd configuration of the nodes.** The peers
+  of an unprovisioned instance keep its section in the resource file, and the
+  node gave its minor and its port to the next resource: the peers then had two
+  resources using them on this node, and drbdadm refused all their drbd
+  resources. A node now takes none its peers have in their files, and one sent
+  a file drbdadm refuses keeps the file it had, the provision failing.
+  **Upgrade:** a node whose drbd configuration is refused already takes no new
+  resource. Run `drbdadm dump-xml` on each node, and remove by hand the section,
+  or the file, of the resource no longer provisioned that the error names.
+
+* **The provision of a drbd no longer fails with the clocks of the nodes a few
+  seconds apart.** The node provisioning read the end of the allocation of its
+  peers, 5 seconds, on its own clock.
+* **`om node register` waits for the collector to know the cluster of the
+  node.** On a new cluster, the nodes registering right after the first one
+  failed to push their disks, on a 409: the collector takes them for members
+  once the first reports them, seconds later. The asset, package, disk and
+  sysreport pushes are now sent again for a minute when the collector asks
+  to, with a `Retry-After` header. After that, the registration ends with a
+  warning, and the scheduled pushes send the disks and the checks. With a
+  collector not sending this header yet, the registration fails as before.
 
 * **A status command that never returns no longer keeps the status lock
   forever.** A resource status command that waited on a container engine

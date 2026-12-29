@@ -204,6 +204,11 @@ func TestStableDevpath(t *testing.T) {
 
 	assert.Equal(t, "/dev/mapper/36001405726ac48477444c949936811ee", stableDevpath("/dev/dm-17"))
 	assert.Equal(t, "/var/lib/opensvc/pool/loop/a.img", stableDevpath("/dev/loop2"))
+	dev := filepath.Join(t.TempDir(), "loop2")
+	require.NoError(t, os.WriteFile(dev, nil, 0o600))
+	link := filepath.Join(t.TempDir(), "disk.0.0")
+	require.NoError(t, os.Symlink(dev, link))
+	assert.Equal(t, "/var/lib/opensvc/pool/loop/a.img", stableDevpath(link), "the link of a loop resource")
 	assert.Equal(t, "/dev/zvol/tank/a", stableDevpath("/dev/zvol/tank/a"), "stable already")
 	assert.Equal(t, "/dev/drbd3", stableDevpath("/dev/drbd3"))
 	assert.Equal(t, "/dev/dm-99", stableDevpath("/dev/dm-99"), "nothing better known")

@@ -22,11 +22,8 @@ import (
 )
 
 // The instance status is evaluated by the status command, which posts it to
-// the daemon as json: the avail of an instance whose standby resources are
-// up with the others reaches the daemon as up, or as stdby up when the
-// others are down. The daemon reads no combined standby value, so its
-// orchestrations have none to handle.
-func TestAPostedInstanceStatusCarriesNoCombinedStandbyAvail(t *testing.T) {
+// the daemon as json: the daemon reads the avail the command evaluated.
+func TestAPostedInstanceStatusCarriesTheEvaluatedAvail(t *testing.T) {
 	bus := pubsub.NewBus(t.Name())
 	ctx, cancel := context.WithCancel(context.Background())
 	bus.Start(ctx)
@@ -41,11 +38,8 @@ func TestAPostedInstanceStatusCarriesNoCombinedStandbyAvail(t *testing.T) {
 	a := &DaemonAPI{Bus: bus, localhost: "node1", LabelLocalhost: pubsub.Label{"node", "node1"}}
 	p := naming.Path{Namespace: "ns1", Kind: naming.KindSvc, Name: "s1"}
 
-	for evaluated, posted := range map[status.T]status.T{
-		status.StandbyUpWithUp:   status.Up,
-		status.StandbyUpWithDown: status.StandbyUp,
-	} {
-		b, err := json.Marshal(instance.Status{Avail: evaluated, Overall: evaluated})
+	for _, avail := range []status.T{status.Up, status.Standby, status.Down, status.Warn, status.NotApplicable} {
+		b, err := json.Marshal(instance.Status{Avail: avail, Overall: avail})
 		require.NoError(t, err)
 		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(b)))
 		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
@@ -59,8 +53,8 @@ func TestAPostedInstanceStatusCarriesNoCombinedStandbyAvail(t *testing.T) {
 		select {
 		case i := <-sub.C:
 			msg := i.(*msgbus.InstanceStatusPost)
-			require.Equal(t, posted, msg.Value.Avail)
-			require.Equal(t, posted, msg.Value.Overall)
+			require.Equal(t, avail, msg.Value.Avail)
+			require.Equal(t, avail, msg.Value.Overall)
 		case <-time.After(3 * time.Second):
 			t.Fatal("the instance status posted is published")
 		}

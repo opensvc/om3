@@ -257,7 +257,7 @@ func TestAShutdownIsNotHeldByTheOrchestrationDoneHere(t *testing.T) {
 // counts the monitors carrying its id.
 func TestAShutdownOfAnInstanceDownIsDoneAtOnce(t *testing.T) {
 	for _, state := range []instance.MonitorState{instance.MonitorStateIdle, instance.MonitorStateShutdownSuccess} {
-		for _, avail := range []status.T{status.Down, status.StandbyDown} {
+		for _, avail := range []status.T{status.Down} {
 			t.Run(state.String()+" "+avail.String(), func(t *testing.T) {
 				s := newShuttingTest(t, state)
 				s.instStatus[s.localhost] = instance.Status{Avail: avail}
@@ -323,7 +323,7 @@ func TestAShutdownAskedInAWaitTrustsTheStatusHeld(t *testing.T) {
 		instance.MonitorStateWaitFiles,
 		instance.MonitorStateWaitAffinity,
 	} {
-		for _, avail := range []status.T{status.Down, status.StandbyDown} {
+		for _, avail := range []status.T{status.Down} {
 			t.Run(state.String()+" "+avail.String(), func(t *testing.T) {
 				s := newShuttingTest(t, state)
 				s.instStatus[s.localhost] = instance.Status{Avail: avail}

@@ -26,36 +26,38 @@ const (
 	Down
 	// Warn means Partially configured or active
 	Warn
-	// StandbyUp means Instance with standby resources Configured or Active and no other resources
-	StandbyUp
-	// StandbyDown means Instance with standby resources Unconfigured or Inactive and no other resources
-	StandbyDown
-	// StandbyUpWithUp means Instance with standby resources Configured or Active and other resources Up
-	StandbyUpWithUp
-	// StandbyUpWithDown means Instance with standby resources Configured or Active and other resources Down
-	StandbyUpWithDown
+	// Standby means Active in a passive role: a resource ready to take over
+	// without being the one in use, as a secondary drbd, or an instance with
+	// its standby resources up and its other resources down.
+	Standby
+)
+
+// The names the agents before 3.0.4 say of a standby resource, and of an
+// instance with its standby resources up, or down. They are read, not written:
+// from a requirement of a configuration, and from the agent of a container.
+const (
+	oldStandbyUp   = "stdby up"
+	oldStandbyDown = "stdby down"
 )
 
 var toString = map[T]string{
-	Up:                "up",
-	Down:              "down",
-	Warn:              "warn",
-	NotApplicable:     "n/a",
-	Undef:             "undef",
-	StandbyUp:         "stdby up",
-	StandbyDown:       "stdby down",
-	StandbyUpWithUp:   "up",
-	StandbyUpWithDown: "stdby up",
+	Up:            "up",
+	Down:          "down",
+	Warn:          "warn",
+	NotApplicable: "n/a",
+	Undef:         "undef",
+	Standby:       "standby",
 }
 
 var toID = map[string]T{
-	"up":         Up,
-	"down":       Down,
-	"warn":       Warn,
-	"n/a":        NotApplicable,
-	"undef":      Undef,
-	"stdby up":   StandbyUp,
-	"stdby down": StandbyDown,
+	"up":           Up,
+	"down":         Down,
+	"warn":         Warn,
+	"n/a":          NotApplicable,
+	"undef":        Undef,
+	"standby":      Standby,
+	oldStandbyUp:   Standby,
+	oldStandbyDown: Down,
 }
 
 func Parse(s string) T {
@@ -63,6 +65,16 @@ func Parse(s string) T {
 		return st
 	}
 	return Undef
+}
+
+// ParseList returns the states a name stands for in a requirement: the state
+// it names, or for "stdby up", the ones it said before 3.0.4, of a standby
+// resource up as of a secondary drbd.
+func ParseList(s string) L {
+	if strings.TrimSpace(s) == oldStandbyUp {
+		return L{Up, Standby}
+	}
+	return L{Parse(s)}
 }
 
 func (t T) String() string {
@@ -99,82 +111,89 @@ func (t *T) UnmarshalText(b []byte) error {
 	}
 }
 
-// Add merges two states and returns the aggregate state.
+// Add merges two states and returns the aggregate state, of parts none of
+// which is a standby resource: see Aggregate for the resources of an instance.
 func (t *T) Add(o T) {
-	// handle invariants
-	if o == Undef {
-		return
-	}
-	if *t == Undef {
-		*t = o
-		return
-	}
-	if o == NotApplicable {
-		return
-	}
-	if *t == NotApplicable {
-		*t = o
-		return
-	}
+	var a Aggregate
+	a.Add(*t, false)
+	a.Add(o, false)
+	*t = a.Status()
+}
 
-	// other merges
-	switch *t | o {
-	case Up | Up:
-		*t = Up
-	case Up | Down:
-		*t = Warn
-	case Up | Warn:
-		*t = Warn
-	case Up | StandbyUp:
-		*t = StandbyUpWithUp
-	case Up | StandbyDown:
-		*t = Warn
-	case Up | StandbyUpWithUp:
-		*t = StandbyUpWithUp
-	case Up | StandbyUpWithDown:
-		*t = Warn
-	case Down | Down:
-		*t = Down
-	case Down | Warn:
-		*t = Warn
-	case Down | StandbyUp:
-		*t = StandbyUpWithDown
-	case Down | StandbyDown:
-		*t = StandbyDown
-	case Down | StandbyUpWithUp:
-		*t = Warn
-	case Down | StandbyUpWithDown:
-		*t = StandbyUpWithDown
-	case Warn | Warn:
-		*t = Warn
-	case Warn | StandbyUp:
-		*t = Warn
-	case Warn | StandbyDown:
-		*t = Warn
-	case Warn | StandbyUpWithUp:
-		*t = Warn
-	case Warn | StandbyUpWithDown:
-		*t = Warn
-	case StandbyUp | StandbyUp:
-		*t = StandbyUp
-	case StandbyUp | StandbyDown:
-		*t = Warn
-	case StandbyUp | StandbyUpWithUp:
-		*t = StandbyUpWithUp
-	case StandbyUp | StandbyUpWithDown:
-		*t = StandbyUpWithDown
-	case StandbyDown | StandbyDown:
-		*t = StandbyDown
-	case StandbyDown | StandbyUpWithUp:
-		*t = Warn
-	case StandbyDown | StandbyUpWithDown:
-		*t = Warn
-	case StandbyUpWithUp | StandbyUpWithDown:
-		*t = Warn
-	case StandbyUpWithUp | StandbyUpWithUp:
-		*t = StandbyUpWithUp
-	case StandbyUpWithDown | StandbyUpWithDown:
-		*t = StandbyUpWithDown
+// Aggregate is the status of the resources of an instance, or of some of them,
+// taken together.
+//
+// A resource says what it is, up or down, and whether it is standby, meant to
+// be up on the nodes not running the instance too: the status of the instance
+// takes both. The order the resources are added in does not matter.
+type Aggregate struct {
+	hasNotApplicable bool
+	hasWarn          bool
+
+	// hasUp and hasDown say of the resources that are not standby.
+	hasUp   bool
+	hasDown bool
+
+	hasStandbyUp   bool
+	hasStandbyDown bool
+
+	// hasPassive says a resource is in a passive role, standby or not.
+	hasPassive bool
+}
+
+// Add adds a resource of status s, isStandby saying it is a standby resource.
+func (t *Aggregate) Add(s T, isStandby bool) {
+	switch s {
+	case NotApplicable:
+		t.hasNotApplicable = true
+	case Warn:
+		t.hasWarn = true
+	case Standby:
+		t.hasPassive = true
+	case Up:
+		if isStandby {
+			t.hasStandbyUp = true
+		} else {
+			t.hasUp = true
+		}
+	case Down:
+		if isStandby {
+			t.hasStandbyDown = true
+		} else {
+			t.hasDown = true
+		}
+	}
+}
+
+// Status returns the aggregated status, by the first rule that matches:
+//
+//   - a resource is warn: warn
+//   - none is up nor in a passive role: down, or n/a with none down
+//   - all are up, one at least not being a standby one: up
+//   - the standby ones are all up or in a passive role, the others all down or
+//     in a passive role: standby
+//   - else warn
+//
+// The resources n/a and undef do not count, a status of none being undef.
+func (t Aggregate) Status() T {
+	switch {
+	case t.hasWarn:
+		return Warn
+	case !t.hasUp && !t.hasStandbyUp && !t.hasPassive:
+		switch {
+		case t.hasDown || t.hasStandbyDown:
+			return Down
+		case t.hasNotApplicable:
+			return NotApplicable
+		default:
+			return Undef
+		}
+	case t.hasUp && !t.hasPassive && !t.hasDown && !t.hasStandbyDown:
+		return Up
+	case !t.hasUp && !t.hasStandbyDown:
+		return Standby
+	default:
+		return Warn
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -68,6 +69,10 @@ func (t Node) Register(ctx context.Context, user, password, app string) error {
 //
 // The asset, package and disk pushes are required, the sysreport and checks
 // pushes are not supported by every collector yet.
+//
+// The disks and the checks are left to the scheduled pushes, with a warning,
+// when the collector still asks to send the disks later after a minute: the
+// node is registered, and its cluster not confirmed yet by the other members.
 func (t Node) PushRegistered(ctx context.Context) error {
 	if _, err := t.PushAsset(); err != nil {
 		return fmt.Errorf("push asset: %w", err)
@@ -79,10 +84,16 @@ func (t Node) PushRegistered(ctx context.Context) error {
 	} else {
 		t.Log().Infof("sent initial package inventory (%d)", len(data))
 	}
-	if _, err := t.PushDisks(); err != nil {
+	_, err := t.PushDisks()
+	notYet := errors.Is(err, errFeedNotYet)
+	switch {
+	case notYet:
+		t.Log().Warnf("push disk: %s: the disks and the checks are left to the scheduled pushes", err)
+	case err != nil:
 		return fmt.Errorf("push disk: %w", err)
+	default:
+		t.Log().Infof("sent initial disk inventory")
 	}
-	t.Log().Infof("sent initial disk inventory")
 
 	if err := t.Sysreport(); err != nil {
 		// TODO: implement oc3 sysreport
@@ -92,6 +103,10 @@ func (t Node) PushRegistered(ctx context.Context) error {
 		t.Log().Infof("sent initial sysreport")
 	}
 
+	if notYet {
+		// The checks are refused for the same reason: don't wait again.
+		return nil
+	}
 	if data, err := t.Checks(ctx); err != nil {
 		// TODO: implement oc3 push check
 		// return fmt.Errorf("push check: %w", err)

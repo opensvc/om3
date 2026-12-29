@@ -1,12 +1,9 @@
 package object
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"path/filepath"
 
 	"github.com/opensvc/om3/v3/core/check"
@@ -56,11 +53,10 @@ type oc3ChecksBody struct {
 // no longer reports to go. A partial set, of a run where a checker failed,
 // replaces nothing: a transient failure must not delete the last known
 // checks of the failed checker, and their alerts.
+//
+// They are sent once: the user of the command or of the api waits for the
+// results, and the schedule sends them again minutes later.
 func (t Node) pushChecks(rs *check.ResultSet) error {
-	var (
-		method = http.MethodPost
-		path   = oc3path.FeedNodeChecks
-	)
 	oc3, err := t.CollectorFeeder()
 	if err != nil {
 		return err
@@ -73,21 +69,5 @@ func (t Node) pushChecks(rs *check.ResultSet) error {
 	if err != nil {
 		return fmt.Errorf("encode request body: %w", err)
 	}
-	ctx, cancel, timeout := t.collectorRequestContext(context.Background())
-	defer cancel()
-	req, err := oc3.NewRequestWithContext(ctx, method, path, bytes.NewBuffer(b))
-	if err != nil {
-		return fmt.Errorf("create collector request %s %s: %w", method, path, err)
-	}
-	resp, err := oc3.Do(req)
-	if err != nil {
-		return collectorRequestError(err, method, path, timeout)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusAccepted {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return fmt.Errorf("unexpected collector response status code for %s %s: wanted %d got %d: %s",
-			method, path, http.StatusAccepted, resp.StatusCode, bytes.TrimSpace(b))
-	}
-	return nil
+	return t.postFeed(oc3, feedRequest{path: oc3path.FeedNodeChecks, body: b, once: true})
 }

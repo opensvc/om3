@@ -45,7 +45,7 @@ func (t *T) Abort(ctx context.Context) bool {
 	if len(t.Nodes) <= 1 {
 		return false
 	}
-	if t.Standby {
+	if t.IsStandby() {
 		return false
 	}
 	if t.Path.Kind == naming.KindVol {

@@ -1476,7 +1476,7 @@ func (t *Manager) nextPlacedAtCandidate() string {
 	// A switch starts the destination: an instance not up, and provisioned,
 	// on a node the hard affinities let it start on.
 	provisionedNodes := t.provisionedInstances(func(instStatus instance.Status) bool {
-		return instStatus.Avail.Is(status.Down, status.StandbyDown, status.StandbyUp)
+		return instStatus.Avail.Is(status.Down, status.Standby)
 	})
 	for _, candidate := range candidates {
 		if slices.Contains(provisionedNodes, candidate) && t.isHardAffinitySatisfied(candidate) {
@@ -2396,7 +2396,7 @@ func (t *Manager) releaseRemovedAddresses(prev, next instance.Config) {
 	// address drawn for another resource while it is still configured.
 	if st, ok := t.instStatus[t.localhost]; ok {
 		for rid := range prev.Resources {
-			if rstat, ok := st.Resources[rid]; ok && !rstat.Status.Is(status.Down, status.StandbyDown, status.NotApplicable) {
+			if rstat, ok := st.Resources[rid]; ok && !rstat.Status.Is(status.Down, status.NotApplicable) {
 				rids[rid] = true
 			}
 		}

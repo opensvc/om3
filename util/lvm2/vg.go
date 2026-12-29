@@ -465,6 +465,19 @@ func (t *VG) Devices(ctx context.Context) (device.L, error) {
 	return l, nil
 }
 
+// pvName returns the name vgcreate knows the device pv by. lvm takes the names
+// of the devices from udev, and a recent one (2.03.24 does, 2.03.16 does not)
+// refuses a link udev did not make, as the one a disk.loop exposes its device
+// by: a link to a loop device is given by the name of the kernel. The other
+// links, as a /dev/mapper one, are the ones of udev and are left.
+func pvName(pv string) string {
+	dev, err := filepath.EvalSymlinks(pv)
+	if err != nil || !strings.HasPrefix(filepath.Base(dev), "loop") {
+		return pv
+	}
+	return dev
+}
+
 func (t *VG) Create(ctx context.Context, size string, pvs []string, options []string) error {
 	if i, err := sizeconv.FromSize(size); err == nil {
 		// default unit is not "B", explicitly tell
@@ -472,7 +485,9 @@ func (t *VG) Create(ctx context.Context, size string, pvs []string, options []st
 	}
 	args := make([]string, 0)
 	args = append(args, t.VGName)
-	args = append(args, pvs...)
+	for _, pv := range pvs {
+		args = append(args, pvName(pv))
+	}
 	args = append(args, options...)
 	args = append(args, "--yes")
 	cmd := command.New(

@@ -314,6 +314,7 @@ func (t *actor) ConfigureResources() {
 	defer t.Unlock()
 	begin := time.Now()
 	postponed := make(map[string][]resource.Driver)
+	standbys := StandbyOf(t.config, "")
 	t._resources = make(resource.Drivers, 0)
 	unsupported := make(map[string]string)
 	isEncapNode, err := t.config.IsInEncapNodes(hostname.Hostname())
@@ -373,7 +374,7 @@ func (t *actor) ConfigureResources() {
 		}
 		r := factory()
 		rBegin := time.Now()
-		if err := t.configureResource(r, k); err != nil {
+		if err := t.configureResource(r, k, standbys); err != nil {
 			switch o := err.(type) {
 			case xconfig.ErrPostponedRef:
 				if _, ok := postponed[o.RID]; !ok {
@@ -395,7 +396,7 @@ func (t *actor) ConfigureResources() {
 		for _, r := range resources {
 			rBegin := time.Now()
 			k := r.RID()
-			if err := t.ReconfigureResource(r); err != nil {
+			if err := t.configureResource(r, k, standbys); err != nil {
 				r.SetConfigurationError(err)
 				t.log.Tracef("postponed resource %s configuration error: %s", k, err)
 				t._resources = append(t._resources, r)
@@ -415,12 +416,16 @@ func (t *actor) ConfigureResources() {
 }
 
 func (t *actor) ReconfigureResource(r resource.Driver) error {
-	return t.configureResource(r, r.RID())
+	return t.configureResource(r, r.RID(), StandbyOf(t.config, ""))
 }
 
-func (t *actor) configureResource(r resource.Driver, rid string) error {
+func (t *actor) configureResource(r resource.Driver, rid string, standbys map[string]Standby) error {
 	r.SetRID(rid)
 	r.SetObject(t)
+	// Said first: a resource failing on another keyword is standby or not
+	// as the daemon reads it.
+	standby, isStandby := standbys[rid]
+	r.SetStandby(isStandby, standby.For)
 	m := manifest.Get(r)
 	getDNS := func() ([]string, error) {
 		n, err := t.Node()

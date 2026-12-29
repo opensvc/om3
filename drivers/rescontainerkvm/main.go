@@ -608,6 +608,9 @@ func (t *T) Start(ctx context.Context) error {
 	if err := t.memCapError(); err != nil {
 		return err
 	}
+	if err := t.doDrbd(ctx); err != nil {
+		return err
+	}
 	// A guest down is past its installer, which a start does not resume.
 	if err := t.removeCDROM(); err != nil {
 		return err
@@ -672,6 +675,9 @@ func (t *T) Move(ctx context.Context, to string) (err error) {
 	)
 
 	if err := t.checkPeerVsock(ctx, to); err != nil {
+		return err
+	}
+	if err := t.checkMoveDrbd(ctx, to); err != nil {
 		return err
 	}
 

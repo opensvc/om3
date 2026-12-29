@@ -12,7 +12,7 @@ var (
 
 func init() {
 	driver.Register(drvID, New)
-	driver.SetDoc(drvID, "Holds a flag file in memory saying the object runs on the node, for objects with nothing else to run.")
+	driver.SetDoc(drvID, "Holds a flag file in memory saying the object runs on the node, for objects with nothing else to run, or whose other resources are all standby.")
 }
 
 func (t *T) DriverID() driver.ID {

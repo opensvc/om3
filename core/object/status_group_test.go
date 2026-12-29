@@ -17,8 +17,9 @@ import (
 // again with rules of their own.
 func TestTheStatusOfAGroupAggregatesItsResources(t *testing.T) {
 	type res struct {
-		group  driver.Group
-		status status.T
+		group   driver.Group
+		status  status.T
+		standby bool
 	}
 	for name, tc := range map[string]struct {
 		avail     status.T
@@ -27,43 +28,42 @@ func TestTheStatusOfAGroupAggregatesItsResources(t *testing.T) {
 	}{
 		"up and down are warn": {
 			avail:     status.Warn,
-			resources: []res{{driver.GroupApp, status.Up}, {driver.GroupApp, status.Down}},
+			resources: []res{{driver.GroupApp, status.Up, false}, {driver.GroupApp, status.Down, false}},
 			want:      map[string]string{"app": "warn"},
 		},
 		"a disabled resource is a group n/a": {
 			avail:     status.Up,
-			resources: []res{{driver.GroupIP, status.NotApplicable}, {driver.GroupFS, status.Up}},
+			resources: []res{{driver.GroupIP, status.NotApplicable, false}, {driver.GroupFS, status.Up, false}},
 			want:      map[string]string{"ip": "n/a", "fs": "up"},
 		},
 		"a sync up is n/a, as in the overall status": {
 			avail:     status.Up,
-			resources: []res{{driver.GroupSync, status.Up}, {driver.GroupFS, status.Up}},
+			resources: []res{{driver.GroupSync, status.Up, false}, {driver.GroupFS, status.Up, false}},
 			want:      map[string]string{"sync": "n/a", "fs": "up"},
 		},
 		"a sync down is warn": {
 			avail:     status.Down,
-			resources: []res{{driver.GroupSync, status.Down}},
+			resources: []res{{driver.GroupSync, status.Down, false}},
 			want:      map[string]string{"sync": "warn"},
 		},
 		"a group of standby resources up is up with the instance up": {
-			avail:     status.StandbyUpWithUp,
-			resources: []res{{driver.GroupDisk, status.StandbyUp}, {driver.GroupFS, status.Up}},
+			avail:     status.Up,
+			resources: []res{{driver.GroupDisk, status.Up, true}, {driver.GroupFS, status.Up, false}},
 			want:      map[string]string{"disk": "up", "fs": "up"},
 		},
-		"and stays stdby up on an instance down": {
-			avail:     status.StandbyUpWithDown,
-			resources: []res{{driver.GroupDisk, status.StandbyUp}, {driver.GroupFS, status.Down}},
-			want:      map[string]string{"disk": "stdby up", "fs": "down"},
+		"and stays standby on an instance down": {
+			avail:     status.Standby,
+			resources: []res{{driver.GroupDisk, status.Up, true}, {driver.GroupFS, status.Down, false}},
+			want:      map[string]string{"disk": "standby", "fs": "down"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			data := &instance.Status{Avail: tc.avail, StatusGroup: make(map[string]status.T)}
+			groups := make(statusGroups)
 			for _, r := range tc.resources {
-				addStatusGroup(data, r.group, r.status)
+				groups.add(r.group, r.status, r.standby)
 			}
-			promoteStandbyGroups(data)
 			got := make(map[string]string)
-			for group, s := range data.StatusGroup {
+			for group, s := range groups.statuses(tc.avail) {
 				got[group] = s.String()
 			}
 			assert.Equal(t, tc.want, got)

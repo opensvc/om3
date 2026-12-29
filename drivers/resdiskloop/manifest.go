@@ -62,6 +62,7 @@ func (t *T) Manifest() *manifest.T {
 		&kwFile,
 		&kwSize,
 	)
+	m.Add(manifest.ContextObjectID)
 	m.AddGroups(resdisk.GroupDevice, resdisk.GroupCreation, resdisk.GroupAccess)
 	return m
 }

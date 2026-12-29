@@ -1,6 +1,7 @@
 package drbd
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -69,4 +70,29 @@ func TestResMaxPeers(t *testing.T) {
 	assert.Equal(t, 3, v)
 	assert.Equal(t, b, ResWithMaxPeers(b, 5), "said once")
 	assert.Equal(t, []string{"n1", "n3"}, ResHosts(b))
+}
+
+// The disk of a node is replaced in its section alone, and a section not
+// naming one disk is refused.
+func TestResSetDisk(t *testing.T) {
+	b := []byte(testRes)
+	got, err := ResSetDisk(b, "n3", "/dev/opensvc/8a39/disk.0.0")
+	require.NoError(t, err)
+	assert.Equal(t, strings.Replace(testRes, "/dev/drbd5;\n        disk      /dev/data/r1;", "/dev/drbd5;\n        disk      /dev/opensvc/8a39/disk.0.0;", 1), string(got))
+	assert.NotEqual(t, testRes, string(got))
+	assert.Equal(t, testRes, string(b), "the configuration given is not changed")
+
+	_, err = ResSetDisk(b, "n2", "/dev/a")
+	assert.ErrorContains(t, err, "no on section")
+	_, err = ResSetDisk(b, "n", "/dev/a")
+	assert.ErrorContains(t, err, "no on section")
+
+	volumes := "resource r {\n  on n1 {\n    volume 0 {\n      disk /dev/a;\n    }\n    volume 1 {\n      disk /dev/b;\n    }\n  }\n}\n"
+	_, err = ResSetDisk([]byte(volumes), "n1", "/dev/c")
+	assert.ErrorContains(t, err, "names 2 disks")
+
+	options := "resource r {\n  on n1 {\n    disk {\n      on-io-error detach;\n    }\n    disk /dev/a;\n  }\n  on n2 {\n    disk /dev/a;\n  }\n}\n"
+	got, err = ResSetDisk([]byte(options), "n1", "/dev/c")
+	require.NoError(t, err)
+	assert.Equal(t, strings.Replace(options, "/dev/a", "/dev/c", 1), string(got))
 }

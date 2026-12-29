@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -79,6 +80,16 @@ type (
 	Digest struct {
 		Ports  map[string]any
 		Minors map[string]any
+
+		// Hosts is what each node uses.
+		Hosts map[string]HostUse
+	}
+
+	// HostUse is the minors and the ports a drbd configuration says a node
+	// uses.
+	HostUse struct {
+		Minors []int
+		Ports  []int
 	}
 
 	CStateM map[string]string
@@ -218,8 +229,16 @@ func Dump() ([]byte, error) {
 		command.WithName(drbdadm),
 		command.WithVarArgs("dump-xml"),
 		command.WithBufferedStdout(),
+		command.WithBufferedStderr(),
 	)
-	return cmd.Output()
+	b, err := cmd.Output()
+	if err != nil {
+		// What drbdadm refuses, the file and the line.
+		if s := strings.Join(strings.Fields(string(cmd.Stderr())), " "); s != "" {
+			err = fmt.Errorf("%w: %s", err, s)
+		}
+	}
+	return b, err
 }
 
 func ParseConfig(b []byte) (*Config, error) {
@@ -254,6 +273,23 @@ func (t ConfigResource) GetHost(name string) (ConfigHost, bool) {
 	return ConfigHost{}, false
 }
 
+// GetResourceOfMinor returns the resource the node host has on the drbd device
+// of this minor, and the name of its volume there.
+func (t Config) GetResourceOfMinor(host, minor string) (ConfigResource, string, bool) {
+	for _, resource := range t.Resources {
+		h, ok := resource.GetHost(host)
+		if !ok {
+			continue
+		}
+		for _, volume := range h.Volumes {
+			if volume.Device.Minor == minor {
+				return resource, volume.Name, true
+			}
+		}
+	}
+	return ConfigResource{}, "", false
+}
+
 func (t ConfigHost) GetVolume(name string) (ConfigVolume, bool) {
 	for _, volume := range t.Volumes {
 		if volume.Name == name {
@@ -285,6 +321,32 @@ func (t Config) GetPorts() map[string]any {
 	return m
 }
 
+// GetHosts returns the minors and the ports each node uses, sorted.
+func (t Config) GetHosts() map[string]HostUse {
+	m := make(map[string]HostUse)
+	add := func(l []int, s string) []int {
+		if i, err := strconv.Atoi(s); err == nil && !slices.Contains(l, i) {
+			l = append(l, i)
+		}
+		return l
+	}
+	for _, resource := range t.Resources {
+		for _, host := range resource.Hosts {
+			use := m[host.Name]
+			for _, volume := range host.Volumes {
+				use.Minors = add(use.Minors, volume.Device.Minor)
+			}
+			use.Ports = add(use.Ports, host.Address.Port)
+			m[host.Name] = use
+		}
+	}
+	for _, use := range m {
+		slices.Sort(use.Minors)
+		slices.Sort(use.Ports)
+	}
+	return m
+}
+
 func ParseDigest(b []byte) (Digest, error) {
 	digest := Digest{}
 	config, err := ParseConfig(b)
@@ -293,6 +355,7 @@ func ParseDigest(b []byte) (Digest, error) {
 	}
 	digest.Ports = config.GetPorts()
 	digest.Minors = config.GetMinors()
+	digest.Hosts = config.GetHosts()
 	return digest, nil
 }
 
@@ -784,10 +847,6 @@ func (t *T) validateName() error {
 		return fmt.Errorf("device drbd res name is too long, 32 chars max (res name is %s)", t.res)
 	}
 	return nil
-}
-
-func (t *T) devpathFromName() string {
-	return "/dev/drbd/by-res/" + t.res + "/0"
 }
 
 func (t *T) Create(disk string, addr string, port int) error {

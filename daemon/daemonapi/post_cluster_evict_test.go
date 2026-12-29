@@ -93,9 +93,8 @@ func TestNotDrainedReason(t *testing.T) {
 
 	t.Run("refuses a frozen node still running an instance", func(t *testing.T) {
 		for name, avail := range map[string]status.T{
-			"up":                 status.Up,
-			"warn":               status.Warn,
-			"standby up with up": status.StandbyUpWithUp,
+			"up":   status.Up,
+			"warn": status.Warn,
 		} {
 			t.Run(name, func(t *testing.T) {
 				setNode(t, frozen, &node.Monitor{State: node.MonitorStateIdle})

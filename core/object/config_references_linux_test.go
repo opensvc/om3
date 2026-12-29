@@ -43,6 +43,9 @@ func validateReferencesWithDefaults(t *testing.T, defaults, lines string) []refe
 	caps := []string{
 		driver.NewID(driver.GroupApp, "forking").Cap(),
 		driver.NewID(driver.GroupContainer, "podman").Cap(),
+		driver.NewID(driver.GroupDisk, "loop").Cap(),
+		driver.NewID(driver.GroupDisk, "raw").Cap(),
+		driver.NewID(driver.GroupDisk, "vg").Cap(),
 		driver.NewID(driver.GroupFS, "flag").Cap(),
 		driver.NewID(driver.GroupIP, "netns").Cap(),
 		driver.NewID(driver.GroupSync, "store").Cap(),
@@ -193,4 +196,18 @@ func TestValidateReferencesInstallSaidOnce(t *testing.T) {
 	require.Len(t, alerts, 1)
 	assert.Equal(t, "unsupported value", alerts[0].Kind)
 	assert.Equal(t, "install app#1: app#1 is not a fs or volume resource", alerts[0].Comment)
+}
+
+// The device keywords name the resources exposing the devices, beside the
+// paths of the node and the names of the vol objects.
+func TestValidateResourcesNamedByTheDeviceKeywords(t *testing.T) {
+	const lines = "[disk#1]\ntype = vg\nname = data\npvs = "
+	assert.Empty(t, validateReferences(t, lines+"/dev/disk/by-id/a#1 data {disk#2.exposed_devs[0]} disk#2\n[disk#2]\ntype = loop\nfile = /a"))
+	assert.Equal(t, []referenceAlert{
+		{Kind: "unknown resource", Key: "disk#1.pvs", Level: "warning", Comment: "disk#7 names no section of the configuration"},
+	}, validateReferences(t, lines+"disk#7"))
+	assert.Empty(t, validateReferences(t, "[disk#1]\ntype = raw\ndevs = disk#2:/dev/oracle/data\n[disk#2]\ntype = loop\nfile = /a"))
+	assert.Equal(t, []referenceAlert{
+		{Kind: "unknown resource", Key: "disk#1.devs", Level: "warning", Comment: "disk#7 names no section of the configuration"},
+	}, validateReferences(t, "[disk#1]\ntype = raw\ndevs = disk#7:/dev/oracle/data"))
 }

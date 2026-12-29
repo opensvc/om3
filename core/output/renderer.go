@@ -63,8 +63,8 @@ var (
 	regexpJSONKey       = regexp.MustCompile(`(".+":)`)
 	regexpJSONReference = regexp.MustCompile(`({[\w.#-_:]+})`)
 	regexpJSONScope     = regexp.MustCompile(`(@.+)(":)`)
-	regexpJSONErrors    = regexp.MustCompile(`(")(down|stdby down|err|error)(")`)
-	regexpJSONOptimal   = regexp.MustCompile(`(")(up|stdby up|ok)(")`)
+	regexpJSONErrors    = regexp.MustCompile(`(")(down|err|error)(")`)
+	regexpJSONOptimal   = regexp.MustCompile(`(")(up|standby|ok)(")([^:]|$)`)
 	regexpJSONWarning   = regexp.MustCompile(`(")(warn)(")`)
 	regexpJSONSecondary = regexp.MustCompile(`(")(n/a)(")`)
 
@@ -150,7 +150,7 @@ func (t Renderer) Sprint() (string, error) {
 		s = regexpJSONReference.ReplaceAllString(s, t.Colorize.Optimal("$1"))
 		s = regexpJSONScope.ReplaceAllString(s, t.Colorize.Error("$1")+"$2")
 		s = regexpJSONErrors.ReplaceAllString(s, "$1"+t.Colorize.Error("$2")+"$3")
-		s = regexpJSONOptimal.ReplaceAllString(s, "$1"+t.Colorize.Optimal("$2")+"$3")
+		s = regexpJSONOptimal.ReplaceAllString(s, "$1"+t.Colorize.Optimal("$2")+"$3$4")
 		s = regexpJSONWarning.ReplaceAllString(s, "$1"+t.Colorize.Warning("$2")+"$3")
 		s = regexpJSONSecondary.ReplaceAllString(s, "$1"+t.Colorize.Secondary("$2")+"$3")
 		return s, nil

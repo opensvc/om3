@@ -172,9 +172,7 @@ func (t *Manager) isLocalStopped() bool {
 		return true
 	case status.Down:
 		return true
-	case status.StandbyUp:
-		return true
-	case status.StandbyDown:
+	case status.Standby:
 		return true
 	default:
 		return false

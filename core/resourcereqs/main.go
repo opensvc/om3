@@ -33,10 +33,14 @@ func parse(definition string) map[string]status.L {
 		states := strings.Trim(match[2], "()")
 		l := status.List()
 		if len(states) == 0 {
-			l = l.Add(status.Up, status.StandbyUp)
+			l = l.Add(status.Up, status.Standby)
 		} else {
 			for _, s := range strings.Split(states, ",") {
-				l = l.Add(status.Parse(s))
+				for _, st := range status.ParseList(s) {
+					if !l.Has(st) {
+						l = l.Add(st)
+					}
+				}
 			}
 		}
 		data[rid] = l
@@ -45,7 +49,7 @@ func parse(definition string) map[string]status.L {
 }
 
 // RIDs returns the ids of the resources a requirement definition names, as
-// "ip#0 fs#0(down,stdby down)" names ip#0 and fs#0, in the order it names
+// "ip#0 fs#0(down,n/a)" names ip#0 and fs#0, in the order it names
 // them, each once.
 func RIDs(definition string) []string {
 	var l []string

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/rs/zerolog"
@@ -15,6 +16,15 @@ const (
 	// DiskStateUpToDate is the disk state of a replica holding the latest
 	// data, the only one a promotion accepts.
 	DiskStateUpToDate = "UpToDate"
+)
+
+const (
+	// AheadUnknown is the generations not read.
+	AheadUnknown Ahead = iota
+	// AheadNo is a peer not known to miss a generation of this node.
+	AheadNo
+	// AheadYes is a peer left at an earlier generation than this node.
+	AheadYes
 )
 
 type (
@@ -37,6 +47,7 @@ type (
 		PeerNodeID      int                    `json:"peer-node-id"`
 		Name            string                 `json:"name"`
 		ConnectionState string                 `json:"connection-state"`
+		PeerRole        string                 `json:"peer-role"`
 		PeerDevices     []StatusConnPeerDevice `json:"peer_devices"`
 	}
 
@@ -46,7 +57,17 @@ type (
 		PeerDiskState    string  `json:"peer-disk-state"`
 		OutOfSync        uint64  `json:"out-of-sync"`
 		PercentInSync    float64 `json:"percent-in-sync"`
+
+		// Ahead says if the data out of sync is writes the peer misses.
+		// It is read only of a peer not in sync, by a secondary.
+		Ahead Ahead `json:"-"`
 	}
+
+	// Ahead says if this node holds a later generation of the data than a
+	// peer. The data out of sync alone does not: a node resynced from one
+	// peer counts what it received as out of sync for the others, which may
+	// have it, and more.
+	Ahead int
 )
 
 // ParseStatus reads the output of drbdsetup status --json --statistics for a
@@ -77,7 +98,70 @@ func (t *T) Status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	return ParseStatus(b)
+	st, err := ParseStatus(b)
+	if err != nil {
+		return st, err
+	}
+	t.readAhead(ctx, &st)
+	return st, nil
+}
+
+// readAhead reads if the data out of sync is writes the peers miss. A primary
+// writes on: its peers not in sync miss them.
+func (t *T) readAhead(ctx context.Context, st *Status) {
+	if st.Role == "Primary" {
+		return
+	}
+	for _, c := range st.Connections {
+		if c.IsInSync() {
+			continue
+		}
+		for i, pd := range c.PeerDevices {
+			if pd.OutOfSync == 0 {
+				continue
+			}
+			ahead, err := t.ahead(ctx, c.PeerNodeID, pd.Volume)
+			if err != nil {
+				t.log.Debugf("read the data generations of %s volume %d for %s: %s", t.res, pd.Volume, c.Name, err)
+			}
+			c.PeerDevices[i].Ahead = ahead
+		}
+	}
+}
+
+func (t *T) ahead(ctx context.Context, peerNodeID, volume int) (Ahead, error) {
+	cmd := command.New(
+		command.WithName(drbdsetup),
+		command.WithVarArgs("get-gi", t.res, strconv.Itoa(peerNodeID), strconv.Itoa(volume)),
+		command.WithBufferedStdout(),
+		command.WithContext(ctx),
+		command.WithLogger(t.log),
+		command.WithCommandLogLevel(zerolog.TraceLevel),
+	)
+	b, err := cmd.Output()
+	if err != nil {
+		return AheadUnknown, err
+	}
+	return parseAhead(string(b))
+}
+
+// parseAhead reads the output of drbdsetup get-gi: the current generation of
+// the data, then the one the bitmap for the peer begins at, zero when this node
+// began none the peer misses.
+func parseAhead(s string) (Ahead, error) {
+	l := strings.Split(strings.TrimSpace(s), ":")
+	if len(l) < 2 {
+		return AheadUnknown, fmt.Errorf("unexpected data generations: %q", s)
+	}
+	n, err := strconv.ParseUint(l[1], 16, 64)
+	if err != nil {
+		return AheadUnknown, fmt.Errorf("unexpected data generations: %w", err)
+	}
+	// The lowest bit is a flag of the primary.
+	if n&^1 == 0 {
+		return AheadNo, nil
+	}
+	return AheadYes, nil
 }
 
 // IsUpToDate says whether every local volume holds the latest data, which a
@@ -127,6 +211,75 @@ func (t Status) HasUpToDatePeer() bool {
 		}
 	}
 	return false
+}
+
+// IsInSync says whether the peer receives the writes, or sends its own, and
+// lacks none: connected, each of its volumes up to date. It says nothing of the
+// local disk, which the target of a resync has Inconsistent until its end.
+func (t StatusConnection) IsInSync() bool {
+	if t.ConnectionState != ConnStateConnected || len(t.PeerDevices) == 0 {
+		return false
+	}
+	for _, pd := range t.PeerDevices {
+		if pd.PeerDiskState != DiskStateUpToDate {
+			return false
+		}
+	}
+	return true
+}
+
+// IsResyncing says whether a resync with the peer runs, begins, or is paused.
+func (t StatusConnection) IsResyncing() bool {
+	if t.ConnectionState != ConnStateConnected {
+		return false
+	}
+	for _, pd := range t.PeerDevices {
+		switch pd.ReplicationState {
+		case "", "Off", "Established":
+		default:
+			return true
+		}
+	}
+	return false
+}
+
+// MissesWrites says if the peer misses writes this node has, or that it is not
+// known.
+func (t StatusConnection) MissesWrites() Ahead {
+	ahead := AheadNo
+	for _, pd := range t.PeerDevices {
+		switch {
+		case pd.OutOfSync == 0:
+		case pd.Ahead == AheadYes:
+			return AheadYes
+		case pd.Ahead == AheadUnknown:
+			ahead = AheadUnknown
+		}
+	}
+	return ahead
+}
+
+// Connection returns the connection to the peer of that name, nil if none.
+func (t Status) Connection(name string) *StatusConnection {
+	for i := range t.Connections {
+		if t.Connections[i].Name == name {
+			return &t.Connections[i]
+		}
+	}
+	return nil
+}
+
+// IsInSync says whether the resource is in sync with all its peers.
+func (t Status) IsInSync() bool {
+	if !t.IsUpToDate() {
+		return false
+	}
+	for _, c := range t.Connections {
+		if !c.IsInSync() {
+			return false
+		}
+	}
+	return true
 }
 
 // OutOfSync returns the data, in KiB, still to resync from the peers, the
