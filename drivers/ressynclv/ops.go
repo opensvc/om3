@@ -24,6 +24,7 @@ import (
 
 	"github.com/opensvc/om3/v3/core/rawconfig"
 	"github.com/opensvc/om3/v3/drivers/ressync"
+	"github.com/opensvc/om3/v3/util/blkdiscard"
 	"github.com/opensvc/om3/v3/util/hostname"
 	ulock "github.com/opensvc/om3/v3/util/lock"
 	"github.com/opensvc/om3/v3/util/lvm2"
@@ -83,9 +84,6 @@ const (
 	// transferSize is the size of the reads of the source.
 	transferSize = 4 * 1024 * 1024
 
-	// discardBatch is how many extents are discarded by a command.
-	discardBatch = 500
-
 	// thinMetadataTimeout is how long a sync waits for the other syncs of the
 	// node to read the metadata of the same thin pool.
 	thinMetadataTimeout = 5 * time.Minute
@@ -120,10 +118,16 @@ func shJoin(args ...string) string {
 // run runs the shell script on nodename, over the connection of the sync to it,
 // and returns its stdout.
 func (t *T) run(ctx context.Context, nodename, script string) ([]byte, error) {
+	return t.runInput(ctx, nodename, script, nil)
+}
+
+// runInput runs the script as run does, stdin on its stdin.
+func (t *T) runInput(ctx context.Context, nodename, script string, stdin io.Reader) ([]byte, error) {
 	var stdout, stderr bytes.Buffer
 	var err error
 	if t.isLocal(nodename) {
 		cmd := exec.CommandContext(ctx, "/bin/sh", "-c", script)
+		cmd.Stdin = stdin
 		cmd.Stdout = &stdout
 		cmd.Stderr = &stderr
 		err = cmd.Run()
@@ -135,6 +139,7 @@ func (t *T) run(ctx context.Context, nodename, script string) ([]byte, error) {
 		defer session.Close()
 		stop := context.AfterFunc(ctx, func() { _ = session.Close() })
 		defer stop()
+		session.Stdin = stdin
 		session.Stdout = &stdout
 		session.Stderr = &stderr
 		err = session.Run("/bin/sh -c " + shQuote(script))
@@ -731,17 +736,24 @@ func planTransfer(extents []lvm2.ThinExtent, size int64, pool volume) transfer {
 	return p
 }
 
+// discard unmaps the extents of the staged volume of nodename.
 func (o *execOps) discard(ctx context.Context, nodename string, staged location, l []lvm2.ThinExtent) error {
-	for batch := range slices.Chunk(l, discardBatch) {
-		lines := []string{"set -e", "d=" + shQuote(staged.devPath())}
-		for _, x := range batch {
-			lines = append(lines, fmt.Sprintf(`blkdiscard -o %d -l %d "$d"`, x.Offset, x.Length))
-		}
-		if _, err := o.t.run(ctx, nodename, strings.Join(lines, "\n")); err != nil {
-			return err
-		}
+	if len(l) == 0 {
+		return nil
 	}
-	return nil
+	extents := make([]blkdiscard.Extent, len(l))
+	for i, x := range l {
+		extents[i] = blkdiscard.Extent{Offset: x.Offset, Length: x.Length}
+	}
+	if o.t.isLocal(nodename) {
+		return blkdiscard.Discard(ctx, staged.devPath(), extents)
+	}
+	var stdin bytes.Buffer
+	if err := blkdiscard.Write(&stdin, extents); err != nil {
+		return err
+	}
+	_, err := o.t.runInput(ctx, nodename, shJoin("om", "node", "discard", staged.devPath()), &stdin)
+	return err
 }
 
 // openWriter opens the device of the staged volume of nodename, over sftp on a

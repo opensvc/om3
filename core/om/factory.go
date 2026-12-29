@@ -946,6 +946,24 @@ func newCmdNodeComplianceShowRuleset() *cobra.Command {
 	return cmd
 }
 
+func newCmdNodeDiscard() *cobra.Command {
+	var options commands.CmdNodeDiscard
+	cmd := &cobra.Command{
+		Use:    "discard <device>",
+		Hidden: true,
+		Short:  "discard the extents of a block device read on stdin",
+		Long:   "Internal: a sync.lv runs it on the node it sends a volume to. The data of the extents is lost.",
+		Args:   cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			options.Device = args[0]
+			options.Stdin = cmd.InOrStdin()
+			return options.Run(cmd.Context())
+		},
+	}
+	commoncmd.CmdWithArg(cmd, "<device>: the path of the block device")
+	return cmd
+}
+
 func newCmdNodeDrain() *cobra.Command {
 	var options commands.CmdNodeDrain
 	cmd := &cobra.Command{
