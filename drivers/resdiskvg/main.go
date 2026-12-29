@@ -72,8 +72,27 @@ type (
 	VGDriverWiper interface {
 		Wipe(context.Context) error
 	}
+	// VGDriverSystemIDer is implemented by a volume group driver whose groups
+	// may belong to a node, which the others are refused until they take it.
+	VGDriverSystemIDer interface {
+		ForeignSystemID(context.Context) (string, error)
+		ForeignTags(context.Context) ([]string, error)
+		ForeignPVs(context.Context) (device.L, error)
+		CheckTakeSystemID(context.Context) error
+		TakeSystemID(context.Context) error
+	}
+	// VGDriverAutoActivationDisabler is implemented by a volume group driver
+	// the system may activate the groups of by itself, unless told not to.
+	VGDriverAutoActivationDisabler interface {
+		DisableAutoActivation(context.Context) error
+	}
 	VGDriverImportDeviceser interface {
 		ImportDevices(context.Context) error
+	}
+	// VGDriverHiddenLister is implemented by a volume group driver able to
+	// list a group its node does not use, for its devices are not imported.
+	VGDriverHiddenLister interface {
+		ExistsHidden(context.Context) (bool, error)
 	}
 )
 
@@ -90,6 +109,9 @@ func (t *T) Start(ctx context.Context) error {
 	}
 	if !exists {
 		if err := lvm2.PVScan(t.Log()); err != nil {
+			return err
+		}
+		if err := takeSystemID(ctx, vg); err != nil {
 			return err
 		}
 	}
@@ -344,6 +366,9 @@ func (t *T) Status(ctx context.Context) status.T {
 		}
 		return status.Up
 	}
+	if blocker := t.StartBlocker(ctx); blocker != nil {
+		t.StatusLog().Warn("%s", blocker.Reason)
+	}
 	return status.Down
 }
 
@@ -414,19 +439,53 @@ func (t *T) ProvisionAsLeader(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if !exists && t.IsShared() {
+		// The start following the provision takes the vg.
+		if exists, err = isForeign(ctx, vg); err != nil {
+			return err
+		}
+	}
 	if exists {
 		t.Log().Infof("Volume group %s is already provisioned", vg.FQN())
 		return nil
 	}
 	if pvs, err := vpath.DevpathsOf(ctx, t.RID(), t.PVs, t.Path.Namespace, vpath.ResolverOf(t.GetObject())); err != nil {
 		return err
-	} else {
-		return vgi.Create(ctx, t.Size, pvs, t.Options)
+	} else if err := vgi.Create(ctx, t.Size, pvs, t.Options); err != nil {
+		return err
+	}
+	t.disableAutoActivation(ctx, vg)
+	return nil
+}
+
+// disableAutoActivation leaves to om the activation of the volume group just
+// made, but when the create options say who activates it: a group activated at
+// boot on a passive node, not tagged, is down for om, which does not deactivate
+// it. The group is usable without, so a failure is a warning.
+//
+// A group made before is left as it is, as the node may need at boot one of its
+// volumes, mounted from fstab.
+func (t *T) disableAutoActivation(ctx context.Context, vg VGDriver) {
+	i, ok := vg.(VGDriverAutoActivationDisabler)
+	if !ok || lvm2.SetsAutoActivation(t.Options) {
+		return
+	}
+	if err := i.DisableAutoActivation(ctx); err != nil {
+		t.Log().Warnf("vg %s may be activated at boot: %s", vg.FQN(), err)
 	}
 }
 
 func (t *T) UnprovisionAsLeader(ctx context.Context) error {
 	vg := t.vg()
+	if t.IsShared() {
+		others, err := OtherNodes(t.GetObject())
+		if err != nil {
+			return err
+		}
+		if err := TakeUnusedVG(ctx, vg, others); err != nil {
+			return err
+		}
+	}
 	exists, err := vg.Exists(ctx)
 	if err != nil {
 		return err
@@ -530,7 +589,7 @@ func (t *T) ReservableDevices(ctx context.Context) device.L {
 }
 
 func (t *T) SubDevices(ctx context.Context) device.L {
-	if l, err := t.vg().PVs(ctx); err != nil {
+	if l, err := pvsOf(ctx, t.vg()); err != nil {
 		t.Log().Tracef("%s", err)
 		return device.L{}
 	} else {

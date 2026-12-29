@@ -1,1 +1,5 @@
 The name of the logical volume group.
+
+A volume group having an lvm system id, as the ones created on a node whose
+`lvm.conf` sets `system_id_source`, is given the id of the node starting it. All
+the nodes of the service must then have one.

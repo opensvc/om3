@@ -1003,6 +1003,9 @@ func (t *T) connectPeers(ctx context.Context, nodeIDs ...string) error {
 // A peer cut has waitConnectedTimeout to come back, and a resync the time the
 // move has left. A connection given up, as in a split brain, does not come back
 // alone. The move can not be forced: the guest would find other data under it.
+//
+// A peer connected and up to date may still have blocks that differ, found by a
+// verify, which only a new connection resyncs.
 func (t *T) waitPeerInSync(ctx context.Context, dev DRBDDriver, peer string) error {
 	var lastLog time.Time
 	idleSince := time.Now()
@@ -1012,17 +1015,25 @@ func (t *T) waitPeerInSync(ctx context.Context, dev DRBDDriver, peer string) err
 			return err
 		}
 		c := st.Connection(peer)
-		if c != nil && c.IsInSync() {
+		isUpToDate := c != nil && c.IsInSync()
+		if isUpToDate && c.OutOfSync() == 0 {
 			return nil
 		}
 		reason := fmt.Sprintf("the replica of %s does not hold the writes of this node (peers: %s)", peer, st.Peers())
+		if isUpToDate {
+			reason = fmt.Sprintf("the replica of %s differs from the one of this node by %d KiB (peers: %s)", peer, c.OutOfSync(), st.Peers())
+		}
 		if c == nil || c.ConnectionState == drbd.ConnStateStandAlone {
 			return fmt.Errorf("%s, and is not connected to receive them", reason)
 		}
 		if c.IsResyncing() {
 			idleSince = time.Now()
 		} else if time.Since(idleSince) >= waitConnectedTimeout {
-			return fmt.Errorf("%s, and no resync began in %s", reason, waitConnectedTimeout)
+			err := fmt.Errorf("%s, and no resync began in %s", reason, waitConnectedTimeout)
+			if isUpToDate {
+				err = fmt.Errorf("%w: run drbdadm disconnect %s:%s, then drbdadm connect %s:%s, to resync it", err, t.Res, peer, t.Res, peer)
+			}
+			return err
 		}
 		if time.Since(lastLog) >= waitUpToDateLogInterval {
 			t.Log().Infof("drbd %s: %s: wait for the resync before the move, %d KiB out of sync", t.Res, reason, st.OutOfSync())

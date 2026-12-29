@@ -55,6 +55,14 @@ func WithLogger(log *plog.Logger) funcopt.O {
 	})
 }
 
+// clearCache drops the volume group listings the session keeps, once a command
+// changed what they say.
+func clearCache() {
+	sessioncache.Clear("vgs")
+	sessioncache.Clear("vgs-devices")
+	sessioncache.Clear("vgs-foreign")
+}
+
 func IsCapable() bool {
 	if _, err := exec.LookPath("lvs"); err == nil {
 		return true
@@ -82,8 +90,7 @@ func PVScanContext(ctx context.Context, log *plog.Logger) error {
 		command.WithStderrLogLevel(zerolog.ErrorLevel),
 	)
 	defer func() {
-		sessioncache.Clear("vgs")
-		sessioncache.Clear("vgs-devices")
+		clearCache()
 	}()
 	return cmd.Run()
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/opensvc/om3/v3/core/resource"
 	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/drivers/resdisk"
+	"github.com/opensvc/om3/v3/drivers/resdiskvg"
 	"github.com/opensvc/om3/v3/util/device"
 	"github.com/opensvc/om3/v3/util/lvm2"
 	"github.com/opensvc/om3/v3/util/sizeconv"
@@ -56,6 +57,17 @@ type (
 	}
 	LVDriverWiper interface {
 		Wipe(context.Context) error
+	}
+	// LVDriverWipeActivater is implemented by the lv implementations whose
+	// activation may be filtered, and that can do without the filter to wipe
+	// a volume being removed.
+	LVDriverWipeActivater interface {
+		ActivateToWipe(context.Context) error
+	}
+	// LVDriverAutoActivationDisabler is implemented by the lv
+	// implementations the system may activate by itself, unless told not to.
+	LVDriverAutoActivationDisabler interface {
+		DisableAutoActivation(context.Context) error
 	}
 	// LVDriverTailZeroer is implemented by the lv implementations that zero
 	// the end of a volume they made, where a volume made before on the
@@ -208,7 +220,21 @@ func (t *T) ProvisionAsLeader(ctx context.Context) error {
 			return nil
 		}
 	})
+	t.disableAutoActivation(ctx, lv)
 	return t.blankTail(ctx, lv)
+}
+
+// disableAutoActivation leaves to om the activation of the volume just made,
+// but when the create options say who activates it. The volume is usable
+// without, so a failure is a warning.
+func (t *T) disableAutoActivation(ctx context.Context, lv LVDriver) {
+	lvi, ok := lv.(LVDriverAutoActivationDisabler)
+	if !ok || lvm2.SetsAutoActivation(t.CreateOptions) {
+		return
+	}
+	if err := lvi.DisableAutoActivation(ctx); err != nil {
+		t.Log().Warnf("%s may be activated at boot: %s", lv.FQN(), err)
+	}
 }
 
 // activateToWipe activates the volume of a stopped instance, so the wipe
@@ -219,7 +245,11 @@ func (t *T) activateToWipe(ctx context.Context, lv LVDriver) {
 	if active, err := lv.IsActive(ctx); err != nil || active {
 		return
 	}
-	if err := lv.Activate(ctx); err != nil {
+	activate := lv.Activate
+	if lvi, ok := lv.(LVDriverWipeActivater); ok {
+		activate = lvi.ActivateToWipe
+	}
+	if err := activate(ctx); err != nil {
 		t.Log().Warnf("activate %s to wipe it: %s", lv.FQN(), err)
 	}
 }
@@ -277,6 +307,18 @@ func isOriginType(s string) bool {
 
 func (t *T) UnprovisionAsLeader(ctx context.Context) error {
 	lv := t.lv()
+	if t.IsShared() {
+		// A vg another node uses has its volumes in use there. One left to
+		// the lvm system id of the node the instance last ran on hides them:
+		// the lv would be left in the vg, unwiped.
+		others, err := resdiskvg.OtherNodes(t.GetObject())
+		if err != nil {
+			return err
+		}
+		if err := resdiskvg.TakeUnusedVG(ctx, lvm2.NewVG(t.VGName, lvm2.WithLogger(t.Log())), others); err != nil {
+			return err
+		}
+	}
 	exists, err := lv.Exists(ctx)
 	if err != nil {
 		return err

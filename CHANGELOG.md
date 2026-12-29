@@ -107,6 +107,19 @@ says the actions an upgrade needs under **Upgrade**.
   that the daemon and the scheduler run included: a small value set for
   the old meaning now cuts every status evaluation that takes longer.
 
+* **The volume groups and the logical volumes a provision makes are not activated
+  at boot.** lvm activated them by itself on every node seeing their disks, with
+  no `auto_activation_volume_list` in `lvm.conf`. On a passive node, the boot of
+  the instance deactivated the volume of a `disk.lv` a few seconds later, but
+  left active a volume of the group with no resource: om read the volume group
+  down, as not tagged. The provision now sets `--setautoactivation n` on them, on
+  the nodes with the new `node.x.lvm2.autoactivation` capability, lvm 2.03.12 and
+  later. Say `--setautoactivation y` in the `options` and `create_options`
+  keywords to keep the activation at boot. The volumes left by the delete of an
+  object are not activated at boot either. The volume groups and the logical
+  volumes made before are not changed: run `vgchange --setautoactivation n <vg>`
+  on the ones the node does not need at boot.
+
 ### Fixed
 
 * **A hard affinity reads an instance up with standby resources as up**, and a
@@ -135,7 +148,9 @@ says the actions an upgrade needs under **Upgrade**.
 * **Nor does the live move of a guest.** It moved to a replica cut from the one
   the guest was writing, and went on there without the last writes. It now waits
   for the resync before it touches the destination, and fails, the guest left
-  running, when the replication link stays cut or in a split brain.
+  running, when the replication link stays cut or in a split brain, or when a
+  `drbdadm verify` found blocks that differ there: disconnect then connect the
+  peer to resync it.
 
 * **A guest on a drbd no longer opens the drbd of another object.** Each node
   gives a drbd resource the `/dev/drbdN` it has free, and the provision wrote
@@ -182,6 +197,47 @@ says the actions an upgrade needs under **Upgrade**.
   **Upgrade:** a node whose drbd configuration is refused already takes no new
   resource. Run `drbdadm dump-xml` on each node, and remove by hand the section,
   or the file, of the resource no longer provisioned that the error names.
+
+* **A volume group with an lvm system id fails over.** With `system_id_source`
+  set in `lvm.conf`, lvm gives a new volume group the id of the node creating
+  it, and hides it from the others: a `disk.vg` never started on another node,
+  and its unprovision by one said done, the volumes left on the disks. The start
+  now takes the group, its id becoming the one of the node, and the node it is
+  taken from can not activate it any more. So does the unprovision of a
+  resource with `shared = true`, unless a node still tags the group. A node
+  with no system id can not take a group having one: its status warns of it,
+  and its start is refused. Set `system_id_source = "uname"` on all the nodes of
+  the cluster. This protects the data from an activation by mistake, not from a
+  node still writing: that is what `scsireserv = true` does.
+
+* **The unprovision wipes a logical volume `volume_list` filters.** With
+  `volume_list` in `lvm.conf` accepting the volume groups tagged with the node
+  only, lvm did not activate the volume of a stopped instance, and said nothing.
+  The volume was removed unwiped, and the next one made on its extents could
+  find its filesystem or its drbd metadata. So was a thin snapshot, which lvm
+  makes with the activation skip flag.
+
+* **The volume groups and the logical volumes work with lvm before 2.02.158.**
+  Their state was read from a json report, which these versions, as the one of
+  Ubuntu 16.04, do not make: every status and action of a `disk.vg` or of a
+  `disk.lv` failed. It is now read from a text report on a node without the new
+  `node.x.lvm2.json` capability, and the options an older lvm does not know are
+  left out. A lvm before 2.02.118 has no system ids: its volume groups work as
+  before.
+
+* **A volume group starts on a node with a lvm devices file and no
+  `vgimportdevices` command.** The start failed on the missing command.
+
+* **The unprovision leaves a volume group in use on another node.** Run as leader
+  on a node not running the instance, as `om <path> instance unprovision --leader`
+  does, it removed a shared `disk.vg` or `disk.lv` whose volume group was tagged
+  with another node of the object. It is now refused. After the crash of the node
+  that has its tag on the group, start the instance on another node, then stop it,
+  before the unprovision or the purge.
+
+* **The unprovision removes a volume group the lvm devices file of the node does
+  not list.** On a node that never started it, a shared `disk.vg` or `disk.lv`
+  was said already unprovisioned, and stayed on its disks.
 
 * **The provision of a drbd no longer fails with the clocks of the nodes a few
   seconds apart.** The node provisioning read the end of the allocation of its

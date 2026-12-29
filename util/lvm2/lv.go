@@ -4,7 +4,6 @@ package lvm2
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -14,11 +13,11 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/opensvc/om3/v3/util/capabilities"
 	"github.com/opensvc/om3/v3/util/command"
 	"github.com/opensvc/om3/v3/util/device"
 	"github.com/opensvc/om3/v3/util/file"
 	"github.com/opensvc/om3/v3/util/funcopt"
-	"github.com/opensvc/om3/v3/util/sessioncache"
 	"github.com/opensvc/om3/v3/util/sizeconv"
 )
 
@@ -117,11 +116,52 @@ func (t *LV) Activate(ctx context.Context) error {
 	return t.change(ctx, []string{"-ay"})
 }
 
+// DisableAutoActivation tells lvm not to activate the volume by itself, as the
+// DisableAutoActivation of a volume group does. lvcreate refuses the option for
+// the raid and the thin volumes, the pools and the snapshots, which lvchange
+// takes: it is for a volume made already.
+func (t *LV) DisableAutoActivation(ctx context.Context) error {
+	if !capabilities.Has(AutoActivationCapability) {
+		return nil
+	}
+	return t.change(ctx, []string{"--setautoactivation", "n"})
+}
+
+// SetsAutoActivation says the vgcreate or lvcreate options args choose the
+// activation by lvm itself, which is then not to be changed.
+func SetsAutoActivation(args []string) bool {
+	return slices.ContainsFunc(args, func(s string) bool {
+		return s == "--setautoactivation" || strings.HasPrefix(s, "--setautoactivation=")
+	})
+}
+
+// ActivateToWipe activates the volume whatever volume_list in lvm.conf lets
+// this node activate, as the volumes of the groups tagged with the node, which
+// a stopped volume group is not, and whatever its activation skip flag. lvm
+// filters or skips an activation silently, with an exit code of 0. The
+// configuration given is for this command only.
+//
+// lvm before 2.02.99 knows neither the flag nor the option ignoring it.
+func (t *LV) ActivateToWipe(ctx context.Context) error {
+	args := []string{"-ay", "--config", fmt.Sprintf(`activation { volume_list=["%s"] }`, t.VGName)}
+	code, err := t.changeCode(ctx, append(args, "-K"))
+	if code == exitInvalidCommandLine {
+		return t.change(ctx, args)
+	}
+	return err
+}
+
 func (t *LV) Deactivate(ctx context.Context) error {
 	return t.change(ctx, []string{"-an"})
 }
 
 func (t *LV) change(ctx context.Context, args []string) error {
+	_, err := t.changeCode(ctx, args)
+	return err
+}
+
+// changeCode runs lvchange with args on the volume, and returns its exit code.
+func (t *LV) changeCode(ctx context.Context, args []string) (int, error) {
 	fqn := t.FQN()
 	cmd := command.New(
 		command.WithContext(ctx),
@@ -135,13 +175,12 @@ func (t *LV) change(ctx context.Context, args []string) error {
 	cmd.Run()
 
 	// deactivating the last lv of a vg changes it's activation state
-	sessioncache.Clear("vgs")
-	sessioncache.Clear("vgs-devices")
+	clearCache()
 
 	if cmd.ExitCode() != 0 {
-		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
+		return cmd.ExitCode(), fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}
-	return nil
+	return 0, nil
 }
 
 func (t *LV) Show(ctx context.Context) (*LVInfo, error) {
@@ -152,7 +191,7 @@ func (t *LV) Show(ctx context.Context) (*LVInfo, error) {
 		// --units b --nosuffix because the default display rounds, and
 		// prefixes a "<" when it rounded up: a 5364514816 bytes volume
 		// reports "<5.00g", which is neither parsable nor its size.
-		command.WithVarArgs("--reportformat", "json", "--units", "b", "--nosuffix", "-o", "+segtype,pool_lv", fqn),
+		command.WithArgs(reportArgs("--units", "b", "--nosuffix", "-o", "+segtype,pool_lv", fqn)),
 		command.WithLogger(t.Log()),
 		command.WithCommandLogLevel(zerolog.TraceLevel),
 		command.WithStdoutLogLevel(zerolog.TraceLevel),
@@ -178,15 +217,15 @@ func (t *LV) Show(ctx context.Context) (*LVInfo, error) {
 	return &rows[0], nil
 }
 
-// lvRows returns the rows of a json report of lvs on one volume.
+// lvRows returns the rows of a report of lvs on one volume.
 //
 // lvs prints a row per segment of the volume when a field asked is one of the
 // segments, as segtype and devices are. A volume extended has several, when
 // the extents following its last ones are not free, or on another physical
 // volume.
 func lvRows(b []byte) ([]LVInfo, error) {
-	data := ShowData{}
-	if err := json.Unmarshal(b, &data); err != nil {
+	data, err := parseReport(b)
+	if err != nil {
 		return nil, err
 	}
 	l := make([]LVInfo, 0)
@@ -236,11 +275,21 @@ func (t *LV) IsActive(ctx context.Context) (bool, error) {
 }
 
 func (t *LV) Devices(ctx context.Context) (device.L, error) {
+	l, err := t.devices(ctx, "devices,metadata_devices")
+	if err != nil && !capabilities.Has(JSONCapability) {
+		// lvm before 2.02.133 does not know the metadata_devices field.
+		return t.devices(ctx, "devices")
+	}
+	return l, err
+}
+
+// devices returns the devices the fields of lvs say the volume is on.
+func (t *LV) devices(ctx context.Context, fields string) (device.L, error) {
 	fqn := t.FQN()
 	cmd := command.New(
 		command.WithContext(ctx),
 		command.WithName("lvs"),
-		command.WithVarArgs("-o", "devices,metadata_devices", "--reportformat", "json", fqn),
+		command.WithArgs(reportArgs("-o", fields, fqn)),
 		command.WithLogger(t.Log()),
 		command.WithStdoutLogLevel(zerolog.TraceLevel),
 		command.WithStderrLogLevel(zerolog.TraceLevel),
@@ -290,6 +339,36 @@ func (t *LV) devicePaths(rows []LVInfo) []string {
 	return l
 }
 
+// create runs lvcreate with args, its stderr logged at stderrLevel.
+//
+// lvm before 2.02.99 has no activation skip flag, thus no -k, and lvcreate has
+// --yes since a later one, which asks before it wipes the signatures it finds.
+func (t *LV) create(ctx context.Context, args []string, stderrLevel zerolog.Level) error {
+	run := func(args []string) (int, error) {
+		cmd := command.New(
+			command.WithContext(ctx),
+			command.WithName("lvcreate"),
+			command.WithArgs(args),
+			command.WithLogger(t.Log()),
+			command.WithCommandLogLevel(zerolog.InfoLevel),
+			command.WithStdoutLogLevel(zerolog.InfoLevel),
+			command.WithStderrLogLevel(stderrLevel),
+		)
+		cmd.Run()
+		if code := cmd.ExitCode(); code != 0 {
+			return code, fmt.Errorf("%s error %d", cmd, code)
+		}
+		return 0, nil
+	}
+	code, err := run(args)
+	if code == exitInvalidCommandLine && !capabilities.Has(JSONCapability) {
+		_, err = run(slices.DeleteFunc(slices.Clone(args), func(s string) bool {
+			return s == "--yes" || s == "-kn"
+		}))
+	}
+	return err
+}
+
 // Create makes the logical volume, of the size given as the configuration
 // spells it.
 //
@@ -304,20 +383,7 @@ func (t *LV) Create(ctx context.Context, size string, args []string) error {
 	} else {
 		args = append(args, "-L", size)
 	}
-	cmd := command.New(
-		command.WithContext(ctx),
-		command.WithName("lvcreate"),
-		command.WithArgs(append(args, "--yes", "-n", t.LVName, t.VGName)),
-		command.WithLogger(t.Log()),
-		command.WithCommandLogLevel(zerolog.InfoLevel),
-		command.WithStdoutLogLevel(zerolog.InfoLevel),
-		command.WithStderrLogLevel(zerolog.ErrorLevel),
-	)
-	cmd.Run()
-	if cmd.ExitCode() != 0 {
-		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
-	}
-	return nil
+	return t.create(ctx, append(args, "--yes", "-n", t.LVName, t.VGName), zerolog.ErrorLevel)
 }
 
 // CreateThin makes the logical volume a thin volume of the thin pool named
@@ -329,22 +395,9 @@ func (t *LV) CreateThin(ctx context.Context, size string, pool string, args []st
 		return fmt.Errorf("thin volume size %s: %w", size, err)
 	}
 	args = append(args, "-V", fmt.Sprintf("%dB", i), "--thinpool", pool)
-	cmd := command.New(
-		command.WithContext(ctx),
-		command.WithName("lvcreate"),
-		command.WithArgs(append(args, "--yes", "-n", t.LVName, t.VGName)),
-		command.WithLogger(t.Log()),
-		command.WithCommandLogLevel(zerolog.InfoLevel),
-		command.WithStdoutLogLevel(zerolog.InfoLevel),
-		// lvm warns on stderr of a pool the volumes overcommit, which the
-		// sysadmin chose, and a failure is the error returned.
-		command.WithStderrLogLevel(zerolog.WarnLevel),
-	)
-	cmd.Run()
-	if cmd.ExitCode() != 0 {
-		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
-	}
-	return nil
+	// lvm warns on stderr of a pool the volumes overcommit, which the
+	// sysadmin chose, and a failure is the error returned.
+	return t.create(ctx, append(args, "--yes", "-n", t.LVName, t.VGName), zerolog.WarnLevel)
 }
 
 // CreateSnapshot creates the snapshot name of the volume, and returns it. A
@@ -368,20 +421,10 @@ func (t *LV) CreateSnapshot(ctx context.Context, name string, size int64) (*LV, 
 		const mib = 1024 * 1024
 		args = append(args, "-L", fmt.Sprintf("%dm", (size+mib-1)/mib))
 	}
-	cmd := command.New(
-		command.WithContext(ctx),
-		command.WithName("lvcreate"),
-		command.WithArgs(append(args, t.FQN())),
-		command.WithLogger(t.Log()),
-		command.WithCommandLogLevel(zerolog.InfoLevel),
-		command.WithStdoutLogLevel(zerolog.InfoLevel),
-		// lvm warns on stderr of what it does anyway, as a thin pool
-		// overcommitted, and a failure is the error returned.
-		command.WithStderrLogLevel(zerolog.WarnLevel),
-	)
-	cmd.Run()
-	if cmd.ExitCode() != 0 {
-		return nil, fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
+	// lvm warns on stderr of what it does anyway, as a thin pool
+	// overcommitted, and a failure is the error returned.
+	if err := t.create(ctx, append(args, t.FQN()), zerolog.WarnLevel); err != nil {
+		return nil, err
 	}
 	return NewLV(t.VGName, name, WithLogger(t.Log())), nil
 }
@@ -392,11 +435,10 @@ func LVOfDevice(ctx context.Context, dev string, opts ...funcopt.O) (*LV, error)
 	if _, err := exec.LookPath("lvs"); err != nil {
 		return nil, nil
 	}
-	data := ShowData{}
 	cmd := command.New(
 		command.WithContext(ctx),
 		command.WithName("lvs"),
-		command.WithVarArgs("--reportformat", "json", "-o", "vg_name,lv_name", dev),
+		command.WithArgs(reportArgs("-o", "vg_name,lv_name", dev)),
 		command.WithCommandLogLevel(zerolog.TraceLevel),
 		command.WithStdoutLogLevel(zerolog.TraceLevel),
 		command.WithStderrLogLevel(zerolog.TraceLevel),
@@ -407,7 +449,8 @@ func LVOfDevice(ctx context.Context, dev string, opts ...funcopt.O) (*LV, error)
 		// depending on the version, which is no error of the caller's.
 		return nil, nil
 	}
-	if err := json.Unmarshal(cmd.Stdout(), &data); err != nil {
+	data, err := parseReport(cmd.Stdout())
+	if err != nil {
 		return nil, err
 	}
 	if len(data.Report) != 1 || len(data.Report[0].LV) != 1 {
@@ -501,8 +544,7 @@ func (t *LV) Resize(ctx context.Context, size int64) error {
 		command.WithStderrLogLevel(zerolog.ErrorLevel),
 	)
 	cmd.Run()
-	sessioncache.Clear("vgs")
-	sessioncache.Clear("vgs-devices")
+	clearCache()
 	if cmd.ExitCode() != 0 {
 		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}

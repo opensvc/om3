@@ -4,16 +4,15 @@ package lvm2
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/rs/zerolog"
 
+	"github.com/opensvc/om3/v3/util/capabilities"
 	"github.com/opensvc/om3/v3/util/command"
 	"github.com/opensvc/om3/v3/util/device"
 	"github.com/opensvc/om3/v3/util/file"
@@ -85,21 +84,27 @@ func (t *VG) ImportDevices(ctx context.Context) error {
 	} else if !v {
 		return nil
 	}
+	return t.importDevices(ctx)
+}
+
+func (t *VG) importDevices(ctx context.Context) error {
 	cmd := command.New(
 		command.WithContext(ctx),
 		command.WithName("vgimportdevices"),
-		command.WithVarArgs(t.VGName),
+		// --foreign for a vg of another system id, which the start imports
+		// the devices of before it takes the vg.
+		command.WithVarArgs("--foreign", t.VGName),
 		command.WithLogger(t.Log()),
 		command.WithCommandLogLevel(zerolog.InfoLevel),
 		command.WithStdoutLogLevel(zerolog.InfoLevel),
 		command.WithStderrLogLevel(zerolog.ErrorLevel),
 	)
 	err := cmd.Run()
-	if pathErr, ok := err.(*os.PathError); ok && pathErr.Err == syscall.ENOENT {
+	if errors.Is(err, exec.ErrNotFound) {
+		// The lvm of the distribution does without the devices file.
 		return nil
 	}
-	sessioncache.Clear("vgs")
-	sessioncache.Clear("vgs-devices")
+	clearCache()
 	if cmd.ExitCode() != 0 {
 		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}
@@ -117,8 +122,7 @@ func (t *VG) change(ctx context.Context, args []string) error {
 		command.WithStderrLogLevel(zerolog.ErrorLevel),
 	)
 	cmd.Run()
-	sessioncache.Clear("vgs")
-	sessioncache.Clear("vgs-devices")
+	clearCache()
 	if cmd.ExitCode() != 0 {
 		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}
@@ -144,8 +148,7 @@ func (t *VG) DelTag(ctx context.Context, s string) error {
 		command.WithStderrLogLevel(zerolog.ErrorLevel),
 	)
 	cmd.Run()
-	sessioncache.Clear("vgs")
-	sessioncache.Clear("vgs-devices")
+	clearCache()
 	if cmd.ExitCode() != 0 {
 		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}
@@ -163,8 +166,7 @@ func (t *VG) AddTag(ctx context.Context, s string) error {
 		command.WithStderrLogLevel(zerolog.ErrorLevel),
 	)
 	cmd.Run()
-	sessioncache.Clear("vgs")
-	sessioncache.Clear("vgs-devices")
+	clearCache()
 	if cmd.ExitCode() != 0 {
 		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}
@@ -180,7 +182,7 @@ func (t *VG) CachedDevicesShow(ctx context.Context) (*VGInfo, error) {
 	cmd := command.New(
 		command.WithContext(ctx),
 		command.WithName("vgs"),
-		command.WithVarArgs("--reportformat", "json", "-o", "devices"),
+		command.WithArgs(reportArgs("-o", "devices")),
 		command.WithLogger(t.Log()),
 		command.WithCommandLogLevel(zerolog.TraceLevel),
 		command.WithStdoutLogLevel(zerolog.TraceLevel),
@@ -190,7 +192,7 @@ func (t *VG) CachedDevicesShow(ctx context.Context) (*VGInfo, error) {
 	if out, err = sessioncache.Output(cmd, "vgs-devices"); err != nil {
 		return nil, err
 	}
-	if err = json.Unmarshal(out, &data); err != nil {
+	if data, err = parseReport(out); err != nil {
 		return nil, err
 	}
 	if len(data.Report) != 1 {
@@ -207,7 +209,8 @@ func (t *VG) CachedDevicesShow(ctx context.Context) (*VGInfo, error) {
 // CachedNormalShow retrieves cached volume group information, unmarshals the output data,
 // and filters by the specified VGName.
 //
-// It uses the command: vgs --reportformat json -o "+tags,pv_name".
+// It uses the command: vgs --reportformat json -o "+tags,pv_name", or its text
+// report on a lvm making no json one, see reportArgs.
 // => The following cmd output will return 2 entries when t.VGName == "data"
 //
 //	{
@@ -225,7 +228,7 @@ func (t *VG) CachedNormalShow(ctx context.Context) (l []VGInfo, err error) {
 	cmd := command.New(
 		command.WithContext(ctx),
 		command.WithName("vgs"),
-		command.WithVarArgs("--reportformat", "json", "-o", "+tags,pv_name"),
+		command.WithArgs(reportArgs("-o", "+tags,pv_name")),
 		command.WithLogger(t.Log()),
 		command.WithCommandLogLevel(zerolog.TraceLevel),
 		command.WithStdoutLogLevel(zerolog.TraceLevel),
@@ -235,7 +238,7 @@ func (t *VG) CachedNormalShow(ctx context.Context) (l []VGInfo, err error) {
 	if out, err = sessioncache.Output(cmd, "vgs"); err != nil {
 		return
 	}
-	if err = json.Unmarshal(out, &data); err != nil {
+	if data, err = parseReport(out); err != nil {
 		return
 	}
 	if len(data.Report) != 1 {
@@ -254,13 +257,12 @@ func (t *VG) CachedNormalShow(ctx context.Context) (l []VGInfo, err error) {
 }
 
 func (t *VG) Show(ctx context.Context, fields string) (*VGInfo, error) {
-	data := ShowData{}
 	cmd := command.New(
 		command.WithContext(ctx),
 		command.WithName("vgs"),
 		// --units b --nosuffix because the default display rounds, and
 		// prefixes a "<" when it rounded up.
-		command.WithVarArgs("--reportformat", "json", "--units", "b", "--nosuffix", "-o", fields, t.VGName),
+		command.WithArgs(reportArgs("--units", "b", "--nosuffix", "-o", fields, t.VGName)),
 		command.WithLogger(t.Log()),
 		command.WithCommandLogLevel(zerolog.TraceLevel),
 		command.WithStdoutLogLevel(zerolog.TraceLevel),
@@ -273,7 +275,8 @@ func (t *VG) Show(ctx context.Context, fields string) (*VGInfo, error) {
 		}
 		return nil, err
 	}
-	if err := json.Unmarshal(cmd.Stdout(), &data); err != nil {
+	data, err := parseReport(cmd.Stdout())
+	if err != nil {
 		return nil, err
 	}
 	if len(data.Report) == 1 && len(data.Report[0].VG) == 1 {
@@ -500,12 +503,22 @@ func (t *VG) Create(ctx context.Context, size string, pvs []string, options []st
 		command.WithStderrLogLevel(zerolog.ErrorLevel),
 	)
 	cmd.Run()
-	sessioncache.Clear("vgs")
-	sessioncache.Clear("vgs-devices")
+	clearCache()
 	if cmd.ExitCode() != 0 {
 		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}
 	return nil
+}
+
+// DisableAutoActivation tells lvm not to activate the volumes of the group by
+// itself, at boot or when their devices appear. An activation by om, a direct
+// one, is not concerned. A lvm knowing no such property leaves the group as it
+// is, and may activate it, as auto_activation_volume_list in lvm.conf allows.
+func (t *VG) DisableAutoActivation(ctx context.Context) error {
+	if !capabilities.Has(AutoActivationCapability) {
+		return nil
+	}
+	return t.change(ctx, []string{"--setautoactivation", "n"})
 }
 
 func (t *VG) Wipe() error {
@@ -523,8 +536,7 @@ func (t *VG) Remove(ctx context.Context, args []string) error {
 		command.WithStderrLogLevel(zerolog.ErrorLevel),
 	)
 	cmd.Run()
-	sessioncache.Clear("vgs")
-	sessioncache.Clear("vgs-devices")
+	clearCache()
 	if cmd.ExitCode() != 0 {
 		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}
@@ -552,8 +564,7 @@ func (t *VG) RemovePVs(ctx context.Context, pvs device.L) error {
 		command.WithStderrLogLevel(zerolog.ErrorLevel),
 	)
 	cmd.Run()
-	sessioncache.Clear("vgs")
-	sessioncache.Clear("vgs-devices")
+	clearCache()
 	if cmd.ExitCode() != 0 {
 		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}
@@ -628,11 +639,10 @@ func dmVGName(name string) (string, bool) {
 // It runs the "lvs" command with JSON output format and processes the result.
 // Returns an error if the command fails.
 func (t *VG) LVInfos(ctx context.Context) ([]LVInfo, error) {
-	data := ShowData{}
 	cmd := command.New(
 		command.WithContext(ctx),
 		command.WithName("lvs"),
-		command.WithVarArgs("--reportformat", "json", t.VGName),
+		command.WithArgs(reportArgs(t.VGName)),
 		command.WithLogger(t.Log()),
 		command.WithCommandLogLevel(zerolog.TraceLevel),
 		command.WithStdoutLogLevel(zerolog.TraceLevel),
@@ -645,7 +655,8 @@ func (t *VG) LVInfos(ctx context.Context) ([]LVInfo, error) {
 		}
 		return nil, err
 	}
-	if err := json.Unmarshal(cmd.Stdout(), &data); err != nil {
+	data, err := parseReport(cmd.Stdout())
+	if err != nil {
 		return nil, err
 	}
 	if len(data.Report) == 1 {
