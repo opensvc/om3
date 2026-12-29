@@ -331,6 +331,12 @@ says the actions an upgrade needs under **Upgrade**.
   from another node. They are deleted. A node also no longer says a peer waits
   for a full copy when another node was the source since.
 
+* **A standby `disk.vg` leaves the logical volumes of the service to their own
+  `disk.lv`.** Its start activated them all, on every node, so the instance of a
+  passive node was `warn` after a boot. It activates the ones no `disk.lv` of the
+  service names. Its status no longer warns of them, nor of the volumes flagged to
+  be skipped at activation, as the snapshots `sync.lv` keeps.
+
 ## 3.0.3
 
 ### Added

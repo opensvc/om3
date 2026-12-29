@@ -77,6 +77,8 @@ type (
 	}
 )
 
+var _ resdiskvg.LogicalVolumer = (*T)(nil)
+
 func New() resource.Driver {
 	t := &T{}
 	return t
@@ -348,6 +350,12 @@ func (t *T) UnprovisionAsLeader(ctx context.Context) error {
 func (t *T) Provisioned(ctx context.Context) (provisioned.T, error) {
 	v, err := t.exists(ctx)
 	return provisioned.FromBool(v), err
+}
+
+// LogicalVolume returns the volume the resource activates, which the resource of
+// its volume group leaves to it.
+func (t *T) LogicalVolume() (vg, name string) {
+	return t.VGName, t.LVName
 }
 
 func (t *T) exposedDevice() device.T {
