@@ -226,6 +226,13 @@ says the actions an upgrade needs under **Upgrade**.
 * **A volume group starts on a node with a lvm devices file and no
   `vgimportdevices` command.** The start failed on the missing command.
 
+* **The unprovision leaves a volume group in use on another node.** Run as leader
+  on a node not running the instance, as `om <path> instance unprovision --leader`
+  does, it removed a shared `disk.vg` or `disk.lv` whose volume group was tagged
+  with another node of the object. It is now refused. After the crash of the node
+  that has its tag on the group, start the instance on another node, then stop it,
+  before the unprovision or the purge.
+
 * **The unprovision removes a volume group the lvm devices file of the node does
   not list.** On a node that never started it, a shared `disk.vg` or `disk.lv`
   was said already unprovisioned, and stayed on its disks.

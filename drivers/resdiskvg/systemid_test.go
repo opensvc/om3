@@ -22,6 +22,7 @@ type foreignVG struct {
 }
 
 func (t *foreignVG) FQN() string                                     { return "data" }
+func (t *foreignVG) Tags(context.Context) ([]string, error)          { return nil, nil }
 func (t *foreignVG) PVs(context.Context) (device.L, error)           { return device.L{}, nil }
 func (t *foreignVG) ForeignSystemID(context.Context) (string, error) { return t.id, nil }
 func (t *foreignVG) ForeignTags(context.Context) ([]string, error)   { return t.tags, nil }
@@ -37,9 +38,14 @@ func (t *foreignVG) TakeSystemID(context.Context) error {
 }
 
 // plainVG is a volume group of a driver knowing no system id.
-type plainVG struct{ VGDriver }
+type plainVG struct {
+	VGDriver
+	tags []string
+}
 
-func (t plainVG) PVs(context.Context) (device.L, error) { return device.L{}, nil }
+func (t plainVG) FQN() string                            { return "data" }
+func (t plainVG) PVs(context.Context) (device.L, error)  { return device.L{}, nil }
+func (t plainVG) Tags(context.Context) ([]string, error) { return t.tags, nil }
 
 // A node that can not take the volume group says so before a failover needs
 // it, and no resync lifts it.
@@ -58,14 +64,44 @@ func TestAVGThisNodeCanNotTakeBlocksTheStart(t *testing.T) {
 func TestAnUnprovisionTakesAnUnusedVGOnly(t *testing.T) {
 	ctx := context.Background()
 	vg := &foreignVG{id: "n1"}
-	require.NoError(t, TakeUnusedVG(ctx, vg))
+	require.NoError(t, TakeUnusedVG(ctx, vg, nil))
 	require.True(t, vg.taken)
 
 	vg = &foreignVG{id: "n1", tags: []string{"n1"}}
-	require.ErrorContains(t, TakeUnusedVG(ctx, vg), "vg data belongs to the lvm system id n1 and is tagged n1")
+	require.ErrorContains(t, TakeUnusedVG(ctx, vg, nil), "vg data belongs to the lvm system id n1 and is tagged n1")
 	require.False(t, vg.taken)
 
-	require.NoError(t, TakeUnusedVG(ctx, plainVG{}))
+	require.NoError(t, TakeUnusedVG(ctx, plainVG{}, nil))
+}
+
+// nodesObject is an object with an instance on nodes, drpnodes and encapnodes.
+type nodesObject struct{ nodes, drpnodes, encapnodes []string }
+
+func (t nodesObject) Nodes() ([]string, error)      { return t.nodes, nil }
+func (t nodesObject) DRPNodes() ([]string, error)   { return t.drpnodes, nil }
+func (t nodesObject) EncapNodes() ([]string, error) { return t.encapnodes, nil }
+
+// An unprovision leaves a group this node sees, with no system id, when another
+// node of the object has it tagged. The tag of this node, whose vg resource is
+// stopped after its volumes are removed, and the tags of the sysadmin do not
+// count.
+func TestAnUnprovisionLeavesAVGAnotherNodeTags(t *testing.T) {
+	ctx := context.Background()
+	me := hostTag()
+	others, err := OtherNodes(nodesObject{nodes: []string{me, "n1"}, drpnodes: []string{"n2"}, encapnodes: []string{"n3", "n1"}})
+	require.NoError(t, err)
+	require.Equal(t, []string{"n1", "n2", "n3"}, others)
+
+	for _, tags := range [][]string{{"n1"}, {"local", "n2"}} {
+		require.ErrorContains(t, TakeUnusedVG(ctx, plainVG{tags: tags}, others), "vg data is tagged "+tags[len(tags)-1])
+	}
+	for _, tags := range [][]string{nil, {""}, {me}, {"local"}, {"n10"}} {
+		require.NoError(t, TakeUnusedVG(ctx, plainVG{tags: tags}, others), "%v", tags)
+	}
+
+	others, err = OtherNodes(nil)
+	require.NoError(t, err)
+	require.Empty(t, others)
 }
 
 // hiddenVG is a volume group a lvm devices file hides until its devices are
@@ -110,32 +146,32 @@ func TestAnUnprovisionImportsAHiddenVG(t *testing.T) {
 	ctx := context.Background()
 
 	vg := &hiddenVG{}
-	require.NoError(t, TakeUnusedVG(ctx, vg))
+	require.NoError(t, TakeUnusedVG(ctx, vg, nil))
 	require.True(t, vg.visible)
 
 	vg = &hiddenVG{foreignVG: foreignVG{id: "n1", tags: []string{"n1"}}}
-	require.ErrorContains(t, TakeUnusedVG(ctx, vg), "is tagged n1")
+	require.ErrorContains(t, TakeUnusedVG(ctx, vg, nil), "is tagged n1")
 	require.Equal(t, 1, vg.imports)
 	require.False(t, vg.taken)
 
 	for _, id := range []string{"", "n1"} {
 		vg = &hiddenVG{foreignVG: foreignVG{id: id}, visible: true}
-		require.NoError(t, TakeUnusedVG(ctx, vg))
+		require.NoError(t, TakeUnusedVG(ctx, vg, nil))
 		require.Zero(t, vg.imports)
 	}
 
 	importErr := errors.New("vgimportdevices data error 5")
 	vg = &hiddenVG{importErr: importErr}
-	require.NoError(t, TakeUnusedVG(ctx, vg))
+	require.NoError(t, TakeUnusedVG(ctx, vg, nil))
 	require.Equal(t, 1, vg.imports)
 
 	vg = &hiddenVG{importErr: importErr, onDisk: true}
-	err := TakeUnusedVG(ctx, vg)
+	err := TakeUnusedVG(ctx, vg, nil)
 	require.ErrorIs(t, err, importErr)
 	require.ErrorContains(t, err, "vg data is still on its disks")
 
 	vg = &hiddenVG{importErr: importErr, listErr: errors.New("vgs error 5")}
-	err = TakeUnusedVG(ctx, vg)
+	err = TakeUnusedVG(ctx, vg, nil)
 	require.ErrorIs(t, err, importErr)
 	require.ErrorContains(t, err, "vgs error 5")
 }

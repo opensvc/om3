@@ -308,9 +308,14 @@ func isOriginType(s string) bool {
 func (t *T) UnprovisionAsLeader(ctx context.Context) error {
 	lv := t.lv()
 	if t.IsShared() {
-		// A vg left to the lvm system id of the node the instance last ran
-		// on hides its volumes: the lv would be left in the vg, unwiped.
-		if err := resdiskvg.TakeUnusedVG(ctx, lvm2.NewVG(t.VGName, lvm2.WithLogger(t.Log()))); err != nil {
+		// A vg another node uses has its volumes in use there. One left to
+		// the lvm system id of the node the instance last ran on hides them:
+		// the lv would be left in the vg, unwiped.
+		others, err := resdiskvg.OtherNodes(t.GetObject())
+		if err != nil {
+			return err
+		}
+		if err := resdiskvg.TakeUnusedVG(ctx, lvm2.NewVG(t.VGName, lvm2.WithLogger(t.Log())), others); err != nil {
 			return err
 		}
 	}

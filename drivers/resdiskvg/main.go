@@ -478,7 +478,11 @@ func (t *T) disableAutoActivation(ctx context.Context, vg VGDriver) {
 func (t *T) UnprovisionAsLeader(ctx context.Context) error {
 	vg := t.vg()
 	if t.IsShared() {
-		if err := TakeUnusedVG(ctx, vg); err != nil {
+		others, err := OtherNodes(t.GetObject())
+		if err != nil {
+			return err
+		}
+		if err := TakeUnusedVG(ctx, vg, others); err != nil {
 			return err
 		}
 	}
