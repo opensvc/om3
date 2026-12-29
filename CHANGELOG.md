@@ -37,6 +37,21 @@ says the actions an upgrade needs under **Upgrade**.
   this name in 3.0.3 is renamed `post_action_status_timeout`: see
   Changed. What the status says at the deadline: see Fixed.
 
+* **`sync.lv` replicates a thin logical volume.** It takes a thin snapshot of
+  the volume and sends the peers the blocks changed since the last one they
+  received, as `sync.zfs` and `sync.btrfs` do of a dataset and a subvolume. A
+  peer receives a copy apart, and its volume is replaced once the copy is
+  complete: a sync cut before leaves the former copy usable. A failover and a
+  failback stay incremental. The nodes need the `thin_delta` and `thin_dump`
+  commands of the thin provisioning tools, and the volume exists on the peers, as
+  a `disk.lv` with a `thin_pool` makes it. The `sync.dds` of v2, for the thick
+  volumes, has no replacement.
+
+      [sync#1]
+      type = lv
+      src = {disk#1.vg}/{disk#1.name}
+      target = nodes
+
 ### Changed
 
 * **A drbd is standby by default.** Without `standby = true`, a stop took the

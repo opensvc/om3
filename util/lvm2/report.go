@@ -101,7 +101,32 @@ func reportArgs(args ...string) []string {
 	if capabilities.Has(JSONCapability) {
 		return append([]string{"--reportformat", "json"}, args...)
 	}
+	return TextReportArgs(args...)
+}
+
+// TextReportArgs returns the arguments args of a reporting command run on a
+// node whose lvm is not known, as a peer, following the ones of the format
+// ParseTextReport reads, which every version makes.
+func TextReportArgs(args ...string) []string {
 	return append([]string{"--noheadings", "--nameprefixes", "--config", textReportConfig}, args...)
+}
+
+// ParseTextReport returns the rows of a report made with TextReportArgs, by the
+// name of their fields in lowercase, as in the json report.
+func ParseTextReport(b []byte) ([]map[string]string, error) {
+	rows := make([]map[string]string, 0)
+	for _, line := range strings.Split(string(b), "\n") {
+		row := make(map[string]string)
+		for _, m := range prefixedFieldRegexp.FindAllStringSubmatch(line, -1) {
+			row[strings.ToLower(m[1])] = m[2]
+		}
+		if len(row) > 0 {
+			rows = append(rows, row)
+		} else if strings.TrimSpace(line) != "" {
+			return nil, fmt.Errorf("unexpected line in the lvm report: %q", line)
+		}
+	}
+	return rows, nil
 }
 
 // parseReport returns the data of a report of vgs, or of lvs, made with
@@ -117,19 +142,11 @@ func parseReport(b []byte) (ShowData, error) {
 	// The names of the fields are the ones of the json report, uppercase:
 	// the rows are decoded as its rows are. A row is both, its reader
 	// knowing which command it ran.
-	rows := make([]map[string]string, 0)
-	for _, line := range strings.Split(string(b), "\n") {
-		row := make(map[string]string)
-		for _, m := range prefixedFieldRegexp.FindAllStringSubmatch(line, -1) {
-			row[strings.ToLower(m[1])] = m[2]
-		}
-		if len(row) > 0 {
-			rows = append(rows, row)
-		} else if strings.TrimSpace(line) != "" {
-			return data, fmt.Errorf("unexpected line in the lvm report: %q", line)
-		}
+	rows, err := ParseTextReport(b)
+	if err != nil {
+		return data, err
 	}
-	b, err := json.Marshal(rows)
+	b, err = json.Marshal(rows)
 	if err != nil {
 		return data, err
 	}
