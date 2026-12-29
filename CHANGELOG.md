@@ -195,6 +195,13 @@ says the actions an upgrade needs under **Upgrade**.
   the cluster. This protects the data from an activation by mistake, not from a
   node still writing: that is what `scsireserv = true` does.
 
+* **The unprovision wipes a logical volume `volume_list` filters.** With
+  `volume_list` in `lvm.conf` accepting the volume groups tagged with the node
+  only, lvm did not activate the volume of a stopped instance, and said nothing.
+  The volume was removed unwiped, and the next one made on its extents could
+  find its filesystem or its drbd metadata. So was a thin snapshot, which lvm
+  makes with the activation skip flag.
+
 * **The provision of a drbd no longer fails with the clocks of the nodes a few
   seconds apart.** The node provisioning read the end of the allocation of its
   peers, 5 seconds, on its own clock.

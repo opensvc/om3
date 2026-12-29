@@ -58,6 +58,12 @@ type (
 	LVDriverWiper interface {
 		Wipe(context.Context) error
 	}
+	// LVDriverWipeActivater is implemented by the lv implementations whose
+	// activation may be filtered, and that can do without the filter to wipe
+	// a volume being removed.
+	LVDriverWipeActivater interface {
+		ActivateToWipe(context.Context) error
+	}
 	// LVDriverTailZeroer is implemented by the lv implementations that zero
 	// the end of a volume they made, where a volume made before on the
 	// same extents may have left metadata.
@@ -220,7 +226,11 @@ func (t *T) activateToWipe(ctx context.Context, lv LVDriver) {
 	if active, err := lv.IsActive(ctx); err != nil || active {
 		return
 	}
-	if err := lv.Activate(ctx); err != nil {
+	activate := lv.Activate
+	if lvi, ok := lv.(LVDriverWipeActivater); ok {
+		activate = lvi.ActivateToWipe
+	}
+	if err := activate(ctx); err != nil {
 		t.Log().Warnf("activate %s to wipe it: %s", lv.FQN(), err)
 	}
 }

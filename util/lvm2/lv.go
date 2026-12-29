@@ -116,6 +116,15 @@ func (t *LV) Activate(ctx context.Context) error {
 	return t.change(ctx, []string{"-ay"})
 }
 
+// ActivateToWipe activates the volume whatever volume_list in lvm.conf lets
+// this node activate, as the volumes of the groups tagged with the node, which
+// a stopped volume group is not, and whatever its activation skip flag. lvm
+// filters or skips an activation silently, with an exit code of 0. The
+// configuration given is for this command only.
+func (t *LV) ActivateToWipe(ctx context.Context) error {
+	return t.change(ctx, []string{"-ay", "-K", "--config", fmt.Sprintf(`activation/volume_list=["%s"]`, t.VGName)})
+}
+
 func (t *LV) Deactivate(ctx context.Context) error {
 	return t.change(ctx, []string{"-an"})
 }
