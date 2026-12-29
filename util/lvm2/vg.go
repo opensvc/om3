@@ -88,7 +88,9 @@ func (t *VG) ImportDevices(ctx context.Context) error {
 	cmd := command.New(
 		command.WithContext(ctx),
 		command.WithName("vgimportdevices"),
-		command.WithVarArgs(t.VGName),
+		// --foreign for a vg of another system id, which the start imports
+		// the devices of before it takes the vg.
+		command.WithVarArgs("--foreign", t.VGName),
 		command.WithLogger(t.Log()),
 		command.WithCommandLogLevel(zerolog.InfoLevel),
 		command.WithStdoutLogLevel(zerolog.InfoLevel),
@@ -98,8 +100,7 @@ func (t *VG) ImportDevices(ctx context.Context) error {
 	if pathErr, ok := err.(*os.PathError); ok && pathErr.Err == syscall.ENOENT {
 		return nil
 	}
-	sessioncache.Clear("vgs")
-	sessioncache.Clear("vgs-devices")
+	clearCache()
 	if cmd.ExitCode() != 0 {
 		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}
@@ -117,8 +118,7 @@ func (t *VG) change(ctx context.Context, args []string) error {
 		command.WithStderrLogLevel(zerolog.ErrorLevel),
 	)
 	cmd.Run()
-	sessioncache.Clear("vgs")
-	sessioncache.Clear("vgs-devices")
+	clearCache()
 	if cmd.ExitCode() != 0 {
 		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}
@@ -144,8 +144,7 @@ func (t *VG) DelTag(ctx context.Context, s string) error {
 		command.WithStderrLogLevel(zerolog.ErrorLevel),
 	)
 	cmd.Run()
-	sessioncache.Clear("vgs")
-	sessioncache.Clear("vgs-devices")
+	clearCache()
 	if cmd.ExitCode() != 0 {
 		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}
@@ -163,8 +162,7 @@ func (t *VG) AddTag(ctx context.Context, s string) error {
 		command.WithStderrLogLevel(zerolog.ErrorLevel),
 	)
 	cmd.Run()
-	sessioncache.Clear("vgs")
-	sessioncache.Clear("vgs-devices")
+	clearCache()
 	if cmd.ExitCode() != 0 {
 		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}
@@ -500,8 +498,7 @@ func (t *VG) Create(ctx context.Context, size string, pvs []string, options []st
 		command.WithStderrLogLevel(zerolog.ErrorLevel),
 	)
 	cmd.Run()
-	sessioncache.Clear("vgs")
-	sessioncache.Clear("vgs-devices")
+	clearCache()
 	if cmd.ExitCode() != 0 {
 		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}
@@ -523,8 +520,7 @@ func (t *VG) Remove(ctx context.Context, args []string) error {
 		command.WithStderrLogLevel(zerolog.ErrorLevel),
 	)
 	cmd.Run()
-	sessioncache.Clear("vgs")
-	sessioncache.Clear("vgs-devices")
+	clearCache()
 	if cmd.ExitCode() != 0 {
 		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}
@@ -552,8 +548,7 @@ func (t *VG) RemovePVs(ctx context.Context, pvs device.L) error {
 		command.WithStderrLogLevel(zerolog.ErrorLevel),
 	)
 	cmd.Run()
-	sessioncache.Clear("vgs")
-	sessioncache.Clear("vgs-devices")
+	clearCache()
 	if cmd.ExitCode() != 0 {
 		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}

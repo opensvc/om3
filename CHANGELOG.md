@@ -183,6 +183,18 @@ says the actions an upgrade needs under **Upgrade**.
   resource. Run `drbdadm dump-xml` on each node, and remove by hand the section,
   or the file, of the resource no longer provisioned that the error names.
 
+* **A volume group with an lvm system id fails over.** With `system_id_source`
+  set in `lvm.conf`, lvm gives a new volume group the id of the node creating
+  it, and hides it from the others: a `disk.vg` never started on another node,
+  and its unprovision by one said done, the volumes left on the disks. The start
+  now takes the group, its id becoming the one of the node, and the node it is
+  taken from can not activate it any more. So does the unprovision of a
+  resource with `shared = true`, unless a node still tags the group. A node
+  with no system id can not take a group having one: its status warns of it,
+  and its start is refused. Set `system_id_source = "uname"` on all the nodes of
+  the cluster. This protects the data from an activation by mistake, not from a
+  node still writing: that is what `scsireserv = true` does.
+
 * **The provision of a drbd no longer fails with the clocks of the nodes a few
   seconds apart.** The node provisioning read the end of the allocation of its
   peers, 5 seconds, on its own clock.

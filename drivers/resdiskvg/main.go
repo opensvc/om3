@@ -72,6 +72,15 @@ type (
 	VGDriverWiper interface {
 		Wipe(context.Context) error
 	}
+	// VGDriverSystemIDer is implemented by a volume group driver whose groups
+	// may belong to a node, which the others are refused until they take it.
+	VGDriverSystemIDer interface {
+		ForeignSystemID(context.Context) (string, error)
+		ForeignTags(context.Context) ([]string, error)
+		ForeignPVs(context.Context) (device.L, error)
+		CheckTakeSystemID(context.Context) error
+		TakeSystemID(context.Context) error
+	}
 	VGDriverImportDeviceser interface {
 		ImportDevices(context.Context) error
 	}
@@ -90,6 +99,9 @@ func (t *T) Start(ctx context.Context) error {
 	}
 	if !exists {
 		if err := lvm2.PVScan(t.Log()); err != nil {
+			return err
+		}
+		if err := takeSystemID(ctx, vg); err != nil {
 			return err
 		}
 	}
@@ -344,6 +356,9 @@ func (t *T) Status(ctx context.Context) status.T {
 		}
 		return status.Up
 	}
+	if blocker := t.StartBlocker(ctx); blocker != nil {
+		t.StatusLog().Warn("%s", blocker.Reason)
+	}
 	return status.Down
 }
 
@@ -414,6 +429,12 @@ func (t *T) ProvisionAsLeader(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if !exists && t.IsShared() {
+		// The start following the provision takes the vg.
+		if exists, err = isForeign(ctx, vg); err != nil {
+			return err
+		}
+	}
 	if exists {
 		t.Log().Infof("Volume group %s is already provisioned", vg.FQN())
 		return nil
@@ -427,6 +448,11 @@ func (t *T) ProvisionAsLeader(ctx context.Context) error {
 
 func (t *T) UnprovisionAsLeader(ctx context.Context) error {
 	vg := t.vg()
+	if t.IsShared() {
+		if err := TakeUnusedVG(ctx, vg); err != nil {
+			return err
+		}
+	}
 	exists, err := vg.Exists(ctx)
 	if err != nil {
 		return err
@@ -530,7 +556,7 @@ func (t *T) ReservableDevices(ctx context.Context) device.L {
 }
 
 func (t *T) SubDevices(ctx context.Context) device.L {
-	if l, err := t.vg().PVs(ctx); err != nil {
+	if l, err := pvsOf(ctx, t.vg()); err != nil {
 		t.Log().Tracef("%s", err)
 		return device.L{}
 	} else {

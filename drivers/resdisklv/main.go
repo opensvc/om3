@@ -12,6 +12,7 @@ import (
 	"github.com/opensvc/om3/v3/core/resource"
 	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/drivers/resdisk"
+	"github.com/opensvc/om3/v3/drivers/resdiskvg"
 	"github.com/opensvc/om3/v3/util/device"
 	"github.com/opensvc/om3/v3/util/lvm2"
 	"github.com/opensvc/om3/v3/util/sizeconv"
@@ -277,6 +278,13 @@ func isOriginType(s string) bool {
 
 func (t *T) UnprovisionAsLeader(ctx context.Context) error {
 	lv := t.lv()
+	if t.IsShared() {
+		// A vg left to the lvm system id of the node the instance last ran
+		// on hides its volumes: the lv would be left in the vg, unwiped.
+		if err := resdiskvg.TakeUnusedVG(ctx, lvm2.NewVG(t.VGName, lvm2.WithLogger(t.Log()))); err != nil {
+			return err
+		}
+	}
 	exists, err := lv.Exists(ctx)
 	if err != nil {
 		return err

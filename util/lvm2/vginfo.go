@@ -21,6 +21,10 @@ type (
 		PEStart   string `json:"pe_start"`
 		LVName    string `json:"lv_name"`
 		Devices   string `json:"devices"`
+
+		// VGSystemID is the lvm system id the group belongs to, empty for a
+		// group any node can use.
+		VGSystemID string `json:"vg_systemid"`
 	}
 )
 
