@@ -145,10 +145,12 @@ says the actions an upgrade needs under **Upgrade**.
   the same on every node.
   **Upgrade:** the start corrects the definition of a guest already defined, and
   the configuration of a `container.lxc` naming a `/dev/drbdN` as its root
-  filesystem or in a `lxc.mount.entry`. A guest whose definition still names a
-  drbd that is not of the object does not start. A guest running since before
-  the upgrade is not moved live to a node where its number is another drbd: stop
-  and start it first.
+  filesystem or in a `lxc.mount.entry`. The start fails when the `/dev/drbdN`
+  left there is not a drbd of the object, which has one it does not use, or is
+  one of its drbd on a node and another one on another node: name the drbd to use
+  by its `/dev/drbd/by-res` path. A guest running since before the upgrade is not
+  moved live to a node where its number is another drbd: stop and start it
+  first.
 
 * **The `fs.bind` and `fs.none` drivers are no longer reported unusable.**
   `config validate` warned of an "unusable driver on this node" for every

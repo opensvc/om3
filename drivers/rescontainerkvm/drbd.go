@@ -8,7 +8,6 @@ import (
 	"os"
 	"regexp"
 	"slices"
-	"strings"
 
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/drivers/rescontainer"
@@ -49,7 +48,7 @@ func hasDrbdMinor(disks []moveDisk) bool {
 // doDrbd names the drbd volumes of the object by their resource in the
 // definition file of the domain, which has the /dev/drbdN of a node when a
 // former agent wrote it, and refuses a definition left on the drbd of another
-// object.
+// object, or not telling which of the object it names.
 func (t *T) doDrbd(ctx context.Context) error {
 	disks, err := t.moveDisks()
 	if errors.Is(err, os.ErrNotExist) {
@@ -72,9 +71,10 @@ func (t *T) doDrbd(ctx context.Context) error {
 }
 
 func (t *T) doDrbdVolumes(disks []moveDisk, volumes []rescontainer.DrbdVolume) error {
-	paths, ambiguous := rescontainer.StableDrbdPaths(diskSources(disks), volumes)
-	for _, p := range ambiguous {
-		t.Log().Warnf("the definition of the guest names %s, one drbd of the service on a node and another one on another node: set the source of the disk to its /dev/drbd/by-res path with virsh edit %s", p, t.Name)
+	sources := diskSources(disks)
+	paths, ambiguous := rescontainer.StableDrbdPaths(sources, volumes)
+	if err := rescontainer.AmbiguousDrbdError(ambiguous, volumes); err != nil {
+		return t.drbdSourceError(err)
 	}
 	if len(paths) > 0 {
 		for from, to := range paths {
@@ -85,48 +85,20 @@ func (t *T) doDrbdVolumes(disks []moveDisk, volumes []rescontainer.DrbdVolume) e
 		}); err != nil {
 			return err
 		}
-		for i, d := range disks {
-			if p, ok := paths[d.Source]; ok {
-				disks[i].Source = p
+		for i, p := range sources {
+			if to, ok := paths[p]; ok {
+				sources[i] = to
 			}
 		}
 	}
-	return foreignDrbdError(t.Name, disks, volumes)
-}
-
-// foreignDrbdError says a disk is on a /dev/drbdN that is no volume of the
-// object, while the guest is not given one of these. A guest given all of them
-// may have been given by hand, too, a drbd om does not manage.
-func foreignDrbdError(name string, disks []moveDisk, volumes []rescontainer.DrbdVolume) error {
-	used := make(map[string]any)
-	for _, d := range disks {
-		if minor, ok := drbd.MinorOfPath(rescontainer.RealDevpath(d.Source)); ok {
-			used[minor] = nil
-		}
-	}
-	unused := make([]string, 0)
-	own := make(map[string]any)
-	for _, v := range volumes {
-		own[v.Minor] = nil
-		if _, ok := used[v.Minor]; !ok && !v.Held {
-			unused = append(unused, v.Path)
-		}
-	}
-	if len(unused) == 0 {
-		return nil
-	}
-	for _, d := range disks {
-		minor, ok := drbd.MinorOfPath(d.Source)
-		if !ok {
-			continue
-		}
-		if _, ok := own[minor]; ok {
-			continue
-		}
-		return fmt.Errorf("the definition of %s has its disk %s on %s, which is not a drbd of the service, and none on %s: set the source of the disk with virsh edit %s",
-			name, d.Target, d.Source, strings.Join(unused, ", "), name)
+	if err := rescontainer.ForeignDrbdError(sources, volumes); err != nil {
+		return t.drbdSourceError(err)
 	}
 	return nil
+}
+
+func (t *T) drbdSourceError(err error) error {
+	return fmt.Errorf("the source of a disk in the definition of %s: %w, with virsh edit %s", t.Name, err, t.Name)
 }
 
 // checkMoveDrbd refuses to move a guest whose definition names a drbd by a

@@ -45,6 +45,43 @@ lxc.uts.name = /dev/drbd990
 	assert.Equal(t, os.FileMode(0o640), info.Mode().Perm())
 }
 
+// A configuration left on the drbd of another object, or not telling which one
+// it names, is refused and left as it is.
+func TestDoDrbdVolumesRefused(t *testing.T) {
+	va := rescontainer.DrbdVolume{Path: "/dev/drbd/by-res/a/0", Minor: "996", Minors: []string{"990", "996"}}
+	vb := rescontainer.DrbdVolume{Path: "/dev/drbd/by-res/b/0", Minor: "990", Minors: []string{"991", "990"}}
+	held := va
+	held.Held = true
+	for name, tc := range map[string]struct {
+		source  string
+		volumes []rescontainer.DrbdVolume
+		refused string
+	}{
+		"of another object":           {"/dev/drbd980", []rescontainer.DrbdVolume{va}, "/dev/drbd980 is not a drbd of the service"},
+		"one or the other":            {"/dev/drbd990", []rescontainer.DrbdVolume{va, vb}, "among /dev/drbd/by-res/a/0, /dev/drbd/by-res/b/0"},
+		"its own is under a fs":       {"/dev/drbd980", []rescontainer.DrbdVolume{held}, ""},
+		"of a service with no drbd":   {"/dev/drbd980", nil, ""},
+		"by the name of its resource": {"/dev/drbd/by-res/other/0", []rescontainer.DrbdVolume{va}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := &T{Name: "ct1"}
+			r.SetLoggerForTest(plog.NewDefaultLogger())
+			b := []byte("lxc.rootfs.path = " + tc.source + "\n")
+			cf := filepath.Join(t.TempDir(), "config")
+			require.NoError(t, os.WriteFile(cf, b, 0o640))
+			err := r.doDrbdVolumes(cf, b, tc.volumes)
+			if tc.refused == "" {
+				assert.NoError(t, err)
+			} else {
+				assert.ErrorContains(t, err, tc.refused)
+			}
+			after, err := os.ReadFile(cf)
+			require.NoError(t, err)
+			assert.Equal(t, string(b), string(after))
+		})
+	}
+}
+
 func TestDrbdSourcesOfAFormerRootfs(t *testing.T) {
 	assert.Equal(t, []string{"/dev/drbd3", "/dev/drbd4"}, drbdSources([]byte("lxc.rootfs = /dev/drbd3\nlxc.rootfs.path = nbd:/dev/drbd4")))
 	assert.Empty(t, drbdSources([]byte("lxc.rootfs.path = dir:/srv/ct1\n")))

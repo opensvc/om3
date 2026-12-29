@@ -34,8 +34,9 @@ func drbdConfigOf(t *testing.T, from string) *drbd.Config {
 func TestDoDrbdVolumes(t *testing.T) {
 	saved := configDir
 	defer func() { configDir = saved }()
-	const a = "/dev/drbd/by-res/a/0"
+	const a, b = "/dev/drbd/by-res/a/0", "/dev/drbd/by-res/b/0"
 	va := rescontainer.DrbdVolume{Path: a, Minor: "996", Minors: []string{"990", "996"}}
+	vb := rescontainer.DrbdVolume{Path: b, Minor: "990", Minors: []string{"991", "990"}}
 	definition := func(p string) string {
 		return "<domain>\n  <devices>\n    <disk type='block' device='disk'>\n      <source dev='" + p + "' index='1'/>\n      <target dev='vda'/>\n    </disk>\n    <interface type='direct'><source dev='br0' mode='bridge'/></interface>\n  </devices>\n</domain>\n"
 	}
@@ -47,7 +48,8 @@ func TestDoDrbdVolumes(t *testing.T) {
 	}{
 		"written on this node": {"/dev/drbd996", []rescontainer.DrbdVolume{va}, a, ""},
 		"written on the peer":  {"/dev/drbd990", []rescontainer.DrbdVolume{va}, a, ""},
-		"no node has it so":    {"/dev/drbd980", []rescontainer.DrbdVolume{va}, "/dev/drbd980", "not a drbd of the service, and none on " + a},
+		"no node has it so":    {"/dev/drbd980", []rescontainer.DrbdVolume{va}, "/dev/drbd980", "/dev/drbd980 is not a drbd of the service, which does not use its own " + a},
+		"one or the other":     {"/dev/drbd990", []rescontainer.DrbdVolume{va, vb}, "/dev/drbd990", "among " + a + ", " + b},
 		"no drbd of its own":   {"/dev/drbd980", nil, "/dev/drbd980", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -67,14 +69,6 @@ func TestDoDrbdVolumes(t *testing.T) {
 			assert.Equal(t, definition(tc.want), string(b))
 		})
 	}
-}
-
-func TestForeignDrbdErrorOfADrbdTheServiceUses(t *testing.T) {
-	disks := []moveDisk{{Target: "vda", Source: "/dev/drbd980"}}
-	v := rescontainer.DrbdVolume{Path: "/dev/drbd996", Minor: "996"}
-	assert.Error(t, foreignDrbdError("vm1", disks, []rescontainer.DrbdVolume{v}))
-	v.Held = true
-	assert.NoError(t, foreignDrbdError("vm1", disks, []rescontainer.DrbdVolume{v}), "a filesystem of the service is on it")
 }
 
 func TestMoveDrbdError(t *testing.T) {

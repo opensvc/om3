@@ -9,7 +9,6 @@ import (
 
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/drivers/rescontainer"
-	"github.com/opensvc/om3/v3/util/drbd"
 )
 
 // drbdSourceRe matches the root filesystem, or the source of a mount, a line
@@ -39,7 +38,8 @@ func configWithDrbdPaths(b []byte, paths map[string]string) []byte {
 
 // doDrbd names the drbd volumes of the object by their resource in the
 // configuration file of the container, which the nodes may share, when it has
-// the /dev/drbdN they have on a node.
+// the /dev/drbdN they have on a node, and refuses a configuration left on the
+// drbd of another object, or not telling which of the object it names.
 func (t *T) doDrbd(ctx context.Context) error {
 	cf, err := t.configFile(ctx)
 	if errors.Is(err, errConfigFileNotFound) {
@@ -68,34 +68,30 @@ func (t *T) doDrbd(ctx context.Context) error {
 }
 
 func (t *T) doDrbdVolumes(cf string, b []byte, volumes []rescontainer.DrbdVolume) error {
-	paths, ambiguous := rescontainer.StableDrbdPaths(drbdSources(b), volumes)
-	for _, p := range ambiguous {
-		t.Log().Warnf("%s names %s, one drbd of the service on a node and another one on another node: name it by its /dev/drbd/by-res path", cf, p)
+	sources := drbdSources(b)
+	paths, ambiguous := rescontainer.StableDrbdPaths(sources, volumes)
+	if err := rescontainer.AmbiguousDrbdError(ambiguous, volumes); err != nil {
+		return fmt.Errorf("%s: %w", cf, err)
 	}
-	for _, p := range drbdSources(b) {
-		minor, _ := drbd.MinorOfPath(p)
-		if paths[p] == "" && !isOwnMinor(volumes, minor) {
-			t.Log().Warnf("%s names %s, which is not a drbd of the service", cf, p)
+	if len(paths) > 0 {
+		for from, to := range paths {
+			t.Log().Infof("replace %s by %s in %s", from, to, cf)
+		}
+		info, err := os.Stat(cf)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(cf, configWithDrbdPaths(b, paths), info.Mode()); err != nil {
+			return err
+		}
+		for i, p := range sources {
+			if to, ok := paths[p]; ok {
+				sources[i] = to
+			}
 		}
 	}
-	if len(paths) == 0 {
-		return nil
+	if err := rescontainer.ForeignDrbdError(sources, volumes); err != nil {
+		return fmt.Errorf("%s: %w", cf, err)
 	}
-	for from, to := range paths {
-		t.Log().Infof("replace %s by %s in %s", from, to, cf)
-	}
-	info, err := os.Stat(cf)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(cf, configWithDrbdPaths(b, paths), info.Mode())
-}
-
-func isOwnMinor(volumes []rescontainer.DrbdVolume, minor string) bool {
-	for _, v := range volumes {
-		if v.Minor == minor {
-			return true
-		}
-	}
-	return false
+	return nil
 }

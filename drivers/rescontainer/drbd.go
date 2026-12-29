@@ -2,8 +2,10 @@ package rescontainer
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/resource"
@@ -33,6 +35,12 @@ type DrbdVolume struct {
 	// Held says another resource of the object, as a filesystem, is on the
 	// volume: it is not given to a container.
 	Held bool
+}
+
+// canBe says a /dev/drbdN of this minor, in a container configuration written
+// on any node, can name the volume.
+func (t DrbdVolume) canBe(minor string) bool {
+	return t.Minor == minor || (!t.Held && slices.Contains(t.Minors, minor))
 }
 
 // DrbdVolumes returns the drbd volumes the resources expose, by themselves or
@@ -87,7 +95,7 @@ func DrbdVolumes(ctx context.Context, resources resource.Drivers, config *drbd.C
 // StableDrbdPaths returns, for the paths of a container configuration naming
 // a volume by the /dev/drbdN it has on a node, the path naming it on every
 // node, and the paths that can name several of the volumes, on one node or
-// another, which are left as they are.
+// another: see AmbiguousDrbdError.
 //
 // A path naming a volume on another node only may also be the one of a drbd om
 // does not manage. It is not replaced by a volume the configuration already
@@ -108,7 +116,7 @@ func StableDrbdPaths(paths []string, volumes []DrbdVolume) (map[string]string, [
 		}
 		candidates := make([]DrbdVolume, 0)
 		for _, v := range volumes {
-			if v.Minor == minor || (!v.Held && slices.Contains(v.Minors, minor)) {
+			if v.canBe(minor) {
 				candidates = append(candidates, v)
 			}
 		}
@@ -131,6 +139,61 @@ func StableDrbdPaths(paths []string, volumes []DrbdVolume) (map[string]string, [
 		}
 	}
 	return stable, ambiguous
+}
+
+// ForeignDrbdError says one of the paths of a container configuration, as they
+// are once the stable ones are written, is a /dev/drbdN that is no volume of
+// the object, while the container is not given one of these.
+//
+// A container given all of them may have been given by hand, too, a drbd om
+// does not manage. Its /dev/drbd/by-res link names the same resource on every
+// node, and is not questioned.
+func ForeignDrbdError(paths []string, volumes []DrbdVolume) error {
+	used := make(map[string]any)
+	for _, p := range paths {
+		if minor, ok := drbd.MinorOfPath(RealDevpath(p)); ok {
+			used[minor] = nil
+		}
+	}
+	own := make(map[string]any)
+	unused := make([]string, 0)
+	for _, v := range volumes {
+		own[v.Minor] = nil
+		if _, ok := used[v.Minor]; !ok && !v.Held && !slices.Contains(paths, v.Path) {
+			unused = append(unused, v.Path)
+		}
+	}
+	if len(unused) == 0 {
+		return nil
+	}
+	for _, p := range paths {
+		minor, ok := drbd.MinorOfPath(p)
+		if !ok {
+			continue
+		}
+		if _, ok := own[minor]; !ok {
+			return fmt.Errorf("%s is not a drbd of the service, which does not use its own %s: name the drbd to use by its /dev/drbd/by-res path", p, strings.Join(unused, ", "))
+		}
+	}
+	return nil
+}
+
+// AmbiguousDrbdError says a path of a container configuration is one volume of
+// the object on a node and another one on another node, nil for none: nothing
+// tells the node the configuration was written on.
+func AmbiguousDrbdError(ambiguous []string, volumes []DrbdVolume) error {
+	if len(ambiguous) == 0 {
+		return nil
+	}
+	p := ambiguous[0]
+	minor, _ := drbd.MinorOfPath(p)
+	candidates := make([]string, 0)
+	for _, v := range volumes {
+		if v.canBe(minor) {
+			candidates = append(candidates, v.Path)
+		}
+	}
+	return fmt.Errorf("%s is one drbd of the service on a node, and another one on another node: name the drbd to use by its /dev/drbd/by-res path, among %s", p, strings.Join(candidates, ", "))
 }
 
 // RealDevpath returns the device a path leads to, and the path itself when it
