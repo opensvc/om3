@@ -81,6 +81,11 @@ type (
 		CheckTakeSystemID(context.Context) error
 		TakeSystemID(context.Context) error
 	}
+	// VGDriverAutoActivationDisabler is implemented by a volume group driver
+	// the system may activate the groups of by itself, unless told not to.
+	VGDriverAutoActivationDisabler interface {
+		DisableAutoActivation(context.Context) error
+	}
 	VGDriverImportDeviceser interface {
 		ImportDevices(context.Context) error
 	}
@@ -441,8 +446,27 @@ func (t *T) ProvisionAsLeader(ctx context.Context) error {
 	}
 	if pvs, err := vpath.DevpathsOf(ctx, t.RID(), t.PVs, t.Path.Namespace, vpath.ResolverOf(t.GetObject())); err != nil {
 		return err
-	} else {
-		return vgi.Create(ctx, t.Size, pvs, t.Options)
+	} else if err := vgi.Create(ctx, t.Size, pvs, t.Options); err != nil {
+		return err
+	}
+	t.disableAutoActivation(ctx, vg)
+	return nil
+}
+
+// disableAutoActivation leaves to om the activation of the volume group just
+// made, but when the create options say who activates it: a group activated at
+// boot on a passive node, not tagged, is down for om, which does not deactivate
+// it. The group is usable without, so a failure is a warning.
+//
+// A group made before is left as it is, as the node may need at boot one of its
+// volumes, mounted from fstab.
+func (t *T) disableAutoActivation(ctx context.Context, vg VGDriver) {
+	i, ok := vg.(VGDriverAutoActivationDisabler)
+	if !ok || lvm2.SetsAutoActivation(t.Options) {
+		return
+	}
+	if err := i.DisableAutoActivation(ctx); err != nil {
+		t.Log().Warnf("vg %s may be activated at boot: %s", vg.FQN(), err)
 	}
 }
 

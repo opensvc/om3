@@ -1,1 +1,4 @@
 The `vgcreate` options to use upon vg provisioning.
+
+The volume group is made with `--setautoactivation n`, where lvm knows it, so the
+system does not activate it at boot. Set `--setautoactivation y` here to let it.

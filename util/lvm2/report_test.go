@@ -71,20 +71,19 @@ func TestParseReport(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestMakesJSONReports(t *testing.T) {
-	for v, want := range map[string]bool{
-		"  LVM version:     2.03.16(2) (2022-05-18)\n  Library version: 1.02.185": true,
-		"  LVM version:     2.02.187(2)-RHEL7 (2020-03-24)":                       true,
-		"  LVM version:     2.02.158(2) (2016-06-25)":                             true,
-		"  LVM version:     2.02.133(2) (2015-10-30)":                             false,
-		"  LVM version:     2.02.98(2) (2012-10-15)":                              false,
+func TestVersionCapabilities(t *testing.T) {
+	for v, want := range map[string][]string{
+		"  LVM version:     2.03.16(2) (2022-05-18)\n  Library version: 1.02.185": {JSONCapability, AutoActivationCapability},
+		"  LVM version:     2.03.12(2) (2021-05-07)":                              {JSONCapability, AutoActivationCapability},
+		"  LVM version:     2.03.07(2) (2019-11-30)":                              {JSONCapability},
+		"  LVM version:     2.02.187(2)-RHEL7 (2020-03-24)":                       {JSONCapability},
+		"  LVM version:     2.02.158(2) (2016-06-25)":                             {JSONCapability},
+		"  LVM version:     2.02.133(2) (2015-10-30)":                             nil,
+		"  LVM version:     2.02.98(2) (2012-10-15)":                              nil,
+		"": nil,
 	} {
-		got, err := makesJSONReports(v)
-		require.NoError(t, err)
-		require.Equal(t, want, got, v)
+		require.Equal(t, want, versionCapabilities(v), v)
 	}
-	_, err := makesJSONReports("")
-	require.Error(t, err)
 }
 
 // lvchange before 2.02.99 has no -K, and exits with 3: the volume is
@@ -146,4 +145,24 @@ func TestReportArgs(t *testing.T) {
 func TestImportDevicesWithoutTheCommand(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	require.NoError(t, NewVG("data", WithLogger(plog.NewDefaultLogger())).importDevices(context.Background()))
+}
+
+// A lvm not known to have the property is not asked to change it.
+func TestDisableAutoActivation(t *testing.T) {
+	dir := t.TempDir()
+	calls := filepath.Join(dir, "calls")
+	for _, name := range []string{"vgchange", "lvchange"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\necho \"$0 $*\" >>"+calls+"\n"), 0755))
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	disable := func() string {
+		require.NoError(t, NewVG("data", WithLogger(plog.NewDefaultLogger())).DisableAutoActivation(context.Background()))
+		require.NoError(t, NewLV("data", "lv1").DisableAutoActivation(context.Background()))
+		b, _ := os.ReadFile(calls)
+		return string(b)
+	}
+	scanLVMVersion(t, "2.02.187(2)-RHEL7 (2020-03-24)")
+	require.Empty(t, disable())
+	scanLVMVersion(t, "2.03.16(2) (2022-05-18)")
+	require.Equal(t, dir+"/vgchange --setautoactivation n data\n"+dir+"/lvchange --setautoactivation n data/lv1\n", disable())
 }

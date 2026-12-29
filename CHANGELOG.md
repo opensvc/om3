@@ -107,6 +107,18 @@ says the actions an upgrade needs under **Upgrade**.
   that the daemon and the scheduler run included: a small value set for
   the old meaning now cuts every status evaluation that takes longer.
 
+* **The volume groups and the logical volumes a provision makes are not activated
+  at boot.** lvm activated them by itself on every node seeing their disks, with
+  no `auto_activation_volume_list` in `lvm.conf`. On a passive node, om read the
+  volume group down, as not tagged, and left its volumes active. The provision
+  now sets `--setautoactivation n` on them, on the nodes with the new
+  `node.x.lvm2.autoactivation` capability, lvm 2.03.12 and later. Say
+  `--setautoactivation y` in the `options` or `create_options` keyword to keep
+  the activation at boot. The volumes left by the delete of an object are not
+  activated at boot either. The volume groups and the logical volumes made
+  before are not changed: run `vgchange --setautoactivation n <vg>` on the ones
+  the node does not need at boot.
+
 ### Fixed
 
 * **A hard affinity reads an instance up with standby resources as up**, and a

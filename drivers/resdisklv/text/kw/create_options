@@ -2,3 +2,6 @@ Additional options to pass to the logical volume create command (`lvcreate` or
 `vxassist`, depending on the driver).
 
 The `size` and `name` are managed natively.
+
+The volume is made with `--setautoactivation n`, where lvm knows it, so the
+system does not activate it at boot. Set `--setautoactivation y` here to let it.

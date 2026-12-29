@@ -24,6 +24,14 @@ const (
 	// jsonReportVersion is the first lvm version making json reports.
 	jsonReportVersion = "2.02.158"
 
+	// AutoActivationCapability says the lvm of the node knows the volume
+	// groups and the logical volumes it must not activate by itself.
+	AutoActivationCapability = "node.x.lvm2.autoactivation"
+
+	// autoActivationVersion is the first lvm version with
+	// --setautoactivation.
+	autoActivationVersion = "2.03.12"
+
 	// exitInvalidCommandLine is the exit code of a lvm command given an
 	// option it does not know.
 	exitInvalidCommandLine = 3
@@ -58,20 +66,26 @@ func capabilitiesScanner(ctx context.Context) ([]string, error) {
 	// The exit code tells the device-mapper driver of the kernel, asked its
 	// version too, does not answer.
 	_ = cmd.Run()
-	if ok, err := makesJSONReports(string(cmd.Stdout())); err != nil || !ok {
-		return nil, nil
-	}
-	return []string{JSONCapability}, nil
+	return versionCapabilities(string(cmd.Stdout())), nil
 }
 
-// makesJSONReports says the lvm printing the version output s knows
-// --reportformat.
-func makesJSONReports(s string) (bool, error) {
+// versionCapabilities returns the capabilities of the lvm printing the version
+// output s, none when it says no version.
+func versionCapabilities(s string) []string {
 	m := versionRegexp.FindStringSubmatch(s)
 	if m == nil {
-		return false, fmt.Errorf("no lvm version in %q", s)
+		return nil
 	}
-	return versioncmp.AtLeast(m[1], jsonReportVersion)
+	var l []string
+	for _, c := range []struct{ name, since string }{
+		{JSONCapability, jsonReportVersion},
+		{AutoActivationCapability, autoActivationVersion},
+	} {
+		if ok, err := versioncmp.AtLeast(m[1], c.since); err == nil && ok {
+			l = append(l, c.name)
+		}
+	}
+	return l
 }
 
 // reportArgs returns the arguments args of a reporting command, as vgs and

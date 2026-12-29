@@ -64,6 +64,11 @@ type (
 	LVDriverWipeActivater interface {
 		ActivateToWipe(context.Context) error
 	}
+	// LVDriverAutoActivationDisabler is implemented by the lv
+	// implementations the system may activate by itself, unless told not to.
+	LVDriverAutoActivationDisabler interface {
+		DisableAutoActivation(context.Context) error
+	}
 	// LVDriverTailZeroer is implemented by the lv implementations that zero
 	// the end of a volume they made, where a volume made before on the
 	// same extents may have left metadata.
@@ -215,7 +220,21 @@ func (t *T) ProvisionAsLeader(ctx context.Context) error {
 			return nil
 		}
 	})
+	t.disableAutoActivation(ctx, lv)
 	return t.blankTail(ctx, lv)
+}
+
+// disableAutoActivation leaves to om the activation of the volume just made,
+// but when the create options say who activates it. The volume is usable
+// without, so a failure is a warning.
+func (t *T) disableAutoActivation(ctx context.Context, lv LVDriver) {
+	lvi, ok := lv.(LVDriverAutoActivationDisabler)
+	if !ok || lvm2.SetsAutoActivation(t.CreateOptions) {
+		return
+	}
+	if err := lvi.DisableAutoActivation(ctx); err != nil {
+		t.Log().Warnf("%s may be activated at boot: %s", lv.FQN(), err)
+	}
 }
 
 // activateToWipe activates the volume of a stopped instance, so the wipe

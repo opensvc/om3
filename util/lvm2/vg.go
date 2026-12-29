@@ -12,6 +12,7 @@ import (
 
 	"github.com/rs/zerolog"
 
+	"github.com/opensvc/om3/v3/util/capabilities"
 	"github.com/opensvc/om3/v3/util/command"
 	"github.com/opensvc/om3/v3/util/device"
 	"github.com/opensvc/om3/v3/util/file"
@@ -507,6 +508,17 @@ func (t *VG) Create(ctx context.Context, size string, pvs []string, options []st
 		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
 	}
 	return nil
+}
+
+// DisableAutoActivation tells lvm not to activate the volumes of the group by
+// itself, at boot or when their devices appear. An activation by om, a direct
+// one, is not concerned. A lvm knowing no such property leaves the group as it
+// is, and may activate it, as auto_activation_volume_list in lvm.conf allows.
+func (t *VG) DisableAutoActivation(ctx context.Context) error {
+	if !capabilities.Has(AutoActivationCapability) {
+		return nil
+	}
+	return t.change(ctx, []string{"--setautoactivation", "n"})
 }
 
 func (t *VG) Wipe() error {

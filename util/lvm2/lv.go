@@ -116,6 +116,25 @@ func (t *LV) Activate(ctx context.Context) error {
 	return t.change(ctx, []string{"-ay"})
 }
 
+// DisableAutoActivation tells lvm not to activate the volume by itself, as the
+// DisableAutoActivation of a volume group does. lvcreate refuses the option for
+// the raid and the thin volumes, the pools and the snapshots, which lvchange
+// takes: it is for a volume made already.
+func (t *LV) DisableAutoActivation(ctx context.Context) error {
+	if !capabilities.Has(AutoActivationCapability) {
+		return nil
+	}
+	return t.change(ctx, []string{"--setautoactivation", "n"})
+}
+
+// SetsAutoActivation says the vgcreate or lvcreate options args choose the
+// activation by lvm itself, which is then not to be changed.
+func SetsAutoActivation(args []string) bool {
+	return slices.ContainsFunc(args, func(s string) bool {
+		return s == "--setautoactivation" || strings.HasPrefix(s, "--setautoactivation=")
+	})
+}
+
 // ActivateToWipe activates the volume whatever volume_list in lvm.conf lets
 // this node activate, as the volumes of the groups tagged with the node, which
 // a stopped volume group is not, and whatever its activation skip flag. lvm
