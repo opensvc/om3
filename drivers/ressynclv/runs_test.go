@@ -35,6 +35,13 @@ type (
 		// "".
 		nodes map[string]map[string]*fakeVolume
 
+		// shared are the nodes the volume group of the local node is the
+		// one of.
+		shared map[string]bool
+
+		// failTake has takeRun fail once the snapshot is made.
+		failTake bool
+
 		// used are the nodes the destination volume is in use on.
 		used map[string]bool
 
@@ -120,6 +127,13 @@ func (c *fakeCluster) listRuns(_ context.Context, nodename string, l location) (
 	return runsOf(c.volumes(nodename), c.t.runPrefix(l.lv)), nil
 }
 
+func (c *fakeCluster) checkPeer(_ context.Context, nodename string, _, dst location) error {
+	if c.shared[nodename] {
+		return fmt.Errorf("volume group %s is shared", dst.vg)
+	}
+	return nil
+}
+
 func (c *fakeCluster) takeRun(ctx context.Context, l location, name string) (run, error) {
 	m := c.node("")
 	head, ok := m[l.lv]
@@ -128,6 +142,9 @@ func (c *fakeCluster) takeRun(ctx context.Context, l location, name string) (run
 	}
 	v := c.newVolume(head.content, true)
 	m[c.t.runPrefix(l.lv)+name] = v
+	if c.failTake {
+		return run{Name: name}, errors.New("snapshot not listed")
+	}
 	return run{Name: name, ThinID: v.thinID}, nil
 }
 
@@ -481,6 +498,22 @@ func TestAFailedInstallKeepsTheRunReceivedAsTheBase(t *testing.T) {
 	c.used["b"] = true
 	require.Error(t, c.sync(modeIncr, now.Add(3*time.Minute), "b"))
 	require.ErrorIs(t, c.sync(modeIncr, now.Add(2*time.Hour), "b"), errStranded, "max_lag_age counts the failed installs")
+}
+
+// A peer whose volume group is the one of the source lists the run the source
+// just took: taken for one received and not installed, the volume of the source,
+// in use, would be replaced.
+func TestAPeerSharingTheVolumeGroupIsLeftAlone(t *testing.T) {
+	c := newFakeCluster(newTestT(t))
+	c.write("", "v1")
+	c.shared = map[string]bool{"b": true}
+	c.nodes["b"] = c.node("")
+	head := c.node("")["data"]
+	for _, mode := range []modeT{modeIncr, modeFull} {
+		require.ErrorContains(t, c.sync(mode, time.Now(), "b"), "is shared")
+		require.Same(t, head, c.node("")["data"])
+		require.Empty(t, c.sends)
+	}
 }
 
 func TestRunNames(t *testing.T) {

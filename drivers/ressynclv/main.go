@@ -83,16 +83,6 @@ const (
 	lockName = "sync"
 )
 
-// SyncsTo implements resource.PeerSyncer.
-func (t *T) SyncsTo(nodename string) bool {
-	return slices.Contains(t.GetTargetPeernames(t.Target, t.Nodes, t.DRPNodes), nodename)
-}
-
-// SyncSource implements resource.PeerSyncer.
-func (t *T) SyncSource() string {
-	return t.Src
-}
-
 func New() resource.Driver {
 	return &T{}
 }
@@ -169,6 +159,14 @@ func (t *T) lockAndSync(ctx context.Context, mode modeT) error {
 		defer cancelTimeout()
 	}
 	return t.lockedSync(ctx, mode, target)
+}
+
+// FinalSyncsTo implements resource.FinalSyncer: a thin volume is sent from a
+// snapshot, which its pool takes whether the volume is active or not. The
+// volume group has to be up still once the instance is stopped, as it is on
+// the peers, to receive: a standby resource, or a group om does not drive.
+func (t *T) FinalSyncsTo(nodename string) bool {
+	return slices.Contains(t.GetTargetPeernames(t.Target, t.Nodes, t.DRPNodes), nodename)
 }
 
 // plan returns the peers an update or a full sends to, none when it sends
@@ -282,9 +280,19 @@ func (t *T) PrepareSync(ctx context.Context) (func() error, error) {
 }
 
 // takeRun takes a run of the source volume now.
+//
+// One the snapshot was asked of but not confirmed is deleted: left as the newest
+// run of the resource, the next sync would read it as received from another
+// source, and forget what this node knows of its peers.
 func (t *T) takeRun(ctx context.Context) (run, time.Time, error) {
 	now := time.Now()
 	r, err := t.ops.takeRun(ctx, t.src, newRunName(now, newRunID()))
+	if err != nil && r.Name != "" {
+		if e := t.deleteRun(context.WithoutCancel(ctx), r); e != nil {
+			err = errors.Join(err, fmt.Errorf("delete the run %s: %w", r.Name, e))
+		}
+		r = run{}
+	}
 	return r, now, err
 }
 
@@ -439,14 +447,15 @@ func (t *T) Status(ctx context.Context) status.T {
 	}
 	state := t.StatusLastSync(nodenames, !isSourceNode)
 	if isSourceNode {
-		state.Add(t.statusStranded(nodenames))
+		state.Add(t.statusStranded(ctx, nodenames))
 	}
 	return state
 }
 
 // statusStranded warns about the peers the source can send no increment to
-// until an administrator asks a full copy for them.
-func (t *T) statusStranded(nodenames []string) status.T {
+// until an administrator asks a full copy for them. What this node knew of them
+// before another one was the source says nothing of them now.
+func (t *T) statusStranded(ctx context.Context, nodenames []string) status.T {
 	state, err := t.loadSyncState()
 	if err != nil {
 		t.StatusLog().Error("%s", err)
@@ -458,10 +467,30 @@ func (t *T) statusStranded(nodenames []string) status.T {
 		if !ok || st.StrandedAt.IsZero() {
 			continue
 		}
+		if t.isStale(ctx, state) {
+			return status.Undef
+		}
 		t.StatusLog().Warn("%s: not synced since %s: %s: run '%s'", nodename, st.StrandedAt.Format(time.RFC3339), st.StrandedReason, t.fullCommand(nodename))
 		result.Add(status.Warn)
 	}
 	return result
+}
+
+// isStale says another node was the source since the last sync of this one, the
+// newest run being one it sent. The run of a sync in progress is newer too, its
+// state saved at the end, and a doubt keeps the state.
+func (t *T) isStale(ctx context.Context, state syncState) bool {
+	if l, err := t.Running(); err != nil || len(l) > 0 {
+		return false
+	}
+	if err := t.parse(); err != nil {
+		return false
+	}
+	runs, err := t.ops.listRuns(ctx, "", t.src)
+	if err != nil {
+		return false
+	}
+	return len(runs) == 0 || runs[len(runs)-1].Name != state.LastRun
 }
 
 // Label implements Label from resource.Driver interface,

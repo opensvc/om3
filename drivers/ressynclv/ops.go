@@ -244,16 +244,29 @@ func (v volume) isOpen() bool {
 	return v.attrAt(int(lvm2.LVAttrIndexDeviceOpen)) == 'o'
 }
 
+// vgUUID is the uuid of the volume group of the volumes, "" when it has none.
+func (m volumes) vgUUID() string {
+	for _, v := range m {
+		return v.vgUUID
+	}
+	return ""
+}
+
 // thin returns the volume of the name, which has to be a thin one.
 func (m volumes) thin(l location) (volume, error) {
 	v, ok := m[l.lv]
 	if !ok {
 		return v, fmt.Errorf("no volume %s", l)
 	}
-	if !v.isThin() {
-		return v, fmt.Errorf("%s is a %s volume, not a thin one, the only ones whose changes lvm tells", l, v.segType)
+	return v, v.checkThin(l)
+}
+
+// checkThin returns an error when the volume, the one of l, is not a thin one.
+func (v volume) checkThin(l location) error {
+	if v.isThin() {
+		return nil
 	}
-	return v, nil
+	return fmt.Errorf("%s is a %s volume, not a thin one, the only ones whose changes lvm tells", l, v.segType)
 }
 
 // runsOf returns the runs, oldest first, among the volumes named with prefix. A
@@ -290,6 +303,32 @@ func (o *execOps) listRuns(ctx context.Context, nodename string, l location) ([]
 	return runsOf(m, o.t.runPrefix(l.lv)), nil
 }
 
+func (o *execOps) checkPeer(ctx context.Context, nodename string, src, dst location) error {
+	if o.t.isLocal(nodename) {
+		return nil
+	}
+	srcVolumes, err := o.list(ctx, "", src.vg)
+	if err != nil {
+		return err
+	}
+	dstVolumes, err := o.list(ctx, nodename, dst.vg)
+	if err != nil {
+		return err
+	}
+	return sharedGroupError(srcVolumes, dstVolumes, dst)
+}
+
+// sharedGroupError returns an error when the volume group of dst, on a peer, is
+// the one of the source. Whatever the volume, the peer can not tell the ones in
+// use on another node, and would replace them.
+func sharedGroupError(srcVolumes, dstVolumes volumes, dst location) error {
+	uuid := srcVolumes.vgUUID()
+	if uuid == "" || uuid != dstVolumes.vgUUID() {
+		return nil
+	}
+	return fmt.Errorf("the volume group %s is the one of the source, shared with this node, which needs no copy: a clone of its disks takes another uuid with vgchange -u", dst.vg)
+}
+
 // takeRun snapshots the volume. The activation of a snapshot is skipped, but
 // where a sync asks it: a boot leaves the runs alone.
 //
@@ -312,23 +351,23 @@ func (o *execOps) takeRun(ctx context.Context, l location, name string) (run, er
 	lv := o.t.runPrefix(l.lv) + name
 	o.t.Log().Infof("snapshot %s in %s", l, lv)
 	if _, err := o.t.run(ctx, "", shJoin("lvcreate", "--yes", "-s", "-ky", "-pr", "-n", lv, l.String())); err != nil {
-		return run{}, err
+		return run{Name: name}, err
 	}
 	if !head.isActive() {
 		// The volume of a stopped source has no device to tell its origin,
 		// its snapshot has one once activated.
 		if err := o.refuseExternalOriginOfRun(ctx, l, l.sibling(lv)); err != nil {
-			return run{}, errors.Join(err, o.deleteVolume(context.WithoutCancel(ctx), l.sibling(lv)))
+			return run{Name: name}, err
 		}
 	}
 	runs, err := o.listRuns(ctx, "", l)
 	if err != nil {
-		return run{}, err
+		return run{Name: name}, err
 	}
 	if r, ok := findRun(runs, name); ok {
 		return r, nil
 	}
-	return run{}, fmt.Errorf("the snapshot %s taken is not listed", lv)
+	return run{Name: name}, fmt.Errorf("the snapshot %s taken is not listed", lv)
 }
 
 // refuseExternalOrigin returns an error when the active volume l has an external
@@ -355,17 +394,6 @@ func (o *execOps) refuseExternalOriginOfRun(ctx context.Context, l, lv location)
 	if err := o.refuseExternalOrigin(ctx, lv); err != nil {
 		return fmt.Errorf("snapshot of %s: %w", l, err)
 	}
-	return nil
-}
-
-// deleteVolume removes a volume of this node, activated by a sync or not.
-func (o *execOps) deleteVolume(ctx context.Context, l location) error {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if _, err := o.t.run(ctx, "", shJoin("lvremove", "-f", l.String())); err != nil {
-		return err
-	}
-	o.active = slices.DeleteFunc(o.active, func(other location) bool { return other == l })
 	return nil
 }
 
@@ -553,7 +581,7 @@ func (o *execOps) send(ctx context.Context, nodename string, src location, r run
 		return err
 	}
 	prefix := o.t.runPrefix(dst.lv)
-	pool, err := receivingPool(srcVolumes, dstVolumes, src, dst, prefix, from)
+	pool, err := receivingPool(srcVolumes, dstVolumes, dst, prefix, from)
 	if err != nil {
 		return err
 	}
@@ -600,8 +628,8 @@ func (o *execOps) send(ctx context.Context, nodename string, src location, r run
 }
 
 // receivingPool returns the thin pool of dst, once checked that a copy of the
-// volume from of src can be received there.
-func receivingPool(srcVolumes, dstVolumes volumes, src, dst location, prefix string, from volume) (volume, error) {
+// volume from can be received there.
+func receivingPool(srcVolumes, dstVolumes volumes, dst location, prefix string, from volume) (volume, error) {
 	head, err := dstVolumes.thin(dst)
 	if err != nil {
 		// A sync cut as it replaced the volume left none, but its runs.
@@ -614,9 +642,6 @@ func receivingPool(srcVolumes, dstVolumes volumes, src, dst location, prefix str
 	} else if head.isOpen() {
 		// Refused before the transfer: each one would leave a run there.
 		return volume{}, inUseError(dst)
-	}
-	if srcVolume, ok := srcVolumes[src.lv]; ok && src == dst && srcVolume.vgUUID == head.vgUUID {
-		return volume{}, fmt.Errorf("%s is the source volume itself: its volume group is shared", dst)
 	}
 	pool, ok := dstVolumes[head.pool]
 	if !ok || pool.chunk <= 0 {
@@ -838,21 +863,30 @@ func inUseError(l location) error {
 //
 // lvm refuses to deactivate a volume in use, so one opened since it was listed
 // is not replaced either.
+//
+// An install cut between its two renames left the volume under its old name: it
+// is given back its name first, to be replaced as any other, its tags read and
+// nothing removed before the copy is made.
 func installScript(m volumes, l location, prefix string, r run) (string, error) {
+	staged := l.sibling(prefix + stagedHeadName)
+	old := l.sibling(prefix + oldHeadName)
+	lines := []string{"set -e"}
 	head, exists := m[l.lv]
+	_, isOldLeft := m[old.lv]
+	if !exists && isOldLeft {
+		lines = append(lines, shJoin("lvrename", l.vg, old.lv, l.lv))
+		head, exists, isOldLeft = m[old.lv], true, false
+	}
 	if exists {
-		if _, err := m.thin(l); err != nil {
+		if err := head.checkThin(l); err != nil {
 			return "", err
 		}
 		if head.isOpen() {
 			return "", inUseError(l)
 		}
 	}
-	staged := l.sibling(prefix + stagedHeadName)
-	old := l.sibling(prefix + oldHeadName)
-	lines := []string{"set -e"}
 	for _, left := range []location{staged, old} {
-		if _, ok := m[left.lv]; ok {
+		if _, ok := m[left.lv]; ok && (left != old || isOldLeft) {
 			lines = append(lines, shJoin("lvremove", "-f", left.String()))
 		}
 	}
@@ -904,8 +938,17 @@ func (o *execOps) deleteRuns(ctx context.Context, nodename string, l location, k
 	for _, name := range names {
 		args = append(args, l.sibling(name).String())
 	}
-	_, err = o.t.run(ctx, nodename, shJoin(args...))
-	return err
+	if _, err := o.t.run(ctx, nodename, shJoin(args...)); err != nil {
+		return err
+	}
+	if o.t.isLocal(nodename) {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		o.active = slices.DeleteFunc(o.active, func(other location) bool {
+			return other.vg == l.vg && slices.Contains(names, other.lv)
+		})
+	}
+	return nil
 }
 
 // deletedVolumes returns the names of the volumes the syncs made, but the runs

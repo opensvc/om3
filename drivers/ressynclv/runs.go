@@ -104,7 +104,12 @@ type (
 		// listRuns lists the runs of the volume, oldest first.
 		listRuns(ctx context.Context, nodename string, l location) ([]run, error)
 
-		// takeRun takes the run of the name of the volume.
+		// checkPeer returns an error when the volume of nodename can not
+		// be a copy, its volume group being the one of the source.
+		checkPeer(ctx context.Context, nodename string, src, dst location) error
+
+		// takeRun takes the run of the name of the volume. An error comes
+		// with the name of a run that may exist, for the caller to delete.
 		takeRun(ctx context.Context, l location, name string) (run, error)
 
 		// send makes of the run r of src the same run of dst on nodename,
@@ -311,6 +316,12 @@ func (t *T) lagExcess(now time.Time, st peerState) string {
 // syncPeer sends r, the run this sync took, to nodename, and updates its
 // state. local are the runs of this node, r included.
 func (t *T) syncPeer(ctx context.Context, mode modeT, nodename string, local []run, r run, st *peerState, now time.Time) error {
+	// Before its runs are read: the ones of a shared volume group are those
+	// of the source, whose volume an install would replace, in use there.
+	if err := t.ops.checkPeer(ctx, nodename, t.src, t.dst); err != nil {
+		st.failed(now)
+		return fmt.Errorf("%s: %w", nodename, err)
+	}
 	if mode == modeFull {
 		return t.syncPeerFull(ctx, nodename, r, st, now)
 	}

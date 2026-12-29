@@ -113,7 +113,7 @@ func TestPlanTransfer(t *testing.T) {
 }
 
 func TestReceivingPool(t *testing.T) {
-	src, dst := location{vg: "vg1", lv: "data"}, location{vg: "vg1", lv: "data"}
+	dst := location{vg: "vg1", lv: "data"}
 	prefix := "data_osync_sync.1_"
 	srcVolumes := testVolumes(t)
 	from := srcVolumes[prefix+"20260102T150405.000000Z.0a0a0a0a"]
@@ -131,33 +131,25 @@ func TestReceivingPool(t *testing.T) {
 		}
 		return m
 	}
-	pool, err := receivingPool(srcVolumes, peer(nil), src, dst, prefix, from)
+	pool, err := receivingPool(srcVolumes, peer(nil), dst, prefix, from)
 	require.NoError(t, err)
 	require.Equal(t, "tp", pool.name)
-
-	shared := peer(func(m volumes) {
-		v := m["data"]
-		v.vgUUID = "u1"
-		m["data"] = v
-	})
-	_, err = receivingPool(srcVolumes, shared, src, dst, prefix, from)
-	require.ErrorContains(t, err, "is the source volume itself")
 
 	_, err = receivingPool(srcVolumes, peer(func(m volumes) {
 		v := m["data"]
 		v.attr = "Vwi-aotz--"
 		m["data"] = v
-	}), src, dst, prefix, from)
+	}), dst, prefix, from)
 	require.ErrorContains(t, err, "is in use", "refused before the transfer")
 
-	pool, err = receivingPool(srcVolumes, peer(func(m volumes) { delete(m, "data") }), src, dst, prefix, from)
+	pool, err = receivingPool(srcVolumes, peer(func(m volumes) { delete(m, "data") }), dst, prefix, from)
 	require.NoError(t, err, "the volume is lost, not the runs")
 	require.Equal(t, "tp", pool.name)
 
-	_, err = receivingPool(srcVolumes, volumes{"tp": pool}, src, dst, prefix, from)
+	_, err = receivingPool(srcVolumes, volumes{"tp": pool}, dst, prefix, from)
 	require.ErrorContains(t, err, "provision the thin volume")
 
-	_, err = receivingPool(srcVolumes, peer(func(m volumes) { m["data"] = m["thick"] }), src, dst, prefix, from)
+	_, err = receivingPool(srcVolumes, peer(func(m volumes) { m["data"] = m["thick"] }), dst, prefix, from)
 	require.ErrorContains(t, err, "is a linear volume")
 
 	notZeroed := func(chunk int64) func(volumes) {
@@ -167,10 +159,24 @@ func TestReceivingPool(t *testing.T) {
 			m["tp"] = v
 		}
 	}
-	_, err = receivingPool(srcVolumes, peer(notZeroed(2*kib64)), src, dst, prefix, from)
+	_, err = receivingPool(srcVolumes, peer(notZeroed(2*kib64)), dst, prefix, from)
 	require.ErrorContains(t, err, "does not zero its new blocks")
-	_, err = receivingPool(srcVolumes, peer(notZeroed(kib64)), src, dst, prefix, from)
+	_, err = receivingPool(srcVolumes, peer(notZeroed(kib64)), dst, prefix, from)
 	require.NoError(t, err, "a block sent fills the ones of the peer")
+}
+
+// A peer of the volume group of the source lists the volumes of the source.
+func TestSharedGroupError(t *testing.T) {
+	src, peer := testVolumes(t), testVolumes(t)
+	for _, lv := range []string{"data", "other"} {
+		require.ErrorContains(t, sharedGroupError(src, peer, location{vg: "vg1", lv: lv}), "is the one of the source")
+	}
+	for name, v := range peer {
+		v.vgUUID = "u2"
+		peer[name] = v
+	}
+	require.NoError(t, sharedGroupError(src, peer, location{vg: "vg1", lv: "data"}))
+	require.NoError(t, sharedGroupError(volumes{}, volumes{}, location{vg: "vg1", lv: "data"}))
 }
 
 func TestInstallScript(t *testing.T) {
@@ -199,10 +205,25 @@ func TestInstallScript(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, s, "'-ay'")
 
+	left := m["data"]
 	delete(m, "data")
 	s, err = installScript(m, l, prefix, r)
 	require.NoError(t, err)
 	require.True(t, strings.HasSuffix(s, "'lvrename' 'vg1' 'data_osync_sync.1_head' 'data'"))
+
+	// An install cut between its two renames.
+	m[prefix+oldHeadName] = left
+	s, err = installScript(m, l, prefix, r)
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(s, "set -e\n'lvrename' 'vg1' 'data_osync_sync.1_old' 'data'\n'lvcreate'"), "back before the copy is made: %s", s)
+	require.Contains(t, s, "'--addtag' 'a' '--addtag' 'b'", "with its tags")
+	require.Equal(t, 1, strings.Count(s, "lvremove"))
+	require.True(t, strings.HasSuffix(s, "'lvremove' '-f' 'vg1/data_osync_sync.1_old'"), "removed last")
+
+	m["data"] = left
+	s, err = installScript(m, l, prefix, r)
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(s, "set -e\n'lvremove' '-f' 'vg1/data_osync_sync.1_old'"), "one an install cut later left")
 
 	m["data"] = m["thick"]
 	_, err = installScript(m, l, prefix, r)

@@ -50,6 +50,7 @@ var (
 			Attr:       "Target",
 			Candidates: []string{"nodes", "drpnodes", "local"},
 			Converter:  converters.List,
+			Example:    "nodes",
 			Option:     "target",
 			Group:      ressync.GroupEndpoints.ID,
 			Required:   true,

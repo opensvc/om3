@@ -14,6 +14,7 @@ import (
 	"github.com/opensvc/om3/v3/core/actioncontext"
 	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/resource"
+	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/util/hostname"
 	"github.com/opensvc/om3/v3/util/plog"
 )
@@ -141,4 +142,53 @@ func TestPrepareSyncTakesNothingWithNoPeer(t *testing.T) {
 	assert.Nil(t, release)
 	assert.Nil(t, o.prepared)
 	assert.Empty(t, c.runNames(""))
+}
+
+// A switch sends the last writes of a volume its stop deactivated, which the
+// resource says it can: taken for the replication of files read through a mount
+// point, it would be skipped, and the destination would start without them.
+func TestIsAFinalSyncer(t *testing.T) {
+	o := newTestT(t)
+	o.Nodes = []string{hostname.Hostname(), "n2"}
+	o.DRPNodes = []string{"n3"}
+	require.Implements(t, (*resource.FinalSyncer)(nil), o)
+	assert.NotImplements(t, (*resource.PeerSyncer)(nil), o)
+	assert.True(t, o.FinalSyncsTo("n2"))
+	assert.False(t, o.FinalSyncsTo("n3"), "not a target")
+}
+
+// TestAFailedTakeRunLeavesNoRun pins that a snapshot made but not confirmed is
+// deleted, so what this node knows of its peers is not forgotten.
+func TestAFailedTakeRunLeavesNoRun(t *testing.T) {
+	ctx := prepareContext()
+	o, c := newPreparingT(t)
+	t0 := time.Date(2026, 10, 9, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, c.sync(modeIncr, t0, "b"))
+	names := c.runNames("")
+
+	c.failTake = true
+	_, err := o.PrepareSync(ctx)
+	require.ErrorContains(t, err, "not listed")
+	assert.Equal(t, names, c.runNames(""))
+}
+
+// TestStatusStrandedIgnoresAStaleState pins that a peer stranded before another
+// node was the source is not warned about: the next sync forgets it was.
+func TestStatusStrandedIgnoresAStaleState(t *testing.T) {
+	ctx := context.Background()
+	o, c := newPreparingT(t)
+	t0 := time.Date(2026, 10, 9, 10, 0, 0, 0, time.UTC)
+	require.NoError(t, c.sync(modeIncr, t0, "b"))
+	state := c.state
+	state.Peers["b"] = peerState{StrandedAt: t0, StrandedReason: "lagging"}
+	require.NoError(t, o.saveSyncState(state))
+	assert.Equal(t, status.Warn, o.statusStranded(ctx, []string{"b"}))
+
+	require.NoError(t, c.sync(modeIncr, t0.Add(time.Hour), "c"))
+	assert.Equal(t, status.Undef, o.statusStranded(ctx, []string{"b"}), "another node sent the newest run")
+
+	done, err := o.StartRun()
+	require.NoError(t, err)
+	assert.Equal(t, status.Warn, o.statusStranded(ctx, []string{"b"}), "a sync in progress, its state not saved yet")
+	done()
 }

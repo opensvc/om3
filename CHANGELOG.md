@@ -42,7 +42,9 @@ says the actions an upgrade needs under **Upgrade**.
   received, as `sync.zfs` and `sync.btrfs` do of a dataset and a subvolume. A
   peer receives a copy apart, and its volume is replaced once the copy is
   complete: a sync cut before leaves the former copy usable. A failover and a
-  failback stay incremental. The nodes need the `thin_delta` and `thin_dump`
+  failback stay incremental, and a switch sends the last writes before the
+  destination starts. A volume group shared by the nodes needs no copy, and is
+  refused. The nodes need the `thin_delta` and `thin_dump`
   commands of the thin provisioning tools, and the volume exists on the peers, as
   a `disk.lv` with a `thin_pool` makes it. The `sync.dds` of v2, for the thick
   volumes, has no replacement.
