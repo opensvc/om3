@@ -195,7 +195,7 @@ func (t *T) evalLate(ctx context.Context, st *drbd.Status) {
 		t.lateSources = notInSync(st, says.late)
 		isSure = err == nil && len(says.silent) == 0
 	}
-	rec := nextLate(prev, st, t.lateSources, time.Now())
+	rec := nextLate(prev, st, t.lateSources, t.isAlone(), time.Now())
 	// A record not readable is made again from what is seen now, once the
 	// peers all say: removed before, a start would find no record, and
 	// promote a replica it does not know late.
@@ -230,7 +230,11 @@ func notInSync(st *drbd.Status, l []string) []string {
 // as one of them may have writes the others miss, or with the primary, which
 // has the data in use. Another secondary may miss them too. The node promoted
 // is the one the data is replicated from, its replica no longer late.
-func nextLate(prev *lateRecord, st *drbd.Status, sources []string, now time.Time) *lateRecord {
+//
+// isAlone says the object has no other node: the ones that said it are removed,
+// and so are the writes they had. The connections do not tell it: a down the
+// kernel refused has deleted them all, and left the disk up to date.
+func nextLate(prev *lateRecord, st *drbd.Status, sources []string, isAlone bool, now time.Time) *lateRecord {
 	if st != nil && st.Role == "Primary" {
 		return nil
 	}
@@ -245,6 +249,9 @@ func nextLate(prev *lateRecord, st *drbd.Status, sources []string, now time.Time
 		}
 		return rec
 	}
+	if prev != nil && len(prev.Sources) > 0 && isAlone {
+		return nil
+	}
 	if prev == nil || st == nil {
 		return prev
 	}
@@ -257,6 +264,11 @@ func nextLate(prev *lateRecord, st *drbd.Status, sources []string, now time.Time
 		return nil
 	}
 	return prev
+}
+
+// isAlone says the object has no other node than this one.
+func (t *T) isAlone() bool {
+	return len(t.Nodes) == 1 && t.Nodes[0] == hostname.Hostname()
 }
 
 // sourcesLeft returns the nodes of l the replica of this node is still to be
@@ -341,6 +353,9 @@ func (t *T) waitNotLate(ctx context.Context, dev DRBDDriver) error {
 		if st.IsInSync() && len(st.Connections) > 0 {
 			// A drbd with no connection is in sync with nobody, as one
 			// of a single node, or one whose peers were removed.
+			return nil
+		}
+		if t.isAlone() {
 			return nil
 		}
 		l, recErr, err := t.lateFrom(ctx)

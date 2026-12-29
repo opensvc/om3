@@ -21,6 +21,7 @@ import (
 	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/util/drbd"
+	"github.com/opensvc/om3/v3/util/hostname"
 	"github.com/opensvc/om3/v3/util/plog"
 )
 
@@ -123,7 +124,34 @@ func TestNextLate(t *testing.T) {
 		"promoted, it is the reference":   {fromN1, lateStatus("Primary", "UpToDate", n1Cut), nil, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
-			require.Equal(t, tc.want, nextLate(tc.prev, tc.st, tc.sources, now))
+			require.Equal(t, tc.want, nextLate(tc.prev, tc.st, tc.sources, false, now))
+		})
+	}
+}
+
+// The writes of the nodes removed from the object are gone with them, once no
+// other is left to have them. No connection does not say so: a down the kernel
+// refused leaves none, and the disk up to date.
+func TestNextLateAlone(t *testing.T) {
+	now := time.Now()
+	fromN1 := &lateRecord{Since: now.Add(-time.Hour), Sources: []string{"n1"}}
+	local := &lateRecord{Since: now.Add(-time.Hour)}
+	noConn := lateStatus("Secondary", "UpToDate")
+	for name, tc := range map[string]struct {
+		prev    *lateRecord
+		st      *drbd.Status
+		isAlone bool
+		want    *lateRecord
+	}{
+		"alone":                             {fromN1, noConn, true, nil},
+		"alone, down":                       {fromN1, nil, true, nil},
+		"alone, its own disk was late":      {local, noConn, true, local},
+		"alone, its own disk is late":       {fromN1, lateStatus("Secondary", "Inconsistent"), true, fromN1},
+		"other nodes, a down refused":       {fromN1, noConn, false, fromN1},
+		"the source removed, the other cut": {fromN1, lateStatus("Secondary", "UpToDate", lateConn("n3", "Unknown", "Connecting", "DUnknown", 0)), false, fromN1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, tc.want, nextLate(tc.prev, tc.st, nil, tc.isAlone, now))
 		})
 	}
 }
@@ -183,6 +211,20 @@ func TestAMoveWaitsForThePeerToHoldTheWrites(t *testing.T) {
 		err := drv.waitPeerInSync(ctx, &startDRBD{statuses: []*drbd.Status{syncing}}, "n2")
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 	})
+}
+
+// The late record of nodes removed since does not block the last one.
+func TestTheLastNodeStarts(t *testing.T) {
+	orig := askPeers
+	t.Cleanup(func() { askPeers = orig })
+	askPeers = func(context.Context, naming.Path, string, string) (peerSayings, error) {
+		return peerSayings{}, &net.OpError{Op: "dial", Net: "unix", Err: syscall.ECONNREFUSED}
+	}
+	drv := &T{Res: "r", Nodes: []string{hostname.Hostname()}}
+	require.NoError(t, drv.SetRID("disk#1"))
+	drv.SetObject(lateObject{varDir: t.TempDir()})
+	require.NoError(t, drv.saveLate(&lateRecord{Since: time.Now(), Sources: []string{"n1"}}))
+	require.NoError(t, drv.waitNotLate(context.Background(), &startDRBD{statuses: []*drbd.Status{lateStatus("Secondary", "UpToDate")}}))
 }
 
 func TestPeerSayings(t *testing.T) {
