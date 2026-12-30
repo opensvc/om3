@@ -14,9 +14,9 @@ import (
 )
 
 // setPartitionedR2 replaces symrdf by a script telling a R2 device group cut
-// from its R1, whose failover exits with exitCode, and returns the file the
+// from its R1, on the array symID, whose failover exits with exitCode, and returns the file the
 // script lists the failovers in.
-func setPartitionedR2(t *testing.T, exitCode int) string {
+func setPartitionedR2(t *testing.T, symID string, exitCode int) string {
 	t.Helper()
 	dir := t.TempDir()
 	calls := filepath.Join(dir, "failovers")
@@ -24,7 +24,7 @@ func setPartitionedR2(t *testing.T, exitCode int) string {
 	require.NoError(t, os.WriteFile(script, []byte(fmt.Sprintf(`#!/bin/sh
 case " $* " in
 *" query "*)
-	echo '<SymCLI_ML><DG><DG_Info><name>dg1</name><type>RDF2</type></DG_Info></DG></SymCLI_ML>'
+	echo '<SymCLI_ML><DG><DG_Info><name>dg1</name><type>RDF2</type><symid>%s</symid></DG_Info></DG></SymCLI_ML>'
 	;;
 *" verify "*"-partitioned "*)
 	;;
@@ -39,7 +39,7 @@ case " $* " in
 	echo '<SymCLI_ML></SymCLI_ML>'
 	;;
 esac
-`, calls, exitCode)), 0755))
+`, symID, calls, exitCode)), 0755))
 	prevSymrdf, prevSyminq, prevSymdg := symrdf, syminq, symdg
 	symrdf, syminq, symdg = script, script, script
 	t.Cleanup(func() { symrdf, syminq, symdg = prevSymrdf, prevSyminq, prevSymdg })
@@ -55,7 +55,7 @@ func TestStartOfAPartitionedR2TellsTheFailureOfItsFailover(t *testing.T) {
 	} {
 		for _, exitCode := range []int{0, 3} {
 			t.Run(fmt.Sprintf("%s failover exit %d", name, exitCode), func(t *testing.T) {
-				calls := setPartitionedR2(t, exitCode)
+				calls := setPartitionedR2(t, "000000000193", exitCode)
 				drv := newDriver()
 				drv.SymDG = "dg1"
 				err := drv.Start(context.Background())
@@ -68,4 +68,13 @@ func TestStartOfAPartitionedR2TellsTheFailureOfItsFailover(t *testing.T) {
 			})
 		}
 	}
+}
+
+// The array is what tells the devices to set read-write after the failover, so
+// the start fails before it, not after.
+func TestStartWithNoArrayToldFailsBeforeTheFailover(t *testing.T) {
+	calls := setPartitionedR2(t, "", 0)
+	drv := &T{SymDG: "dg1", SymID: "000000000193", Nodes: []string{hostname.Hostname()}}
+	assert.ErrorContains(t, drv.Start(context.Background()), "does not tell the array")
+	assert.NoFileExists(t, calls)
 }

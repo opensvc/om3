@@ -109,7 +109,6 @@ type (
 	}
 	XDGListLDDG struct {
 		XMLName xml.Name            `xml:"DG"`
-		SymID   string              `xml:"DG_Info>symid"`
 		Devices []XDGListLDDGDevice `xml:"Device"`
 	}
 	XDGListLDDGDevice struct {
@@ -323,7 +322,11 @@ func (t *T) Provisioned(ctx context.Context) (provisioned.T, error) {
 	return provisioned.NotApplicable, nil
 }
 
-func (t *T) listPD(ctx context.Context) ([]string, error) {
+// listPD returns the paths of the devices of the group on the array symID, as
+// symcli says it. The arrays number their devices apart, so a path of another
+// array, or of a disk with no array told, is not one of the group even if the
+// device numbers match.
+func (t *T) listPD(ctx context.Context, symID string) ([]string, error) {
 	l := make([]string, 0)
 	m, err := t.getInquiriesByDevName(ctx)
 	if err != nil {
@@ -349,13 +352,9 @@ func (t *T) listPD(ctx context.Context) ([]string, error) {
 	for _, dev := range head.DG.Devices {
 		name := strings.TrimLeft(dev.DevInfo.DevName, "0")
 		for _, inq := range m[name] {
-			// The arrays number their devices apart. The id of the one of
-			// the group is compared as symcli says it, in both outputs: the
-			// symid keyword may be written shorter.
-			if head.DG.SymID != "" && inq.SymID != "" && inq.SymID != head.DG.SymID {
-				continue
+			if inq.SymID == symID {
+				l = append(l, inq.PDName)
 			}
-			l = append(l, inq.PDName)
 		}
 	}
 	return l, nil
@@ -387,11 +386,11 @@ func (t *T) getInquiriesByDevName(ctx context.Context) (map[string][]XInqIdentif
 	return m, nil
 }
 
-func (t *T) promoteRW(ctx context.Context) error {
+func (t *T) promoteRW(ctx context.Context, symID string) error {
 	if runtime.GOOS != "linux" {
 		return nil
 	}
-	devs, err := t.listPD(ctx)
+	devs, err := t.listPD(ctx, symID)
 	if err != nil {
 		return err
 	}
@@ -972,6 +971,12 @@ func (t *T) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if dg.DGInfo.SymID == "" {
+		// Said before the array is changed: the devices to set read-write
+		// are the ones of this array. The symid keyword does not replace
+		// it, as it may be written shorter.
+		return fmt.Errorf("symrdf does not tell the array of the dg %s", t.SymDG)
+	}
 	switch {
 	case slices.Contains(t.DRPNodes, localhost):
 		switch dg.DGInfo.Type {
@@ -1032,7 +1037,7 @@ func (t *T) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return t.promoteRW(ctx)
+	return t.promoteRW(ctx, dg.DGInfo.SymID)
 }
 
 // ingestDG imports the device group of the file path, received from a peer, in

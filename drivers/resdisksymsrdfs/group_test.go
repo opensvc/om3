@@ -44,35 +44,37 @@ func setCommand(t *testing.T, name *string, body string) {
 // a free text.
 func TestTheDevicesOfTheGroupAreTheirPaths(t *testing.T) {
 	setCommand(t, &syminq, "cat <<EOF\n"+`<SymCLI_ML>
-<Inquiry><Dev_Info><pd_name>/dev/mapper/a</pd_name><dev_name>003AD</dev_name><dev_ident_name>DATA</dev_ident_name></Dev_Info></Inquiry>
-<Inquiry><Dev_Info><pd_name>/dev/sdq</pd_name><dev_name>003AD</dev_name><dev_ident_name>DATA</dev_ident_name></Dev_Info></Inquiry>
-<Inquiry><Dev_Info><pd_name>/dev/sdz</pd_name><dev_name>00001</dev_name><dev_ident_name>OTHER</dev_ident_name></Dev_Info></Inquiry>
+<Inquiry><Dev_Info><pd_name>/dev/mapper/a</pd_name><dev_name>003AD</dev_name><symid>000000000193</symid><dev_ident_name>DATA</dev_ident_name></Dev_Info></Inquiry>
+<Inquiry><Dev_Info><pd_name>/dev/sdq</pd_name><dev_name>003AD</dev_name><symid>000000000193</symid><dev_ident_name>DATA</dev_ident_name></Dev_Info></Inquiry>
+<Inquiry><Dev_Info><pd_name>/dev/sdz</pd_name><dev_name>00001</dev_name><symid>000000000193</symid><dev_ident_name>OTHER</dev_ident_name></Dev_Info></Inquiry>
 </SymCLI_ML>`+"\nEOF\n")
 	wd, err := os.Getwd()
 	require.NoError(t, err)
 	setCommand(t, &symdg, "cat "+filepath.Join(wd, "testdata/symdg_x_list_ld")+"\n")
-	l, err := (&T{SymDG: "DG1"}).listPD(context.Background())
+	l, err := (&T{SymDG: "DG1"}).listPD(context.Background(), "000000000193")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"/dev/mapper/a", "/dev/sdq"}, l)
 
 	// The list is read when the command says a failure with no error text.
 	setCommand(t, &symdg, "cat "+filepath.Join(wd, "testdata/symdg_x_list_ld")+"\nexit 1\n")
-	l, err = (&T{SymDG: "DG1"}).listPD(context.Background())
+	l, err = (&T{SymDG: "DG1"}).listPD(context.Background(), "000000000193")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"/dev/mapper/a", "/dev/sdq"}, l)
 }
 
 // Two arrays may have a device of the same number: the start sets the one of the
-// array of the group read-write, however the symid keyword is written.
+// array of the group read-write, however the symid keyword is written. A disk
+// with no array told is left alone too.
 func TestTheDevicesOfAnotherArrayAreNotTheOnesOfTheGroup(t *testing.T) {
 	setCommand(t, &syminq, "cat <<EOF\n"+`<SymCLI_ML>
 <Inquiry><Dev_Info><pd_name>/dev/mapper/b</pd_name><dev_name>003AD</dev_name><symid>000000000197</symid></Dev_Info></Inquiry>
+<Inquiry><Dev_Info><pd_name>/dev/mapper/c</pd_name><dev_name>003AD</dev_name></Dev_Info></Inquiry>
 <Inquiry><Dev_Info><pd_name>/dev/mapper/a</pd_name><dev_name>003AD</dev_name><symid>000000000193</symid></Dev_Info></Inquiry>
 </SymCLI_ML>`+"\nEOF\n")
 	wd, err := os.Getwd()
 	require.NoError(t, err)
 	setCommand(t, &symdg, "cat "+filepath.Join(wd, "testdata/symdg_x_list_ld")+"\n")
-	l, err := (&T{SymDG: "DG1", SymID: "193"}).listPD(context.Background())
+	l, err := (&T{SymDG: "DG1", SymID: "193"}).listPD(context.Background(), "000000000193")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"/dev/mapper/a"}, l)
 }
