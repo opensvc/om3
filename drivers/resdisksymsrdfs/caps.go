@@ -1,4 +1,4 @@
-package ressyncsymsrdfs
+package resdisksymsrdfs
 
 import (
 	"context"
@@ -12,10 +12,9 @@ func init() {
 }
 
 func capabilitiesScanner(ctx context.Context) ([]string, error) {
-	baseCap := drvID.Cap()
 	l := make([]string, 0)
-	if _, err := exec.LookPath("symdg"); err == nil {
-		l = append(l, baseCap)
+	if _, err := exec.LookPath(symdg); err == nil {
+		l = append(l, drvID.Cap(), altDrvID.Cap())
 	}
 	return l, nil
 }

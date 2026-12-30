@@ -9,7 +9,7 @@ import (
 )
 
 var (
-	reElement *regexp.Regexp = regexp.MustCompile(`([\w#.-_]+)(\([\w\s,]+\)|)`)
+	reElement *regexp.Regexp = regexp.MustCompile(`([\w#.-_]+)(\([\w\s,/]+\)|)`)
 )
 
 type (

@@ -136,9 +136,38 @@ says the actions an upgrade needs under **Upgrade**.
   object are not activated at boot either. The volume groups and the logical
   volumes made before are not changed: run `vgchange --setautoactivation n <vg>`
   on the ones the node does not need at boot.
+* **`sync.symsrdfs` becomes `disk.symsrdfs`.** A SRDF failover makes the disks
+  of the service writable, as the ones of `disk.hp3par` and `disk.xp8` do. The
+  three start before the other disks whatever their name and subset, and stop
+  after them: the SRDF failover ran after the filesystems, on volumes still
+  write protected, and the two others in the order of the names. The status of
+  the resource is `n/a`, with a warning when the pairs are not synchronized: up
+  on both nodes, it said nothing of the active one. The former name still works,
+  with the same start order.
+
+  **Upgrade:** a requirement on the resource, as `start_requires = sync#1(up)`,
+  is never met any more: remove it before the upgrade, the start order makes it
+  useless. `om <path> config migrate` renames the resources, `sync#1` to
+  `disk#1` or to a free name, and the references to them, once all the nodes are
+  upgraded, and adds `n/a` to the requirements left. Then change the commands run with `--rid sync#1`, and run
+  `om <path> instance update` on the active node, for the peers to receive the
+  device group.
 
 ### Fixed
 
+* **The update of a SRDF resource reaches the peers.** It failed on the map of
+  the volume identifiers, which it opened read-only, so the peers never imported
+  the device group of the active node, and a device added to the group was not
+  failed over. The `schedule` keyword of the resource runs that update, as v2
+  did, and was ignored. A peer replaces the group it has, and imports it back
+  when the new one is refused.
+* **The start of a SRDF resource sets its multipath devices read-write.** It
+  looked for them by the identifier of the devices in place of their path, and
+  found none.
+* **A requirement takes the `n/a` state**, as `start_requires = disk#1(n/a)`,
+  which was read as a requirement on a resource named `n/a`.
+* **The status of a SRDF resource says the state of the pairs**, which was
+  empty, and its label no longer swaps the array and the device group.
 * **A hard affinity reads an instance up with standby resources as up**, and a
   hard anti affinity one on standby as not running, whether the status is read
   from the cache or evaluated by the start.

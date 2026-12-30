@@ -152,7 +152,22 @@ func (t *CmdObjectConfigMigrate) migrate(c *client.T, p naming.Path, prefix stri
 	if !ok {
 		return false, fmt.Errorf("%s: a %s has no configuration to migrate", p, p.Kind)
 	}
-	m := object.MigrationRulesOf(p.Kind).Apply(configurer.Config())
+	rules := object.MigrationRulesOf(p.Kind)
+	m := rules.Apply(configurer.Config())
+	if m.Compat > 0 {
+		// What the rules write is read by the agents of that level: the
+		// other rules apply alone while a node runs an older one.
+		behind, err := nodesBehindCompat(c, m.Compat)
+		if err != nil {
+			return false, err
+		}
+		if len(behind) > 0 {
+			m = rules.ApplyUpTo(configurer.Config(), m.Compat-1)
+			for _, s := range m.Waiting {
+				fmt.Printf("%s%s: upgrade %s, and migrate again\n", prefix, s, strings.Join(behind, ", "))
+			}
+		}
+	}
 	sets, unsets, deletes, ok := showMigration(prefix, m)
 	if !ok || t.DryRun {
 		return ok, nil

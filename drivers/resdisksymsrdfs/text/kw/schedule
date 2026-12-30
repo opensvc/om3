@@ -1,0 +1,6 @@
+When the node running the instance sends its peers the definition of the
+device group, for each to import. A device added to the group is failed over
+by a peer only once the peer imported it: run `om <path> instance update` to
+not wait for the schedule.
+
+See `usr/share/doc/opensvc/schedule` for the schedule syntax reference.

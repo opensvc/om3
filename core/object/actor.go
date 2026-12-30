@@ -240,6 +240,10 @@ func (t *actor) ResourceSets() resourceset.L {
 			t.log.Tracef("%s", err)
 		}
 	}
+	beforeDisks := resourceset.BeforeDisks()
+	beforeDisks.ResourceLister = t
+	beforeDisks.SetLogger(t.log)
+	l = append(l, beforeDisks)
 	sort.Sort(l)
 	return l
 }

@@ -1,0 +1,2 @@
+Not used. The replication is synchronous: the resource warns as soon as the
+pairs are not synchronized.

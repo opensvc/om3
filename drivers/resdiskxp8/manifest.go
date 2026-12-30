@@ -82,9 +82,9 @@ func (t *T) DriverID() driver.ID {
 	return drvID
 }
 
-func (t *T) BeforeGroup() driver.Group {
-	return driver.GroupDisk
-}
+// StartsBeforeDisks implements resource.BeforeDisker: the disks are write
+// protected until the takeover.
+func (t *T) StartsBeforeDisks() {}
 
 func init() {
 	driver.Register(drvID, New)

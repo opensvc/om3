@@ -22,3 +22,12 @@ func TestRIDs(t *testing.T) {
 	assert.Equal(t, []string{"ip#0", "fs#0", "app#1"}, RIDs("ip#0 fs#0(down,stdby down) app#1(up) ip#0"))
 	assert.Nil(t, RIDs(""))
 }
+
+// A state is written as the status shows it, n/a too.
+func TestARequirementTakesTheNotApplicableState(t *testing.T) {
+	o := New("disk#1(up,n/a) fs#1(n/a)")
+	assert.Equal(t, 2, len(o.Requirements()))
+	assert.Equal(t, status.List(status.Up, status.NotApplicable), o.Requirements()["disk#1"])
+	assert.Equal(t, status.List(status.NotApplicable), o.Requirements()["fs#1"])
+	assert.Equal(t, []string{"disk#1", "fs#1"}, RIDs("disk#1(up,n/a) fs#1(n/a)"))
+}

@@ -1,7 +1,8 @@
-package ressyncsymsrdfs
+package resdisksymsrdfs
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"encoding/xml"
@@ -71,6 +72,7 @@ type (
 	XInqIdentifierDeviceNameInquiryDevInfo struct {
 		XMLName      xml.Name `xml:"Dev_Info"`
 		SymID        string   `xml:"symid"`
+		PDName       string   `xml:"pd_name"`
 		DevName      string   `xml:"dev_name"`
 		DevIdentName string   `xml:"dev_ident_name"`
 	}
@@ -302,7 +304,7 @@ func (t XRDFQueryDG) PairState() string {
 	m := make(map[string]any)
 	var state string
 	for _, rdfPair := range t.RDFPairs {
-		state := fmt.Sprintf("%s/%s", rdfPair.Mode, rdfPair.PairState)
+		state = fmt.Sprintf("%s/%s", rdfPair.Mode, rdfPair.PairState)
 		m[state] = nil
 	}
 	if len(m) == 1 {
@@ -373,11 +375,7 @@ func (t *T) getPDNameByDevNameMap(ctx context.Context) (map[string][]string, err
 	}
 	for _, inq := range head.Inquiries {
 		name := strings.TrimLeft(inq.DevInfo.DevName, "0")
-		if l, ok := m[name]; ok {
-			m[name] = append(l, inq.DevInfo.DevIdentName)
-		} else {
-			m[name] = []string{inq.DevInfo.DevIdentName}
-		}
+		m[name] = append(m[name], inq.DevInfo.PDName)
 	}
 	return m, nil
 }
@@ -439,21 +437,47 @@ func (t *T) getSymIDFromExport(filename string) (string, error) {
 	return words[wordCount-1], nil
 }
 
+// Status is n/a, with a warning when the pairs are not in sync, as the ones of
+// the other array replications: the volumes are the same on both sides, and
+// say nothing of which node runs the instance.
 func (t *T) Status(ctx context.Context) status.T {
 	dg, err := t.dg()
 	if err != nil {
 		t.StatusLog().Warn("%s", err)
-		return status.Warn
+		return status.NotApplicable
 	}
 	t.StatusLog().Info("current state %s", dg.PairState())
-	if t.isSynchronousAndSynchronized() {
-		return status.Up
+	if !t.isSynchronousAndSynchronized() {
+		t.StatusLog().Warn("expecting Synchronous/Synchronized")
 	}
-	t.StatusLog().Warn("expecting Synchronous/Synchronized")
-	return status.Warn
+	return status.NotApplicable
 }
 
+// StartsBeforeDisks implements resource.BeforeDisker: the disks of a R2 are
+// write protected until the failover.
+func (t *T) StartsBeforeDisks() {}
+
+// ScheduleOptions schedules the updates, on the node running the instance.
+func (t *T) ScheduleOptions() resource.ScheduleOptions {
+	return resource.ScheduleOptions{
+		Action:                   "update",
+		Option:                   "schedule",
+		Base:                     "",
+		RequireReplicationSource: true,
+		Require:                  t.UpdateRequires,
+		Log:                      t.LogRuns,
+	}
+}
+
+// Update sends the peers the definition of the device group, for each to
+// import: the one of its array is what its start fails over.
 func (t *T) Update(ctx context.Context) error {
+	if v, reason := t.IsInstanceSufficientlyStarted(ctx); !v {
+		return fmt.Errorf("the instance is not sufficiently started (%s). refuse to replace the device group of the peers", reason)
+	}
+	if err := os.MkdirAll(t.VarDir(), 0755); err != nil {
+		return err
+	}
 	if err := t.updateRDFDGExport(); err != nil {
 		return err
 	}
@@ -472,9 +496,9 @@ func (t *T) Update(ctx context.Context) error {
 func (t *T) Ingest(ctx context.Context) error {
 	switch {
 	case t.SymID == t.getSymIDFromExportSafe(t.dgLocalFilename()):
-		return t.dgImport(t.dgLocalFilename())
+		return t.ingestDG(t.dgLocalFilename())
 	case t.SymID == t.getSymIDFromExportSafe(t.dgRDFFilename()):
-		return t.dgImport(t.dgRDFFilename())
+		return t.ingestDG(t.dgRDFFilename())
 	default:
 		return nil
 	}
@@ -553,13 +577,11 @@ func (t *T) updateWWNMap() error {
 
 	// dump map in a json file
 	filename := t.dgWWNMapFilename()
-	file, err = os.Open(filename)
+	buf, err := json.Marshal(l)
 	if err != nil {
 		return err
 	}
-	defer file.Close()
-	enc := json.NewEncoder(file)
-	if err := enc.Encode(l); err != nil {
+	if err := os.WriteFile(filename, append(buf, '\n'), 0644); err != nil {
 		return err
 	}
 	return t.sends(filename)
@@ -596,6 +618,7 @@ func (t *T) sends(filename string) error {
 		}
 		if err := send(filename, nodename); err != nil {
 			errs = errors.Join(errs, fmt.Errorf("failed to send state file %s to node %s: %w", filename, nodename, err))
+			continue
 		}
 		t.Log().Infof("state file %s sent to node %s", filename, nodename)
 	}
@@ -642,7 +665,7 @@ func (t *T) postIngest(ctx context.Context) error {
 // Label implements Label from resource.Driver interface,
 // it returns a formatted short description of the Resource
 func (t *T) Label(_ context.Context) string {
-	return fmt.Sprintf("srdf/s symid:%s dg:%s rdfg:%d", t.SymDG, t.SymID, t.RDFG)
+	return fmt.Sprintf("srdf/s symid:%s dg:%s rdfg:%d", t.SymID, t.SymDG, t.RDFG)
 }
 
 func (t *T) Info(ctx context.Context) (resource.InfoKeys, error) {
@@ -994,6 +1017,70 @@ func (t *T) Start(ctx context.Context) error {
 		return err
 	}
 	return t.promoteRW(ctx)
+}
+
+// ingestDG imports the device group of the file path, received from a peer, in
+// place of the one the node has, unless they are the same.
+//
+// symdg does not import a group that exists, so the former one is deleted
+// first. It is imported back when the new one is refused: a node with no group
+// has nothing to fail over.
+func (t *T) ingestDG(path string) error {
+	groups, err := t.dgList()
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(groups, t.SymDG) {
+		return t.dgImport(path)
+	}
+	former := t.dgTmpLocalFilename()
+	if err := os.Remove(former); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := t.dgExport(former); err != nil {
+		return err
+	}
+	if isSame, err := sameContent(former, path); err != nil {
+		return err
+	} else if isSame {
+		t.Log().Infof("symrdf dg %s is already up to date", t.SymDG)
+		return nil
+	}
+	if err := t.dgDelete(); err != nil {
+		return err
+	}
+	if err := t.dgImport(path); err != nil {
+		if formerErr := t.dgImport(former); formerErr != nil {
+			return errors.Join(err, fmt.Errorf("import the former device group back: %w", formerErr))
+		}
+		return fmt.Errorf("the former device group is kept: %w", err)
+	}
+	return nil
+}
+
+func sameContent(a, b string) (bool, error) {
+	bufA, err := os.ReadFile(a)
+	if err != nil {
+		return false, err
+	}
+	bufB, err := os.ReadFile(b)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Equal(bufA, bufB), nil
+}
+
+func (t *T) dgDelete() error {
+	args := []string{"delete", t.SymDG, "-force", "-i", "15", "-c", "4"}
+	cmd := command.New(
+		command.WithName(symdg),
+		command.WithArgs(args),
+		command.WithCommandLogLevel(zerolog.InfoLevel),
+		command.WithStdoutLogLevel(zerolog.InfoLevel),
+		command.WithStderrLogLevel(zerolog.ErrorLevel),
+		command.WithLogger(t.Log()),
+	)
+	return cmd.Run()
 }
 
 func (t *T) dgImport(path string) error {

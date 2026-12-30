@@ -189,6 +189,14 @@ type (
 		Restore(context.Context) error
 	}
 
+	// BeforeDisker is a resource making the disks of the node writable, as
+	// the failover of an array replication does: it starts before the
+	// resources of the disk group, which use them, and stops after them,
+	// whatever its own group, name and subset.
+	BeforeDisker interface {
+		StartsBeforeDisks()
+	}
+
 	// Quiescer is a resource whose writes a run of a sync resource
 	// suspends, for the data it saves to be consistent: quiesced before
 	// the run, in the order of a stop, resumed after it, in the order of
