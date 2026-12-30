@@ -161,3 +161,64 @@ func TestAResourceWithAConfigurationErrorStaysInItsSubset(t *testing.T) {
 		require.Equal(t, "a", r.RSubset())
 	}
 }
+
+// Several device groups fail over at once in a parallel subset, and in the
+// process group of the subset.
+func TestTheArrayReplicationsKeepTheSettingsOfTheirSubset(t *testing.T) {
+	testhelper.Setup(t)
+	cluster.ConfigData.Set(&cluster.Config{Name: "cluster1", Nodes: []string{hostname.Hostname()}})
+	require.NoError(t, capabilities.Scan(context.Background()))
+	p, err := naming.ParsePath("svc1")
+	require.NoError(t, err)
+	o, err := object.NewSvc(p, object.WithVolatile(true), object.WithConfigData([]byte(`[subset#disk:g]
+parallel = true
+pg_cpu_shares = 512
+
+[subset#sync:g]
+parallel = true
+
+[disk#1]
+type = hp3par
+array = a
+group = g
+subset = g
+
+[disk#2]
+type = raw
+devs = /dev/null
+subset = g
+
+[disk#3]
+type = xp8
+group = g
+instance = 1
+
+[sync#1]
+type = symsrdfs
+symdg = dg1
+symid = 1
+subset = g
+`)))
+	require.NoError(t, err)
+	type settings struct {
+		rids     []string
+		parallel bool
+		pg       bool
+	}
+	var sets []settings
+	for _, rset := range o.ResourceSets() {
+		if l := rset.Resources(); len(l) > 0 {
+			s := settings{parallel: rset.Parallel, pg: rset.PG != nil && rset.PG.CPUShares != ""}
+			for _, r := range l {
+				s.rids = append(s.rids, r.RID())
+			}
+			sets = append(sets, s)
+		}
+	}
+	assert.Equal(t, []settings{
+		{[]string{"disk#3"}, false, false},
+		{[]string{"disk#1"}, true, true},
+		{[]string{"sync#1"}, true, false},
+		{[]string{"disk#2"}, true, true},
+	}, sets)
+}

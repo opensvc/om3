@@ -25,9 +25,10 @@ type (
 		PG             *pg.Config
 		ResourceLister ResourceLister
 
-		// BeforeGroup says the set holds the resources starting before the
-		// ones of DriverGroup, whatever their own group and subset.
-		BeforeGroup bool
+		// BeforeDisks says the set holds the resources of its group and
+		// subset starting before the disks, see resource.BeforeDisker. The
+		// set of the others has the same settings.
+		BeforeDisks bool
 
 		log *plog.Logger
 	}
@@ -73,15 +74,23 @@ func (t L) Len() int {
 }
 
 func (t L) Less(i, j int) bool {
-	switch {
-	case t[i].DriverGroup < t[j].DriverGroup:
-		return true
-	case t[i].DriverGroup > t[j].DriverGroup:
-		return false
-	case t[i].BeforeGroup != t[j].BeforeGroup:
-		return t[i].BeforeGroup
+	switch gi, gj := t[i].orderGroup(), t[j].orderGroup(); {
+	case gi != gj:
+		return gi < gj
+	case t[i].BeforeDisks != t[j].BeforeDisks:
+		return t[i].BeforeDisks
+	case t[i].DriverGroup != t[j].DriverGroup:
+		return t[i].DriverGroup < t[j].DriverGroup
 	}
 	return t[i].Name < t[j].Name
+}
+
+// orderGroup is the driver group the set is ordered in.
+func (t *T) orderGroup() driver.Group {
+	if t.BeforeDisks {
+		return driver.GroupDisk
+	}
+	return t.DriverGroup
 }
 
 func (t L) Swap(i, j int) {
@@ -110,14 +119,12 @@ func (t *T) SetLogger(parent *plog.Logger) {
 	t.log = parent.Attr("subset", t.Name).WithPrefix(prefix)
 }
 
-// BeforeDisks allocates the resourceset of the resources starting before the
-// ones of the disk group, see resource.BeforeDisker.
-func BeforeDisks() *T {
-	t := New()
-	t.DriverGroup = driver.GroupDisk
-	t.SectionName = prefix + t.DriverGroup.String()
-	t.BeforeGroup = true
-	return t
+// NewBeforeDisks allocates the resourceset of the resources of the group and
+// subset of t starting before the disks, with the settings of t.
+func (t *T) NewBeforeDisks() *T {
+	before := *t
+	before.BeforeDisks = true
+	return &before
 }
 
 // Generic allocates and initializes a new resourceset for a given
@@ -183,14 +190,7 @@ func (t T) ReconfigureResource(r resource.Driver) error {
 func (t T) filterResources(resourceLister ResourceLister) resource.Drivers {
 	l := make(resource.Drivers, 0)
 	for _, r := range resourceLister.Resources() {
-		_, isBeforeDisks := r.(resource.BeforeDisker)
-		if t.BeforeGroup {
-			if isBeforeDisks {
-				l = append(l, r)
-			}
-			continue
-		}
-		if isBeforeDisks {
+		if _, ok := r.(resource.BeforeDisker); ok != t.BeforeDisks {
 			continue
 		}
 		if r.ID().DriverGroup() != t.DriverGroup {

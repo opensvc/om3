@@ -138,8 +138,8 @@ says the actions an upgrade needs under **Upgrade**.
   on the ones the node does not need at boot.
 * **`sync.symsrdfs` becomes `disk.symsrdfs`.** A SRDF failover makes the disks
   of the service writable, as the ones of `disk.hp3par` and `disk.xp8` do. The
-  three start before the other disks whatever their name and subset, and stop
-  after them: the SRDF failover ran after the filesystems, on volumes still
+  three start before the other disks whatever their name and subset, with the
+  `parallel` and process group settings of their subset, and stop after them: the SRDF failover ran after the filesystems, on volumes still
   write protected, and the two others in the order of the names. The status of
   the resource is `n/a`, with a warning when the pairs are not synchronized: up
   on both nodes, it said nothing of the active one. The former name still works,

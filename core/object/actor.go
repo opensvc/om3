@@ -240,10 +240,14 @@ func (t *actor) ResourceSets() resourceset.L {
 			t.log.Tracef("%s", err)
 		}
 	}
-	beforeDisks := resourceset.BeforeDisks()
-	beforeDisks.ResourceLister = t
-	beforeDisks.SetLogger(t.log)
-	l = append(l, beforeDisks)
+	// The resources starting before the disks are of the disk group, or of the
+	// sync one by their former name.
+	for _, rset := range l {
+		switch rset.DriverGroup {
+		case driver.GroupDisk, driver.GroupSync:
+			l = append(l, rset.NewBeforeDisks())
+		}
+	}
 	sort.Sort(l)
 	return l
 }
