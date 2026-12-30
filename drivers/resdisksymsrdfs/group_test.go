@@ -1,6 +1,7 @@
 package resdisksymsrdfs
 
 import (
+	"bytes"
 	"context"
 	"encoding/xml"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -52,6 +54,27 @@ func TestTheDevicesOfTheGroupAreTheirPaths(t *testing.T) {
 	l, err := (&T{SymDG: "DG1"}).listPD(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, []string{"/dev/mapper/a", "/dev/sdq"}, l)
+
+	// The list is read when the command says a failure with no error text.
+	setCommand(t, &symdg, "cat "+filepath.Join(wd, "testdata/symdg_x_list_ld")+"\nexit 1\n")
+	l, err = (&T{SymDG: "DG1"}).listPD(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/dev/mapper/a", "/dev/sdq"}, l)
+}
+
+// Two arrays may have a device of the same number: the start sets the one of the
+// array of the group read-write, however the symid keyword is written.
+func TestTheDevicesOfAnotherArrayAreNotTheOnesOfTheGroup(t *testing.T) {
+	setCommand(t, &syminq, "cat <<EOF\n"+`<SymCLI_ML>
+<Inquiry><Dev_Info><pd_name>/dev/mapper/b</pd_name><dev_name>003AD</dev_name><symid>000000000197</symid></Dev_Info></Inquiry>
+<Inquiry><Dev_Info><pd_name>/dev/mapper/a</pd_name><dev_name>003AD</dev_name><symid>000000000193</symid></Dev_Info></Inquiry>
+</SymCLI_ML>`+"\nEOF\n")
+	wd, err := os.Getwd()
+	require.NoError(t, err)
+	setCommand(t, &symdg, "cat "+filepath.Join(wd, "testdata/symdg_x_list_ld")+"\n")
+	l, err := (&T{SymDG: "DG1", SymID: "193"}).listPD(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/dev/mapper/a"}, l)
 }
 
 // setGroup replaces symdg by a script holding the definition of the device
@@ -83,6 +106,23 @@ import)
 esac
 `)
 	return
+}
+
+// A symid shorter than the one symcli says matches no export.
+func TestADeviceGroupNotImportedIsTold(t *testing.T) {
+	const former = "1 000000000193\nDEV 003AD\n"
+	group, calls := setGroup(t, former)
+	drv := &T{SymDG: "dg1", SymID: "193"}
+	setVarDir(t, drv)
+	require.NoError(t, os.WriteFile(drv.dgRDFFilename(), []byte("1 000000000193\nDEV 003AE\n"), 0644))
+	var log bytes.Buffer
+	drv.SetLoggerForTest(plog.NewLogger(zerolog.New(&log)))
+	require.NoError(t, drv.Ingest(context.Background()))
+	b, err := os.ReadFile(group)
+	require.NoError(t, err)
+	assert.Equal(t, former, string(b))
+	assert.NoFileExists(t, calls)
+	assert.Contains(t, log.String(), "not imported")
 }
 
 func TestTheDeviceGroupReceivedReplacesTheFormer(t *testing.T) {

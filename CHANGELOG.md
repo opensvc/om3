@@ -160,7 +160,8 @@ says the actions an upgrade needs under **Upgrade**.
   the device group of the active node, and a device added to the group was not
   failed over. The `schedule` keyword of the resource runs that update, as v2
   did, and was ignored. A peer replaces the group it has, and imports it back
-  when the new one is refused.
+  when the new one is refused, and logs a warning when `symid` is not written as
+  symcli does, which imports nothing.
 * **The start of a SRDF resource sets its multipath devices read-write.** It
   looked for them by the identifier of the devices in place of their path, and
   found none.

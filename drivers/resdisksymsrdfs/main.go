@@ -109,6 +109,7 @@ type (
 	}
 	XDGListLDDG struct {
 		XMLName xml.Name            `xml:"DG"`
+		SymID   string              `xml:"DG_Info>symid"`
 		Devices []XDGListLDDGDevice `xml:"Device"`
 	}
 	XDGListLDDGDevice struct {
@@ -324,7 +325,7 @@ func (t *T) Provisioned(ctx context.Context) (provisioned.T, error) {
 
 func (t *T) listPD(ctx context.Context) ([]string, error) {
 	l := make([]string, 0)
-	m, err := t.getPDNameByDevNameMap(ctx)
+	m, err := t.getInquiriesByDevName(ctx)
 	if err != nil {
 		return l, err
 	}
@@ -347,15 +348,21 @@ func (t *T) listPD(ctx context.Context) ([]string, error) {
 	}
 	for _, dev := range head.DG.Devices {
 		name := strings.TrimLeft(dev.DevInfo.DevName, "0")
-		if pds, ok := m[name]; ok {
-			l = append(l, pds...)
+		for _, inq := range m[name] {
+			// The arrays number their devices apart. The id of the one of
+			// the group is compared as symcli says it, in both outputs: the
+			// symid keyword may be written shorter.
+			if head.DG.SymID != "" && inq.SymID != "" && inq.SymID != head.DG.SymID {
+				continue
+			}
+			l = append(l, inq.PDName)
 		}
 	}
-	return l, err
+	return l, nil
 }
 
-func (t *T) getPDNameByDevNameMap(ctx context.Context) (map[string][]string, error) {
-	m := make(map[string][]string)
+func (t *T) getInquiriesByDevName(ctx context.Context) (map[string][]XInqIdentifierDeviceNameInquiryDevInfo, error) {
+	m := make(map[string][]XInqIdentifierDeviceNameInquiryDevInfo)
 	args := []string{"-identifier", "device_name", "-output", "xml_e"}
 	cmd := exec.CommandContext(ctx, syminq, args...)
 	t.Log().Tracef("run %s", cmd)
@@ -375,7 +382,7 @@ func (t *T) getPDNameByDevNameMap(ctx context.Context) (map[string][]string, err
 	}
 	for _, inq := range head.Inquiries {
 		name := strings.TrimLeft(inq.DevInfo.DevName, "0")
-		m[name] = append(m[name], inq.DevInfo.PDName)
+		m[name] = append(m[name], inq.DevInfo)
 	}
 	return m, nil
 }
@@ -500,6 +507,8 @@ func (t *T) Ingest(ctx context.Context) error {
 	case t.SymID == t.getSymIDFromExportSafe(t.dgRDFFilename()):
 		return t.ingestDG(t.dgRDFFilename())
 	default:
+		t.Log().Warnf("symrdf dg %s is not imported: neither %s nor %s is of the array %s, which the symid keyword has to name as symcli does",
+			t.SymDG, t.dgLocalFilename(), t.dgRDFFilename(), t.SymID)
 		return nil
 	}
 }

@@ -92,3 +92,14 @@ func TestTheRenameOfASymsrdfsSyncHoldsInWhatTheOtherRulesWrite(t *testing.T) {
 	sets, _ := symsrdfsMigration(t, "[DEFAULT]\ndrpnode = n3\ndrpnodes = {sync#1.symdg} n3\n[sync#1]\ntype = symsrdfs\nsymdg = dg1\n", 0)
 	assert.Equal(t, "n3 {disk#1.symdg}", sets["drpnodes"])
 }
+
+// The rule of the filesystems making their volume writes a disk too, with the
+// index of the filesystem.
+func TestASymsrdfsSyncLeavesTheDiskAnotherRuleMakes(t *testing.T) {
+	sets, m := symsrdfsMigration(t, "[fs#1]\ntype = ext4\ndev = /dev/vg1/lv1\nvg = vg1\nsize = 1g\nmnt = /srv/a\n[sync#1]\ntype = symsrdfs\nsymdg = dg1\n", 0)
+	assert.Equal(t, "lv", sets["disk#1.type"])
+	assert.Equal(t, "disk#1", sets["fs#1.dev"])
+	assert.Equal(t, "symsrdfs", sets["disk#0.type"])
+	assert.Equal(t, "dg1", sets["disk#0.symdg"])
+	assert.Equal(t, []string{"sync#1"}, m.Deletes)
+}

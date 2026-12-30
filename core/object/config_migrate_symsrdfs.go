@@ -22,6 +22,10 @@ func migrateSymsrdfs(cfg *xconfig.T, m *Migration) {
 	sections := cfg.SectionStrings()
 	renames := make(map[string]string)
 	taken := slices.Clone(sections)
+	for _, op := range m.Sets {
+		// The disk another rule makes, as the volume of a filesystem.
+		taken = append(taken, op.Key.Section)
+	}
 	var olds, unnamed []string
 	rename := func(section, renamed string) {
 		taken = append(taken, renamed)
