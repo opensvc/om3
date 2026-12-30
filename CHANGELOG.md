@@ -155,6 +155,23 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **The resync of a `disk.md` mirror copies the writes a lost leg missed.** In an
+  array with no write-intent bitmap, `om <path> instance resync` took a faulty
+  leg back in sync at once, without the writes made since it failed. The array
+  read as clean, and gave old data when it read that leg. The leg is now removed
+  then added back, which copies the whole leg. With `bitmap = internal` only the
+  missed writes are copied. Another node could also refuse to assemble the leg.
+  A leg holding the superblock of another array is refused, where it was
+  overwritten, with or without a `uuid`. With no `uuid`, an absent leg of the array
+  is added back too.
+
+  **Upgrade:** the legs of a mirror resynced by a former release, 2.1 included,
+  may differ. `echo check > /sys/block/<md>/md/sync_action`, then
+  `/sys/block/<md>/md/mismatch_cnt` once done, counts the sectors that do. Do not
+  ask a `repair`, which may copy the old data over the good. Make the leg the
+  resync took back a spare instead, the om logs name it:
+  `mdadm <md> --fail <leg> --remove <leg>`, then `mdadm <md> --add-spare <leg>`.
+
 * **The update of a SRDF resource reaches the peers.** It failed on the map of
   the volume identifiers, which it opened read-only, so the peers never imported
   the device group of the active node, and a device added to the group was not

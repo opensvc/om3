@@ -32,7 +32,8 @@ type (
 	}
 )
 
-const (
+// The commands, replaced by the tests.
+var (
 	mdadm string = "/sbin/mdadm"
 	blkid string = "/sbin/blkid"
 )
@@ -115,8 +116,9 @@ func (t T) detail(ctx context.Context) (string, error) {
 // Resync adds back to the raid1 array its removed legs: the faulty ones,
 // and the configured devices absent from it whose superblock says they are
 // a leg of this very array, as one an assembly left out for its superblock
-// older than the one of the other legs. Such a leg is re-added when its
-// superblock allows it, else added as a spare the array rebuilds onto.
+// older than the one of the other legs. A faulty leg is removed first. Such a
+// leg is re-added when its superblock allows it, else added as a spare the
+// array rebuilds onto.
 //
 // A configured device holding the superblock of another array, or none, is
 // not touched: it may be the device of someone else, and the configuration
@@ -142,8 +144,12 @@ func (t T) Resync(ctx context.Context, configured []string) error {
 		return err
 	}
 	if !v {
-		t.log.Infof("skip: non-assembed md")
+		t.log.Infof("skip: non-assembled md")
 		return nil
+	}
+	uuid, err := t.legsUUID(buff)
+	if err != nil {
+		return err
 	}
 	scanner := bufio.NewScanner(strings.NewReader(buff))
 	for scanner.Scan() {
@@ -151,7 +157,7 @@ func (t T) Resync(ctx context.Context, configured []string) error {
 		if strings.Contains(line, "faulty") {
 			l := strings.Fields(line)
 			faultyDev := l[len(l)-1]
-			if err := t.reAdd(ctx, faultyDev); err != nil {
+			if err := t.replaceFaulty(ctx, faultyDev, uuid); err != nil {
 				return err
 			}
 			added = added + 1
@@ -159,7 +165,7 @@ func (t T) Resync(ctx context.Context, configured []string) error {
 	}
 	if removed > added {
 		arrayUUIDOf := func(devpath string) (string, error) { return t.examineArrayUUID(ctx, devpath) }
-		for _, devpath := range absentLegs(buff, configured, t.uuid, filepath.EvalSymlinks, arrayUUIDOf, t.log) {
+		for _, devpath := range absentLegs(buff, configured, uuid, filepath.EvalSymlinks, arrayUUIDOf, t.log) {
 			if added >= removed {
 				break
 			}
@@ -173,6 +179,56 @@ func (t T) Resync(ctx context.Context, configured []string) error {
 		return fmt.Errorf("no faulty leg, nor configured leg absent, found to re-add to %s: %d removed legs remain", t.devpathFromName(), removed-added)
 	}
 	return nil
+}
+
+// legsUUID returns the uuid the superblock of a leg of the array has to say: the
+// one of the array itself, in its --detail output, as the configuration may say
+// none. The configured one is used when mdadm says none, and has to be the same.
+func (t T) legsUUID(detail string) (string, error) {
+	uuid := examinedArrayUUID(detail)
+	switch {
+	case uuid == "" && t.uuid == "":
+		return "", fmt.Errorf("the uuid of %s is not known: its legs can not be told from the ones of another array", t.devpathFromName())
+	case uuid == "":
+		return t.uuid, nil
+	case t.uuid != "" && !sameUUID(uuid, t.uuid):
+		return "", fmt.Errorf("%s is the array %s, not the configured one %s", t.devpathFromName(), uuid, t.uuid)
+	}
+	return uuid, nil
+}
+
+// sameUUID reports whether two array uuids are the same, written with their
+// colons or without.
+func sameUUID(a, b string) bool {
+	return strings.EqualFold(strings.ReplaceAll(a, ":", ""), strings.ReplaceAll(b, ":", ""))
+}
+
+// replaceFaulty removes the faulty leg devpath from the array of uuid, then adds
+// it back as an absent one.
+//
+// A --re-add of a leg still in the array, as faulty, is not refused by the
+// kernel when the array has no bitmap: it takes the leg back in sync at once,
+// without the writes made since it failed, which the reads it serves then miss.
+// It also keeps the bad blocks the failure recorded, and may write a superblock
+// telling some with an empty list, which another node refuses to assemble. Once
+// removed, the superblock of the leg is read again and compared.
+//
+// The leg is left faulty, not removed, when its superblock is not read, as the
+// one of a device still lost: the next resync finds it. So is a leg holding the
+// superblock of another array, as one another node made on a shared device: it
+// would be overwritten.
+func (t T) replaceFaulty(ctx context.Context, devpath, uuid string) error {
+	arrayUUID, err := t.examineArrayUUID(ctx, devpath)
+	if err != nil {
+		return fmt.Errorf("faulty leg %s of %s not added back: %w", devpath, t.devpathFromName(), err)
+	}
+	if !sameUUID(arrayUUID, uuid) {
+		return fmt.Errorf("faulty leg %s of %s not added back: it holds the superblock of the array %s, not of this one %s", devpath, t.devpathFromName(), arrayUUID, uuid)
+	}
+	if err := t.manage(ctx, "--remove", devpath, nil); err != nil {
+		return fmt.Errorf("failed to remove the faulty leg %s of %s: %w", devpath, t.devpathFromName(), err)
+	}
+	return t.addBack(ctx, devpath)
 }
 
 // addBack adds back to the array the absent leg devpath. It is re-added
@@ -273,7 +329,7 @@ func absentLegs(detail string, configured []string, uuid string, resolve func(st
 			log.Warnf("configured leg %s not added back: %s", devpath, err)
 			continue
 		}
-		if !strings.EqualFold(arrayUUID, uuid) {
+		if !sameUUID(arrayUUID, uuid) {
 			log.Warnf("configured leg %s not added back: it holds the superblock of the array %s, not of this one %s", devpath, arrayUUID, uuid)
 			continue
 		}
@@ -476,35 +532,6 @@ func (t T) Devices(ctx context.Context) (device.L, error) {
 
 func (t T) UUID() string {
 	return t.uuid
-}
-
-func (t T) reAdd(ctx context.Context, devpath string) error {
-	mdDevPath := t.devpathFromName()
-	args := []string{"--re-add", mdDevPath, devpath}
-	cmd := command.New(
-		command.WithContext(ctx),
-		command.WithName(mdadm),
-		command.WithArgs(args),
-		command.WithLogger(t.log),
-		command.WithCommandLogLevel(zerolog.InfoLevel),
-		command.WithStdoutLogLevel(zerolog.InfoLevel),
-		command.WithOnStderrLine(func(s string) {
-			if strings.HasSuffix(s, "succeed") {
-				t.log.Infof("%s", s)
-				return
-			}
-			t.log.Errorf(s)
-		}),
-	)
-	cmd.Run()
-	forgetProbes()
-	switch cmd.ExitCode() {
-	case 0:
-		// ok
-	default:
-		return fmt.Errorf("failed to re-add %s to %s", devpath, mdDevPath)
-	}
-	return nil
 }
 
 func (t T) wipeDevice(ctx context.Context, devpath string) error {

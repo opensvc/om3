@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -267,4 +268,122 @@ func TestManageNotRun(t *testing.T) {
 	assert.ErrorIs(t, err, context.Canceled)
 	err = T{name: "test.disk.10"}.addBack(ctx, "/dev/null")
 	assert.ErrorIs(t, err, errNotRun)
+}
+
+// setArray replaces mdadm and blkid by scripts telling the array uuid degraded,
+// its leg /dev/dm-4 being state, as faulty, or absent when empty, and its
+// superblock of the array legUUID, or not read when empty. The script refuses the
+// --re-add when the array has no bitmap, and lists in the file returned the
+// commands changing the array.
+func setArray(t *testing.T, uuid, state, legUUID string, bitmap bool) (calls string) {
+	t.Helper()
+	dir := t.TempDir()
+	calls = filepath.Join(dir, "calls")
+	examine, readd, detail := "exit 1", "exit 1", ""
+	if legUUID != "" {
+		examine = "echo '     Array UUID : " + legUUID + "'"
+	}
+	if bitmap {
+		readd = "exit 0"
+	}
+	if uuid != "" {
+		detail = "              UUID : " + uuid + "\n"
+	}
+	if state != "" {
+		state = "       0     253        4        -      " + state + "   /dev/dm-4\n"
+	}
+	script := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		require.NoError(t, os.WriteFile(p, []byte("#!/bin/sh\n"+body), 0755))
+		return p
+	}
+	prevMdadm, prevBlkid := mdadm, blkid
+	mdadm = script("mdadm", `case "$1" in
+--detail)
+	cat <<EOF
+        Raid Level : raid1
+             State : clean, degraded
+`+detail+`    Number   Major   Minor   RaidDevice State
+       -       0        0        0      removed
+       1     253        2        1      active sync   /dev/dm-2
+`+state+`EOF
+	exit
+	;;
+--examine)
+	`+examine+`
+	exit
+	;;
+esac
+echo "$1 $3" >>`+calls+`
+case "$1" in
+--re-add)
+	`+readd+`
+	;;
+--add-spare)
+	echo "mdadm: added $3" >&2
+	;;
+esac
+`)
+	blkid = script("blkid", `echo '/dev/dm-2: UUID="7bcae73a-1f84-d1bb-e7a9-df5f63810fe2" LABEL="n1:svc.disk.10" TYPE="linux_raid_member"'`+"\n")
+	forgetProbes()
+	t.Cleanup(func() {
+		mdadm, blkid = prevMdadm, prevBlkid
+		forgetProbes()
+	})
+	return calls
+}
+
+// A faulty leg re-added while still in an array with no bitmap comes back in
+// sync, without the writes made since it failed. And a leg of another array would
+// be overwritten: the uuid of the array tells it, as the configured one may be
+// empty.
+func TestResyncAddsBackTheLegsOfTheArrayOnly(t *testing.T) {
+	const (
+		uuid     = "7bcae73a:1f84d1bb:e7a9df5f:63810fe2"
+		bareUUID = "7bcae73a1f84d1bbe7a9df5f63810fe2"
+		other    = "c0b8de66:2b1752b2:a135da57:b858322a"
+
+		addBack = "--re-add /dev/dm-4\n--add-spare /dev/dm-4\n"
+		replace = "--remove /dev/dm-4\n" + addBack
+	)
+	for name, c := range map[string]struct {
+		configured string
+		array      string
+		state      string
+		leg        string
+		bitmap     bool
+		calls      string
+		err        string
+	}{
+		"faulty":                        {uuid, uuid, "faulty", uuid, false, replace, ""},
+		"faulty, bitmap":                {uuid, uuid, "faulty", uuid, true, "--remove /dev/dm-4\n--re-add /dev/dm-4\n", ""},
+		"faulty, uuid not configured":   {"", uuid, "faulty", uuid, false, replace, ""},
+		"faulty, uuid with no colon":    {bareUUID, uuid, "faulty", uuid, false, replace, ""},
+		"faulty, array uuid not told":   {uuid, "", "faulty", uuid, false, replace, ""},
+		"faulty, no uuid":               {"", "", "faulty", uuid, false, "", "is not known"},
+		"faulty, still lost":            {uuid, uuid, "faulty", "", false, "", "no md superblock read"},
+		"faulty, of another array":      {uuid, uuid, "faulty", other, false, "", "not of this one"},
+		"faulty, of another, no config": {"", uuid, "faulty", other, false, "", "not of this one"},
+		"absent":                        {uuid, uuid, "", uuid, false, addBack, ""},
+		"absent, uuid not configured":   {"", uuid, "", uuid, false, addBack, ""},
+		"absent, of another, no config": {"", uuid, "", other, false, "", "1 removed legs remain"},
+		"another array than configured": {other, uuid, "faulty", other, false, "", "not the configured one"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := setArray(t, c.array, c.state, c.leg, c.bitmap)
+			// The absent leg is resolved, so it has to exist.
+			leg := "/dev/dm-4"
+			if c.state == "" {
+				leg = "/dev/null"
+			}
+			err := New("svc.disk.10", c.configured, WithLogger(plog.NewDefaultLogger())).Resync(context.Background(), []string{leg})
+			b, _ := os.ReadFile(calls)
+			assert.Equal(t, strings.ReplaceAll(c.calls, "/dev/dm-4", leg), string(b))
+			if c.err == "" {
+				assert.NoError(t, err)
+			} else {
+				assert.ErrorContains(t, err, c.err)
+			}
+		})
+	}
 }
