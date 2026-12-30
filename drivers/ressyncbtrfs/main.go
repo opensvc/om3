@@ -84,14 +84,13 @@ const (
 	lockName = "sync"
 )
 
-// SyncsTo implements resource.PeerSyncer.
-func (t *T) SyncsTo(nodename string) bool {
+// FinalSyncsTo implements resource.FinalSyncer: a subvolume is sent from a
+// snapshot, taken through the root of the filesystem, which the sync mounts
+// itself, whether the subvolume is mounted or not. The device of the filesystem
+// has to be up still once the instance is stopped, as it is on the peers, to
+// receive: a standby resource, or a device om does not drive.
+func (t *T) FinalSyncsTo(nodename string) bool {
 	return slices.Contains(t.GetTargetPeernames(t.Target, t.Nodes, t.DRPNodes), nodename)
-}
-
-// SyncSource implements resource.PeerSyncer.
-func (t *T) SyncSource() string {
-	return t.Src
 }
 
 func New() resource.Driver {

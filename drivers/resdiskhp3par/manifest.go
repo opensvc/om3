@@ -106,6 +106,10 @@ var kws = []*keywords.Keyword{
 	},
 }
 
+// StartsBeforeDisks implements resource.BeforeDisker: the disks are write
+// protected until the takeover.
+func (t *T) StartsBeforeDisks() {}
+
 func init() {
 	driver.Register(drvID, New)
 	driver.SetDoc(drvID, "Fails over the replication of HPE 3PAR remote copy groups.")

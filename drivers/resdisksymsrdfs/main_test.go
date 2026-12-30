@@ -1,4 +1,4 @@
-package ressyncsymsrdfs
+package resdisksymsrdfs
 
 import (
 	"encoding/xml"

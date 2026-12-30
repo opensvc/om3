@@ -1,4 +1,4 @@
-package ressyncsymsrdfs
+package resdisksymsrdfs
 
 import (
 	"embed"
@@ -12,7 +12,12 @@ import (
 )
 
 var (
-	drvID = driver.NewID(driver.GroupSync, "symsrdfs")
+	drvID = driver.NewID(driver.GroupDisk, "symsrdfs")
+
+	// altDrvID is the name v2 and the releases before 3.0.4 gave the
+	// driver, kept for the configurations written with it. om <path>
+	// config migrate writes the other.
+	altDrvID = driver.NewID(driver.GroupSync, "symsrdfs")
 
 	//go:embed text
 	fs embed.FS
@@ -48,9 +53,22 @@ var (
 	}
 )
 
+// scheduleKeywords returns the keywords of the sync drivers this one has. They
+// say what its updates send, which is no copy of the data, and max_delay, which
+// nothing reads, is kept for the configurations setting it.
+func scheduleKeywords() []*keywords.Keyword {
+	schedule := ressync.KWSchedule
+	schedule.Text = keywords.NewText(fs, "text/kw/schedule")
+	maxDelay := ressync.KWMaxDelay
+	maxDelay.Deprecated = "v3.0.4"
+	maxDelay.Text = keywords.NewText(fs, "text/kw/max_delay")
+	return []*keywords.Keyword{&ressync.KWLog, &maxDelay, &schedule}
+}
+
 func init() {
 	driver.Register(drvID, New)
 	driver.SetDoc(drvID, "Fails over Dell PowerMax SRDF/S replication.")
+	driver.RegisterAlias(altDrvID, drvID)
 }
 
 func (t *T) DriverID() driver.ID {
@@ -66,7 +84,7 @@ func (t *T) Manifest() *manifest.T {
 		manifest.ContextNodes,
 		manifest.ContextDRPNodes,
 	)
-	m.AddKeywords(ressync.BaseKeywords...)
+	m.AddKeywords(scheduleKeywords()...)
 	m.AddKeywords(kws...)
 	m.AddGroups(ressync.GroupArray, ressync.GroupScheduling, ressync.GroupStatus)
 	return m

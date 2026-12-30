@@ -1,7 +1,8 @@
-package ressyncsymsrdfs
+package resdisksymsrdfs
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"encoding/xml"
@@ -71,6 +72,7 @@ type (
 	XInqIdentifierDeviceNameInquiryDevInfo struct {
 		XMLName      xml.Name `xml:"Dev_Info"`
 		SymID        string   `xml:"symid"`
+		PDName       string   `xml:"pd_name"`
 		DevName      string   `xml:"dev_name"`
 		DevIdentName string   `xml:"dev_ident_name"`
 	}
@@ -290,7 +292,8 @@ type (
 	}
 )
 
-const (
+// The symcli commands are replaced by the tests.
+var (
 	symdev = "/usr/symcli/bin/symdev"
 	symdg  = "/usr/symcli/bin/symdg"
 	syminq = "/usr/symcli/bin/syminq"
@@ -301,7 +304,7 @@ func (t XRDFQueryDG) PairState() string {
 	m := make(map[string]any)
 	var state string
 	for _, rdfPair := range t.RDFPairs {
-		state := fmt.Sprintf("%s/%s", rdfPair.Mode, rdfPair.PairState)
+		state = fmt.Sprintf("%s/%s", rdfPair.Mode, rdfPair.PairState)
 		m[state] = nil
 	}
 	if len(m) == 1 {
@@ -319,9 +322,13 @@ func (t *T) Provisioned(ctx context.Context) (provisioned.T, error) {
 	return provisioned.NotApplicable, nil
 }
 
-func (t *T) listPD(ctx context.Context) ([]string, error) {
+// listPD returns the paths of the devices of the group on the array symID, as
+// symcli says it. The arrays number their devices apart, so a path of another
+// array, or of a disk with no array told, is not one of the group even if the
+// device numbers match.
+func (t *T) listPD(ctx context.Context, symID string) ([]string, error) {
 	l := make([]string, 0)
-	m, err := t.getPDNameByDevNameMap(ctx)
+	m, err := t.getInquiriesByDevName(ctx)
 	if err != nil {
 		return l, err
 	}
@@ -344,15 +351,17 @@ func (t *T) listPD(ctx context.Context) ([]string, error) {
 	}
 	for _, dev := range head.DG.Devices {
 		name := strings.TrimLeft(dev.DevInfo.DevName, "0")
-		if pds, ok := m[name]; ok {
-			l = append(l, pds...)
+		for _, inq := range m[name] {
+			if inq.SymID == symID {
+				l = append(l, inq.PDName)
+			}
 		}
 	}
-	return l, err
+	return l, nil
 }
 
-func (t *T) getPDNameByDevNameMap(ctx context.Context) (map[string][]string, error) {
-	m := make(map[string][]string)
+func (t *T) getInquiriesByDevName(ctx context.Context) (map[string][]XInqIdentifierDeviceNameInquiryDevInfo, error) {
+	m := make(map[string][]XInqIdentifierDeviceNameInquiryDevInfo)
 	args := []string{"-identifier", "device_name", "-output", "xml_e"}
 	cmd := exec.CommandContext(ctx, syminq, args...)
 	t.Log().Tracef("run %s", cmd)
@@ -372,32 +381,66 @@ func (t *T) getPDNameByDevNameMap(ctx context.Context) (map[string][]string, err
 	}
 	for _, inq := range head.Inquiries {
 		name := strings.TrimLeft(inq.DevInfo.DevName, "0")
-		if l, ok := m[name]; ok {
-			m[name] = append(l, inq.DevInfo.DevIdentName)
-		} else {
-			m[name] = []string{inq.DevInfo.DevIdentName}
-		}
+		m[name] = append(m[name], inq.DevInfo)
 	}
 	return m, nil
 }
 
-func (t *T) promoteRW(ctx context.Context) error {
+func (t *T) promoteRW(ctx context.Context, symID string) error {
 	if runtime.GOOS != "linux" {
 		return nil
 	}
-	devs, err := t.listPD(ctx)
+	devs, err := t.listPD(ctx, symID)
+	if err != nil {
+		return err
+	}
+	devs, err = promotedDevs(devs)
 	if err != nil {
 		return err
 	}
 	for _, dev := range devs {
-		if !strings.HasPrefix(dev, "/dev/mapper/") && !strings.HasPrefix(dev, "/dev/dm-") && !strings.HasPrefix(dev, "/dev/rdsk/") {
-			continue
-		}
 		if err := t.promoteRWDev(ctx, dev); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// promotedDevs returns the devices to set read-write for the paths syminq
+// lists: the multipath device in place of its paths, which are set with it, and
+// a disk with no multipath itself. The other paths, as the ones of PowerPath, are
+// left to their own driver.
+func promotedDevs(paths []string) ([]string, error) {
+	l := make([]string, 0, len(paths))
+	for _, path := range paths {
+		switch {
+		case strings.HasPrefix(path, "/dev/mapper/"), strings.HasPrefix(path, "/dev/dm-"), strings.HasPrefix(path, "/dev/rdsk/"):
+		case strings.HasPrefix(path, "/dev/sd"):
+			parent, err := multipathParent(path)
+			if err != nil {
+				return nil, err
+			}
+			if parent != "" {
+				path = parent
+			}
+		default:
+			continue
+		}
+		if !slices.Contains(l, path) {
+			l = append(l, path)
+		}
+	}
+	return l, nil
+}
+
+// multipathParent returns the multipath device of a path, empty when it has
+// none. It is replaced by the tests.
+var multipathParent = func(path string) (string, error) {
+	parent, err := device.New(path).MultipathParent()
+	if err != nil || parent == nil {
+		return "", err
+	}
+	return parent.Path(), nil
 }
 
 func (t *T) promoteRWDev(ctx context.Context, dev string) error {
@@ -438,21 +481,47 @@ func (t *T) getSymIDFromExport(filename string) (string, error) {
 	return words[wordCount-1], nil
 }
 
+// Status is n/a, with a warning when the pairs are not in sync, as the ones of
+// the other array replications: the volumes are the same on both sides, and
+// say nothing of which node runs the instance.
 func (t *T) Status(ctx context.Context) status.T {
 	dg, err := t.dg()
 	if err != nil {
 		t.StatusLog().Warn("%s", err)
-		return status.Warn
+		return status.NotApplicable
 	}
 	t.StatusLog().Info("current state %s", dg.PairState())
-	if t.isSynchronousAndSynchronized() {
-		return status.Up
+	if !t.isSynchronousAndSynchronized() {
+		t.StatusLog().Warn("expecting Synchronous/Synchronized")
 	}
-	t.StatusLog().Warn("expecting Synchronous/Synchronized")
-	return status.Warn
+	return status.NotApplicable
 }
 
+// StartsBeforeDisks implements resource.BeforeDisker: the disks of a R2 are
+// write protected until the failover.
+func (t *T) StartsBeforeDisks() {}
+
+// ScheduleOptions schedules the updates, on the node running the instance.
+func (t *T) ScheduleOptions() resource.ScheduleOptions {
+	return resource.ScheduleOptions{
+		Action:                   "update",
+		Option:                   "schedule",
+		Base:                     "",
+		RequireReplicationSource: true,
+		Require:                  t.UpdateRequires,
+		Log:                      t.LogRuns,
+	}
+}
+
+// Update sends the peers the definition of the device group, for each to
+// import: the one of its array is what its start fails over.
 func (t *T) Update(ctx context.Context) error {
+	if v, reason := t.IsInstanceSufficientlyStarted(ctx); !v {
+		return fmt.Errorf("the instance is not sufficiently started (%s). refuse to replace the device group of the peers", reason)
+	}
+	if err := os.MkdirAll(t.VarDir(), 0755); err != nil {
+		return err
+	}
 	if err := t.updateRDFDGExport(); err != nil {
 		return err
 	}
@@ -471,10 +540,12 @@ func (t *T) Update(ctx context.Context) error {
 func (t *T) Ingest(ctx context.Context) error {
 	switch {
 	case t.SymID == t.getSymIDFromExportSafe(t.dgLocalFilename()):
-		return t.dgImport(t.dgLocalFilename())
+		return t.ingestDG(t.dgLocalFilename())
 	case t.SymID == t.getSymIDFromExportSafe(t.dgRDFFilename()):
-		return t.dgImport(t.dgRDFFilename())
+		return t.ingestDG(t.dgRDFFilename())
 	default:
+		t.Log().Warnf("symrdf dg %s is not imported: neither %s nor %s is of the array %s, which the symid keyword has to name as symcli does",
+			t.SymDG, t.dgLocalFilename(), t.dgRDFFilename(), t.SymID)
 		return nil
 	}
 }
@@ -552,13 +623,11 @@ func (t *T) updateWWNMap() error {
 
 	// dump map in a json file
 	filename := t.dgWWNMapFilename()
-	file, err = os.Open(filename)
+	buf, err := json.Marshal(l)
 	if err != nil {
 		return err
 	}
-	defer file.Close()
-	enc := json.NewEncoder(file)
-	if err := enc.Encode(l); err != nil {
+	if err := os.WriteFile(filename, append(buf, '\n'), 0644); err != nil {
 		return err
 	}
 	return t.sends(filename)
@@ -595,6 +664,7 @@ func (t *T) sends(filename string) error {
 		}
 		if err := send(filename, nodename); err != nil {
 			errs = errors.Join(errs, fmt.Errorf("failed to send state file %s to node %s: %w", filename, nodename, err))
+			continue
 		}
 		t.Log().Infof("state file %s sent to node %s", filename, nodename)
 	}
@@ -641,7 +711,7 @@ func (t *T) postIngest(ctx context.Context) error {
 // Label implements Label from resource.Driver interface,
 // it returns a formatted short description of the Resource
 func (t *T) Label(_ context.Context) string {
-	return fmt.Sprintf("srdf/s symid:%s dg:%s rdfg:%d", t.SymDG, t.SymID, t.RDFG)
+	return fmt.Sprintf("srdf/s symid:%s dg:%s rdfg:%d", t.SymID, t.SymDG, t.RDFG)
 }
 
 func (t *T) Info(ctx context.Context) (resource.InfoKeys, error) {
@@ -926,11 +996,24 @@ func (t *T) Resume(ctx context.Context) error {
 	return t.establish()
 }
 
+// StartStandby does nothing: the start is a failover, and a standby resource
+// is started on the passive nodes too, at their boot for one, where it would
+// take the disks from the active one.
+func (t *T) StartStandby(_ context.Context) error {
+	return nil
+}
+
 func (t *T) Start(ctx context.Context) error {
 	localhost := hostname.Hostname()
 	dg, err := t.dg()
 	if err != nil {
 		return err
+	}
+	if dg.DGInfo.SymID == "" {
+		// Said before the array is changed: the devices to set read-write
+		// are the ones of this array. The symid keyword does not replace
+		// it, as it may be written shorter.
+		return fmt.Errorf("symrdf does not tell the array of the dg %s", t.SymDG)
 	}
 	switch {
 	case slices.Contains(t.DRPNodes, localhost):
@@ -983,7 +1066,7 @@ func (t *T) Start(ctx context.Context) error {
 				err = t.failoverEstablish()
 			case t.isPartitioned():
 				t.Log().Warnf("symrdf dg %s is RDF2 and partitioned, failover is preferred action.", t.SymDG)
-				t.failover()
+				err = t.failover()
 			default:
 				return fmt.Errorf("symrdf dg %s is RDF2 on primary node, you have to manually return to a sane SRDF status.", t.SymDG)
 			}
@@ -992,7 +1075,71 @@ func (t *T) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return t.promoteRW(ctx)
+	return t.promoteRW(ctx, dg.DGInfo.SymID)
+}
+
+// ingestDG imports the device group of the file path, received from a peer, in
+// place of the one the node has, unless they are the same.
+//
+// symdg does not import a group that exists, so the former one is deleted
+// first. It is imported back when the new one is refused: a node with no group
+// has nothing to fail over.
+func (t *T) ingestDG(path string) error {
+	groups, err := t.dgList()
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(groups, t.SymDG) {
+		return t.dgImport(path)
+	}
+	former := t.dgTmpLocalFilename()
+	if err := os.Remove(former); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := t.dgExport(former); err != nil {
+		return err
+	}
+	if isSame, err := sameContent(former, path); err != nil {
+		return err
+	} else if isSame {
+		t.Log().Infof("symrdf dg %s is already up to date", t.SymDG)
+		return nil
+	}
+	if err := t.dgDelete(); err != nil {
+		return err
+	}
+	if err := t.dgImport(path); err != nil {
+		if formerErr := t.dgImport(former); formerErr != nil {
+			return errors.Join(err, fmt.Errorf("import the former device group back: %w", formerErr))
+		}
+		return fmt.Errorf("the former device group is kept: %w", err)
+	}
+	return nil
+}
+
+func sameContent(a, b string) (bool, error) {
+	bufA, err := os.ReadFile(a)
+	if err != nil {
+		return false, err
+	}
+	bufB, err := os.ReadFile(b)
+	if err != nil {
+		return false, err
+	}
+	return bytes.Equal(bufA, bufB), nil
+}
+
+func (t *T) dgDelete() error {
+	args := []string{"delete", t.SymDG, "-force", "-i", "15", "-c", "4"}
+	cmd := command.New(
+		command.WithName(symdg),
+		command.WithArgs(args),
+		command.WithCommandLogLevel(zerolog.InfoLevel),
+		command.WithStdoutLogLevel(zerolog.InfoLevel),
+		command.WithStderrLogLevel(zerolog.ErrorLevel),
+		command.WithLogger(t.Log()),
+	)
+	return cmd.Run()
 }
 
 func (t *T) dgImport(path string) error {

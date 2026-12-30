@@ -39,6 +39,17 @@ type (
 		// reason. A configuration keeps what nothing can migrate for it.
 		Refusals []string
 
+		// Waiting is what a rule would change once every node runs an agent
+		// reading the result, in the words of whoever has to upgrade them.
+		Waiting []string
+
+		// Compat is the level of the configurations the agent of every
+		// node has to read for the changes to be written, 0 for any.
+		Compat uint64
+
+		// maxCompat is the highest level the rules may ask, 0 for any.
+		maxCompat uint64
+
 		// cluster is the cluster configuration a node configuration is
 		// migrated beside, which om reads with it, merged: nil when it is
 		// not known, or when the configuration migrated is the cluster
@@ -115,6 +126,15 @@ var ObjectMigrationRules = MigrationRules{
 			"moved there when drpnodes lists it already: the collector reads the first of the drpnodes as the drpnode. " +
 			"A drpnode set for a node is reported and kept: drpnodes reads the node the scope gives it.",
 		apply: migrateDRPNode,
+	},
+	{
+		Doc: "A sync resource of type symsrdfs becomes a disk one, the group of the other array replications: " +
+			"sync#1 becomes disk#1, or the first free name when the object has a disk#1, and so do the references to it and the requirements naming it. " +
+			"Its status is n/a, which the requirements naming it accept too. " +
+			"Its max_delay is removed, which nothing reads. " +
+			"The commands run with --rid sync#1, the triggers included, have to be changed by hand: they may be for another object. " +
+			"The rule waits for every node to run an agent knowing the disk driver: until then, the sync one does the same.",
+		apply: migrateSymsrdfs,
 	},
 }
 
@@ -497,7 +517,14 @@ func MigrationRulesOf(kind naming.Kind) MigrationRules {
 
 // Apply returns what the configuration has to become by the rules.
 func (t MigrationRules) Apply(cfg *xconfig.T) Migration {
-	var m Migration
+	return t.ApplyUpTo(cfg, 0)
+}
+
+// ApplyUpTo is Apply for a cluster with a node whose agent reads the
+// configurations of level compat at most, 0 for no such node: a rule writing
+// what that agent does not read says what waits for its upgrade instead.
+func (t MigrationRules) ApplyUpTo(cfg *xconfig.T, compat uint64) Migration {
+	m := Migration{maxCompat: compat}
 	for _, rule := range t {
 		rule.apply(cfg, &m)
 	}

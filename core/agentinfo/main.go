@@ -34,7 +34,7 @@ type (
 // cluster whose nodes say different ones runs agents that do not read the
 // same configurations. om cluster config migrate waits for every node to
 // say the level of a kind before it writes objects of it.
-const ConfigCompat uint64 = ConfigCompatSwitchKind
+const ConfigCompat uint64 = ConfigCompatDiskSymsrdfs
 
 const (
 	// ConfigCompatStoreKind is the level of the agent knowing the registry
@@ -52,6 +52,10 @@ const (
 	// ConfigCompatSwitchKind is the level of the agent knowing the switch
 	// object kind.
 	ConfigCompatSwitchKind uint64 = 3
+
+	// ConfigCompatDiskSymsrdfs is the level of the agent knowing the
+	// disk.symsrdfs driver, sync.symsrdfs before.
+	ConfigCompatDiskSymsrdfs uint64 = 4
 )
 
 // DataCompat is the level of the format of the data the nodes exchange in

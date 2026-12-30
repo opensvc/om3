@@ -47,6 +47,21 @@ func newPreparingT(t *testing.T) (*T, *fakeCluster) {
 	return o, c
 }
 
+// A switch sends the last writes of a subvolume its stop unmounted, which the
+// resource says it can: taken for the replication of files read through a mount
+// point, which <label>:<subvol> is not, it was never sent, and the destination
+// started without them.
+func TestIsAFinalSyncer(t *testing.T) {
+	o := newTestT(t)
+	o.Nodes = []string{hostname.Hostname(), "b"}
+	o.DRPNodes = []string{"c"}
+	o.Target = []string{"nodes"}
+	require.Implements(t, (*resource.FinalSyncer)(nil), o)
+	assert.NotImplements(t, (*resource.PeerSyncer)(nil), o)
+	assert.True(t, o.FinalSyncsTo("b"))
+	assert.False(t, o.FinalSyncsTo("c"), "not a target")
+}
+
 // TestWillPrepareSync pins which syncs take their run with the snapshots of
 // the other sync resources of the action: the ones sending something, unless
 // delay_snap has the resource take it just before its own transfer.

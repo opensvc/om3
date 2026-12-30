@@ -72,7 +72,11 @@ func IsReplicationSource(refs []ReferenceStatus, force bool) (ok bool, reason st
 		return false, "no ip, volume, fs, share, disk or container resource tells the active instance", false
 	}
 	reason = fmt.Sprintf("reference resources %s/%s: %s", avail, overall, strings.Join(notUp, ","))
-	if len(notUp) == 0 {
+	switch {
+	case avail.Is(status.Undef, status.NotApplicable) && overall == status.NotApplicable:
+		// As the replication of an array alone, n/a on every node.
+		reason += ", none tells the active instance, as a fs.flag resource would"
+	case len(notUp) == 0:
 		reason = fmt.Sprintf("reference resources %s/%s: all standby, none tells the active instance, as a fs.flag resource would", avail, overall)
 	}
 	if force && !avail.Is(status.Down, status.NotApplicable, status.Undef) && !overall.Is(status.Down, status.NotApplicable, status.Undef) {

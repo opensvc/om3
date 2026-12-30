@@ -136,9 +136,69 @@ says the actions an upgrade needs under **Upgrade**.
   object are not activated at boot either. The volume groups and the logical
   volumes made before are not changed: run `vgchange --setautoactivation n <vg>`
   on the ones the node does not need at boot.
+* **`sync.symsrdfs` becomes `disk.symsrdfs`.** A SRDF failover makes the disks
+  of the service writable, as the ones of `disk.hp3par` and `disk.xp8` do. The
+  three start before the other disks whatever their name and subset, with the
+  `parallel` and process group settings of their subset, and stop after them: the SRDF failover ran after the filesystems, on volumes still
+  write protected, and the two others in the order of the names. The status of
+  the resource is `n/a`, with a warning when the pairs are not synchronized: up
+  on both nodes, it said nothing of the active one. The former name still works,
+  with the same start order.
+
+  **Upgrade:** a requirement on the resource, as `start_requires = sync#1(up)`,
+  is never met any more: remove it before the upgrade, the start order makes it
+  useless. `om <path> config migrate` renames the resources, `sync#1` to
+  `disk#1` or to a free name, and the references to them, once all the nodes are
+  upgraded, and adds `n/a` to the requirements left. Then change the commands run
+  with `--rid sync#1`, the triggers it lists included, and run
+  `om <path> instance update` on the active node, for the peers to receive the
+  device group. That update needs a resource telling the active node, as a
+  filesystem: add a `fs.flag` to an object which has none.
 
 ### Fixed
 
+* **The resync of a `disk.md` mirror copies the writes a lost leg missed.** In an
+  array with no write-intent bitmap, `om <path> instance resync` took a faulty
+  leg back in sync at once, without the writes made since it failed. The array
+  read as clean, and gave old data when it read that leg. The leg is now removed
+  then added back, which copies the whole leg. With `bitmap = internal` only the
+  missed writes are copied. Another node could also refuse to assemble the leg.
+  A leg holding the superblock of another array is refused, where it was
+  overwritten, with or without a `uuid`. With no `uuid`, an absent leg of the array
+  is added back too.
+
+  **Upgrade:** the legs of a mirror resynced by a former release, 2.1 included,
+  may differ. `echo check > /sys/block/<md>/md/sync_action`, then
+  `/sys/block/<md>/md/mismatch_cnt` once done, counts the sectors that do. Do not
+  ask a `repair`, which may copy the old data over the good. Make the leg the
+  resync took back a spare instead, the om logs name it:
+  `mdadm <md> --fail <leg> --remove <leg>`, then `mdadm <md> --add-spare <leg>`.
+
+* **The update of a SRDF resource reaches the peers.** It failed on the map of
+  the volume identifiers, which it opened read-only, so the peers never imported
+  the device group of the active node, and a device added to the group was not
+  failed over. The `schedule` keyword of the resource runs that update, as v2
+  did, and was ignored. A peer replaces the group it has, and imports it back
+  when the new one is refused, and logs a warning when `symid` is not written as
+  symcli does, which imports nothing.
+* **The start of a SRDF resource sets its disks read-write.** It looked for the
+  multipath devices by the identifier of the devices in place of their path, and
+  found none, and skipped the disks listed by their paths, as `/dev/sdb`. A
+  filesystem was then mounted read-only, with a warning only. This start, and the
+  one of `disk.xp8`, no longer need the `multipath` command for a disk with no
+  multipath, nor `sg_turs`.
+* **A `disk.symsrdfs`, `disk.hp3par` or `disk.xp8` set `standby` no longer fails
+  over at the start of the standby resources**, as at the boot of a passive node,
+  which took the disks from the active one.
+* **A requirement takes the `n/a` state**, as `start_requires = disk#1(n/a)`,
+  which was read as a requirement on a resource named `n/a`.
+* **A requirement on a resource with a hyphen in its name is read.**
+  `start_requires = fs#data-1(up)` required `fs#data` and a resource named `1`.
+* **A resource with a configuration error stays in its `subset`.** It was at
+  random in its set or in the one of the resources with no subset, and an action
+  could run twice on it, when its configuration was good by then.
+* **The status of a SRDF resource says the state of the pairs**, which was
+  empty, and its label no longer swaps the array and the device group.
 * **A hard affinity reads an instance up with standby resources as up**, and a
   hard anti affinity one on standby as not running, whether the status is read
   from the cache or evaluated by the start.
@@ -319,6 +379,12 @@ says the actions an upgrade needs under **Upgrade**.
   neither written nor changed once the context of the status or of the
   action has ended.
 
+* **A switch sends the last writes of a `sync.btrfs`.** It never did, and the
+  destination started without the writes made since the last update: the log
+  asked for a standby resource, which changed nothing. The subvolume is now sent
+  once the source is stopped, as `sync.zfs` does. When the send fails, as to a
+  peer waiting for a full copy, the switch fails and the source is started back.
+
 * **`sync.btrfs` keeps the run a peer received but could not install.** The
   source did not record it, as when the destination was mounted, and deleted
   it at the next sync if the peer was then unreachable. The two had no run in
@@ -345,6 +411,12 @@ says the actions an upgrade needs under **Upgrade**.
 * **The minimal setup of a driver in `config doc` can be used as printed.** The
   command did not name the section of the keywords, and used a deprecated
   action. Some required keywords had no value.
+
+* **A SRDF failover that fails no longer lets the start go on.** On a node of
+  `nodes` whose array is cut from the writable one, the start of a
+  `sync.symsrdfs` ignored the failure of its `symrdf failover`, and went on
+  with the volumes still write protected. The start now fails there, as it
+  does on a node of `drpnodes`.
 
 ## 3.0.3
 

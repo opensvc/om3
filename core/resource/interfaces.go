@@ -77,9 +77,9 @@ type (
 
 	// FinalSyncer is a sync resource able to send its data from an instance
 	// stopped, as a switch asks of its source before the destination starts:
-	// the replication of a dataset, which a snapshot freezes whether it is
-	// mounted or not. A sync reading files through a mount point is not one,
-	// the stop having unmounted it.
+	// the replication of a zfs dataset, a btrfs subvolume or a thin volume,
+	// which a snapshot freezes whether it is mounted or not. A sync reading
+	// files through a mount point is not one, the stop having unmounted it.
 	FinalSyncer interface {
 		// FinalSyncsTo says whether the resource replicates to the node.
 		FinalSyncsTo(nodename string) bool
@@ -187,6 +187,14 @@ type (
 	}
 	restorer interface {
 		Restore(context.Context) error
+	}
+
+	// BeforeDisker is a resource making the disks of the node writable, as
+	// the failover of an array replication does: it starts before the
+	// resources of the disk group, which use them, and stops after them,
+	// whatever its own group, name and subset.
+	BeforeDisker interface {
+		StartsBeforeDisks()
 	}
 
 	// Quiescer is a resource whose writes a run of a sync resource

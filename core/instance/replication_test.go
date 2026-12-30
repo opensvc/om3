@@ -46,6 +46,17 @@ func TestIsReplicationSource(t *testing.T) {
 	}
 }
 
+// The replication of an array is n/a on every node.
+func TestAReplicationSourceIsNotToldByWhatIsNotApplicable(t *testing.T) {
+	refs := []ReferenceStatus{{RID: "disk#1", Status: status.NotApplicable}}
+	ok, reason, _ := IsReplicationSource(refs, true)
+	require.False(t, ok)
+	require.Equal(t, "reference resources n/a/n/a: disk#1:n/a, none tells the active instance, as a fs.flag resource would", reason)
+
+	ok, _, _ = IsReplicationSource(append(refs, ReferenceStatus{RID: "fs#1", Status: status.Up}), false)
+	require.True(t, ok)
+}
+
 func TestStatusReplicationSource(t *testing.T) {
 	st := Status{Resources: ResourceStatuses{
 		"fs#1":   {Status: status.Up, Type: "fs.flag"},

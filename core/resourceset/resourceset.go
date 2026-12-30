@@ -25,6 +25,11 @@ type (
 		PG             *pg.Config
 		ResourceLister ResourceLister
 
+		// BeforeDisks says the set holds the resources of its group and
+		// subset starting before the disks, see resource.BeforeDisker. The
+		// set of the others has the same settings.
+		BeforeDisks bool
+
 		log *plog.Logger
 	}
 
@@ -69,13 +74,23 @@ func (t L) Len() int {
 }
 
 func (t L) Less(i, j int) bool {
-	switch {
-	case t[i].DriverGroup < t[j].DriverGroup:
-		return true
-	case t[i].DriverGroup > t[j].DriverGroup:
-		return false
+	switch gi, gj := t[i].orderGroup(), t[j].orderGroup(); {
+	case gi != gj:
+		return gi < gj
+	case t[i].BeforeDisks != t[j].BeforeDisks:
+		return t[i].BeforeDisks
+	case t[i].DriverGroup != t[j].DriverGroup:
+		return t[i].DriverGroup < t[j].DriverGroup
 	}
 	return t[i].Name < t[j].Name
+}
+
+// orderGroup is the driver group the set is ordered in.
+func (t *T) orderGroup() driver.Group {
+	if t.BeforeDisks {
+		return driver.GroupDisk
+	}
+	return t.DriverGroup
 }
 
 func (t L) Swap(i, j int) {
@@ -102,6 +117,14 @@ func (t *T) SetLogger(parent *plog.Logger) {
 	}
 	prefix := parent.Prefix() + t.Name + ": "
 	t.log = parent.Attr("subset", t.Name).WithPrefix(prefix)
+}
+
+// NewBeforeDisks allocates the resourceset of the resources of the group and
+// subset of t starting before the disks, with the settings of t.
+func (t *T) NewBeforeDisks() *T {
+	before := *t
+	before.BeforeDisks = true
+	return &before
 }
 
 // Generic allocates and initializes a new resourceset for a given
@@ -167,6 +190,9 @@ func (t T) ReconfigureResource(r resource.Driver) error {
 func (t T) filterResources(resourceLister ResourceLister) resource.Drivers {
 	l := make(resource.Drivers, 0)
 	for _, r := range resourceLister.Resources() {
+		if _, ok := r.(resource.BeforeDisker); ok != t.BeforeDisks {
+			continue
+		}
 		if r.ID().DriverGroup() != t.DriverGroup {
 			continue
 		}

@@ -240,6 +240,14 @@ func (t *actor) ResourceSets() resourceset.L {
 			t.log.Tracef("%s", err)
 		}
 	}
+	// The resources starting before the disks are of the disk group, or of the
+	// sync one by their former name.
+	for _, rset := range l {
+		switch rset.DriverGroup {
+		case driver.GroupDisk, driver.GroupSync:
+			l = append(l, rset.NewBeforeDisks())
+		}
+	}
 	sort.Sort(l)
 	return l
 }
@@ -427,6 +435,17 @@ func (t *actor) configureResource(r resource.Driver, rid string, standbys map[st
 	standby, isStandby := standbys[rid]
 	r.SetStandby(isStandby, standby.For)
 	m := manifest.Get(r)
+	// Read first too: the loop on the keywords, in the random order of a map,
+	// ends on the first error, the subset read or not. The resource would be in
+	// the set of the resources with no subset, then in the one of its subset once
+	// the action configures it again, and run twice.
+	if kw, ok := m.Attrs[manifest.KWSubset.Name()].(*keywords.Keyword); ok {
+		if val, err := t.config.EvalKeywordAs(key.New(rid, kw.Option), kw, ""); err == nil {
+			if err := kw.SetValue(r, val); err != nil {
+				return fmt.Errorf("%s.%s: %w", rid, kw.Option, err)
+			}
+		}
+	}
 	getDNS := func() ([]string, error) {
 		n, err := t.Node()
 		if err != nil {
