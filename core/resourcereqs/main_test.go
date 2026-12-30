@@ -18,6 +18,13 @@ func TestResourceRequirements(t *testing.T) {
 	assert.Equal(t, status.List(status.Up, status.Standby), o.Requirements()["ip#3"])
 }
 
+func TestARequirementNamesAResourceWithAHyphen(t *testing.T) {
+	o := New("fs#data-1(up) fs#a.b_c-2")
+	assert.Equal(t, 2, len(o.Requirements()))
+	assert.Equal(t, status.List(status.Up), o.Requirements()["fs#data-1"])
+	assert.Equal(t, []string{"fs#data-1", "fs#a.b_c-2"}, RIDs("fs#data-1(up) fs#a.b_c-2"))
+}
+
 func TestRIDs(t *testing.T) {
 	assert.Equal(t, []string{"ip#0", "fs#0", "app#1"}, RIDs("ip#0 fs#0(down,stdby down) app#1(up) ip#0"))
 	assert.Nil(t, RIDs(""))
