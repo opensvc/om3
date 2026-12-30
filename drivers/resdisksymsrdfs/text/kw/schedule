@@ -3,4 +3,7 @@ device group, for each to import. A device added to the group is failed over
 by a peer only once the peer imported it: run `om <path> instance update` to
 not wait for the schedule.
 
+The other resources of the object, as its filesystems, tell the active node. If
+it has none, add a `fs.flag` resource, or nothing is sent.
+
 See `usr/share/doc/opensvc/schedule` for the schedule syntax reference.
