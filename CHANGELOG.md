@@ -172,6 +172,9 @@ says the actions an upgrade needs under **Upgrade**.
   which was read as a requirement on a resource named `n/a`.
 * **A requirement on a resource with a hyphen in its name is read.**
   `start_requires = fs#data-1(up)` required `fs#data` and a resource named `1`.
+* **A resource with a configuration error stays in its `subset`.** It was at
+  random in its set or in the one of the resources with no subset, and an action
+  could run twice on it, when its configuration was good by then.
 * **The status of a SRDF resource says the state of the pairs**, which was
   empty, and its label no longer swaps the array and the device group.
 * **A hard affinity reads an instance up with standby resources as up**, and a

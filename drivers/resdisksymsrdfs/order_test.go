@@ -53,6 +53,7 @@ symid = 1
 
 [disk#1]
 type = raw
+devs = /dev/null
 
 [disk#2]
 type = symsrdfs
@@ -62,6 +63,7 @@ subset = b
 
 [disk#3]
 type = raw
+devs = /dev/null
 subset = a
 
 [disk#4]
@@ -137,5 +139,25 @@ standby = true
 			require.True(t, ok, "its start would run instead")
 			assert.NoError(t, s.StartStandby(context.Background()))
 		})
+	}
+}
+
+// The keywords are read in a random order, up to the first error: the required
+// devs missing left the subset read or not.
+func TestAResourceWithAConfigurationErrorStaysInItsSubset(t *testing.T) {
+	testhelper.Setup(t)
+	cluster.ConfigData.Set(&cluster.Config{Name: "cluster1", Nodes: []string{hostname.Hostname()}})
+	require.NoError(t, capabilities.Scan(context.Background()))
+	p, err := naming.ParsePath("svc1")
+	require.NoError(t, err)
+	for range 50 {
+		o, err := object.NewSvc(p, object.WithVolatile(true), object.WithConfigData([]byte("[disk#1]\ntype = raw\nsubset = a\n")))
+		require.NoError(t, err)
+		r := o.ResourceByID("disk#1")
+		if r == nil {
+			r = o.Resources()[0]
+		}
+		require.Error(t, r.GetConfigurationError())
+		require.Equal(t, "a", r.RSubset())
 	}
 }
