@@ -276,6 +276,13 @@ func (t *T) Provisioned(ctx context.Context) (provisioned.T, error) {
 	return provisioned.True, nil
 }
 
+// StartStandby does nothing: the start is a failover, and a standby resource
+// is started on the passive nodes too, at their boot for one, where it would
+// take the disks from the active one.
+func (t *T) StartStandby(_ context.Context) error {
+	return nil
+}
+
 // Start starts the replication in the appropriate direction.
 func (t *T) Start(ctx context.Context) error {
 	if err := t.initStatus(ctx); err != nil {

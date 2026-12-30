@@ -164,6 +164,9 @@ says the actions an upgrade needs under **Upgrade**.
 * **The start of a SRDF resource sets its multipath devices read-write.** It
   looked for them by the identifier of the devices in place of their path, and
   found none.
+* **A `disk.symsrdfs`, `disk.hp3par` or `disk.xp8` set `standby` no longer fails
+  over at the start of the standby resources**, as at the boot of a passive node,
+  which took the disks from the active one.
 * **A requirement takes the `n/a` state**, as `start_requires = disk#1(n/a)`,
   which was read as a requirement on a resource named `n/a`.
 * **The status of a SRDF resource says the state of the pairs**, which was

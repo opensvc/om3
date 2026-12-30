@@ -950,6 +950,13 @@ func (t *T) Resume(ctx context.Context) error {
 	return t.establish()
 }
 
+// StartStandby does nothing: the start is a failover, and a standby resource
+// is started on the passive nodes too, at their boot for one, where it would
+// take the disks from the active one.
+func (t *T) StartStandby(_ context.Context) error {
+	return nil
+}
+
 func (t *T) Start(ctx context.Context) error {
 	localhost := hostname.Hostname()
 	dg, err := t.dg()

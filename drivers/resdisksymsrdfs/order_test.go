@@ -18,6 +18,7 @@ import (
 	_ "github.com/opensvc/om3/v3/drivers/resdiskhp3par"
 	_ "github.com/opensvc/om3/v3/drivers/resdiskraw"
 	_ "github.com/opensvc/om3/v3/drivers/resdisksymsrdfs"
+	_ "github.com/opensvc/om3/v3/drivers/resdiskxp8"
 	_ "github.com/opensvc/om3/v3/drivers/resfsflag"
 	"github.com/opensvc/om3/v3/testhelper"
 	"github.com/opensvc/om3/v3/util/capabilities"
@@ -87,4 +88,54 @@ type = flag
 	}
 	assert.Equal(t, []string{"disk#4", "disk#2", "sync#1", "disk#1", "disk#3", "fs#1"}, order(false))
 	assert.Equal(t, []string{"fs#1", "disk#3", "disk#1", "sync#1", "disk#2", "disk#4"}, order(true))
+}
+
+// The start of these drivers is a failover: started as a standby resource, at
+// the boot of a passive node, one took the disks from the active node.
+func TestTheArrayReplicationsDoNotFailOverAsStandby(t *testing.T) {
+	testhelper.Setup(t)
+	cluster.ConfigData.Set(&cluster.Config{Name: "cluster1", Nodes: []string{hostname.Hostname()}})
+	require.NoError(t, capabilities.Scan(context.Background()))
+	p, err := naming.ParsePath("svc1")
+	require.NoError(t, err)
+	o, err := object.NewSvc(p, object.WithVolatile(true), object.WithConfigData([]byte(`[DEFAULT]
+nodes = *
+
+[sync#1]
+type = symsrdfs
+symdg = dg1
+symid = 1
+standby = true
+
+[disk#1]
+type = symsrdfs
+symdg = dg1
+symid = 1
+standby = true
+
+[disk#2]
+type = hp3par
+array = a
+group = g
+standby = true
+
+[disk#3]
+type = xp8
+group = g
+instance = 1
+standby = true
+`)))
+	require.NoError(t, err)
+	l := o.Resources()
+	require.Len(t, l, 4)
+	for _, r := range l {
+		t.Run(r.RID(), func(t *testing.T) {
+			require.True(t, r.IsStandby())
+			s, ok := r.(interface {
+				StartStandby(context.Context) error
+			})
+			require.True(t, ok, "its start would run instead")
+			assert.NoError(t, s.StartStandby(context.Background()))
+		})
+	}
 }
