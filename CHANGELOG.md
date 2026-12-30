@@ -352,6 +352,12 @@ says the actions an upgrade needs under **Upgrade**.
   command did not name the section of the keywords, and used a deprecated
   action. Some required keywords had no value.
 
+* **A SRDF failover that fails no longer lets the start go on.** On a node of
+  `nodes` whose array is cut from the writable one, the start of a
+  `sync.symsrdfs` ignored the failure of its `symrdf failover`, and went on
+  with the volumes still write protected. The start now fails there, as it
+  does on a node of `drpnodes`.
+
 ## 3.0.3
 
 ### Added

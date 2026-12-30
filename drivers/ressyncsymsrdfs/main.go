@@ -290,7 +290,8 @@ type (
 	}
 )
 
-const (
+// The symcli commands are replaced by the tests.
+var (
 	symdev = "/usr/symcli/bin/symdev"
 	symdg  = "/usr/symcli/bin/symdg"
 	syminq = "/usr/symcli/bin/syminq"
@@ -983,7 +984,7 @@ func (t *T) Start(ctx context.Context) error {
 				err = t.failoverEstablish()
 			case t.isPartitioned():
 				t.Log().Warnf("symrdf dg %s is RDF2 and partitioned, failover is preferred action.", t.SymDG)
-				t.failover()
+				err = t.failover()
 			default:
 				return fmt.Errorf("symrdf dg %s is RDF2 on primary node, you have to manually return to a sane SRDF status.", t.SymDG)
 			}
