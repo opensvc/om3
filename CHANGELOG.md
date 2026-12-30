@@ -149,7 +149,8 @@ says the actions an upgrade needs under **Upgrade**.
   is never met any more: remove it before the upgrade, the start order makes it
   useless. `om <path> config migrate` renames the resources, `sync#1` to
   `disk#1` or to a free name, and the references to them, once all the nodes are
-  upgraded, and adds `n/a` to the requirements left. Then change the commands run with `--rid sync#1`, and run
+  upgraded, and adds `n/a` to the requirements left. Then change the commands run
+  with `--rid sync#1`, the triggers it lists included, and run
   `om <path> instance update` on the active node, for the peers to receive the
   device group. That update needs a resource telling the active node, as a
   filesystem: add a `fs.flag` to an object which has none.

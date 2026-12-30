@@ -129,10 +129,10 @@ var ObjectMigrationRules = MigrationRules{
 	},
 	{
 		Doc: "A sync resource of type symsrdfs becomes a disk one, the group of the other array replications: " +
-			"sync#1 becomes disk#1, or the first free name when the object has a disk#1, and so do the keywords naming it. " +
+			"sync#1 becomes disk#1, or the first free name when the object has a disk#1, and so do the references to it and the requirements naming it. " +
 			"Its status is n/a, which the requirements naming it accept too. " +
 			"Its max_delay is removed, which nothing reads. " +
-			"The commands run with --rid sync#1 have to be changed by hand. " +
+			"The commands run with --rid sync#1, the triggers included, have to be changed by hand: they may be for another object. " +
 			"The rule waits for every node to run an agent knowing the disk driver: until then, the sync one does the same.",
 		apply: migrateSymsrdfs,
 	},

@@ -2,7 +2,6 @@ package object
 
 import (
 	"fmt"
-	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,8 +13,9 @@ import (
 )
 
 // migrateSymsrdfs renames the sync resources of type symsrdfs as disk ones,
-// where the driver is since 3.0.4, and the resource id in every value naming
-// it: a reference as {sync#1.symdg}, or a requirement as sync#1(up).
+// where the driver is since 3.0.4, and the resource id in the references as
+// {sync#1.symdg}, and in the requirements as sync#1(up). The other values naming
+// it are noted, for the administrator to read.
 //
 // It is the last of the rules: it renames in what the ones before it write.
 func migrateSymsrdfs(cfg *xconfig.T, m *Migration) {
@@ -86,6 +86,7 @@ func migrateSymsrdfs(cfg *xconfig.T, m *Migration) {
 			}
 			before := rawValue(cfg, k)
 			after := renameInValue(base, before, renames)
+			m.noteNamedRIDs(k, after, renames)
 			switch {
 			case isRenamed:
 				m.Sets = append(m.Sets, set(renamed, option, after))
@@ -99,6 +100,7 @@ func migrateSymsrdfs(cfg *xconfig.T, m *Migration) {
 		if _, ok := written[m.Sets[i].Key]; ok {
 			base, _ := cutScope(m.Sets[i].Key.Option)
 			m.Sets[i].Value = renameInValue(base, m.Sets[i].Value, renames)
+			m.noteNamedRIDs(m.Sets[i].Key, m.Sets[i].Value, renames)
 		}
 		if renamed, ok := renames[m.Sets[i].Key.Section]; ok {
 			m.Sets[i].Key.Section = renamed
@@ -115,56 +117,80 @@ func migrateSymsrdfs(cfg *xconfig.T, m *Migration) {
 	}
 }
 
-// requirementRegexp matches a condition of a requirement keyword: a resource
-// id, and the states it is required in.
-var requirementRegexp = regexp.MustCompile(`([\w#.-]+)(\([^)]*\))?`)
+var (
+	// requirementRegexp matches a condition of a requirement keyword: a
+	// resource id, and the states it is required in.
+	requirementRegexp = regexp.MustCompile(`([\w#.*?!\[\]-]+)(\([^)]*\))?`)
 
-// renameInValue returns the value of option with the resources renamed. The
-// resource renamed was up or warn and is n/a, so a requirement naming it takes
-// that state too: it would never be met.
+	// referenceRegexp matches a reference, and the key in it: the modifier, or
+	// the # counting the words, comes before, the index of a word after.
+	referenceRegexp = regexp.MustCompile(`\{(?:\w+:)?#?([^{}:]+?)(?:\[[0-9]+\])?\}`)
+)
+
+// renameInValue returns the value of option with the resources renamed in its
+// references and, for a requirement, in the resources required. The resource
+// renamed was up or warn and is n/a, so the requirement takes that state too:
+// it would never be met.
+//
+// The name is left elsewhere, as in the --rid of a command: it may be the one
+// of a resource of another object, see noteNamedRIDs.
 func renameInValue(option, value string, renames map[string]string) string {
-	value = renameRIDs(value, renames)
+	value = renameReferences(value, renames)
 	if !strings.HasSuffix(option, "_requires") {
 		return value
 	}
-	names := slices.Collect(maps.Values(renames))
 	return requirementRegexp.ReplaceAllStringFunc(value, func(s string) string {
 		name, states, _ := strings.Cut(strings.TrimSuffix(s, ")"), "(")
-		switch {
-		case !slices.Contains(names, name):
-			return s
-		case strings.TrimSpace(states) == "":
-			states = "up,standby"
-		case strings.Contains(states, "n/a"):
+		renamed, ok := renames[name]
+		if !ok {
 			return s
 		}
-		return name + "(" + states + ",n/a)"
+		switch {
+		case strings.TrimSpace(states) == "":
+			states = "up,standby,n/a"
+		case !strings.Contains(states, "n/a"):
+			states += ",n/a"
+		}
+		return renamed + "(" + states + ")"
 	})
 }
 
-// renameRIDs returns s with the resource ids of renames replaced, where they
-// are whole: sync#1 is not renamed in sync#10 nor in sync#1-a.
-func renameRIDs(s string, renames map[string]string) string {
-	isName := func(c byte) bool {
-		return c == '-' || c == '_' || c == '#' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
-	}
+// renameReferences returns s with the resources renamed in its references. The
+// name of a resource may have dots, so the key is parsed as the reference is:
+// {sync#1.b.src} is of sync#1.b, not of sync#1.
+func renameReferences(s string, renames map[string]string) string {
 	var b strings.Builder
-	for i := 0; i < len(s); {
-		if !isName(s[i]) {
-			b.WriteByte(s[i])
-			i++
+	last := 0
+	for _, loc := range referenceRegexp.FindAllStringSubmatchIndex(s, -1) {
+		ref := s[loc[2]:loc[3]]
+		if !strings.Contains(ref, ".") {
 			continue
 		}
-		j := i
-		for j < len(s) && isName(s[j]) {
-			j++
+		section := key.Parse(ref).Section
+		if renamed, ok := renames[section]; ok {
+			b.WriteString(s[last:loc[2]])
+			b.WriteString(renamed)
+			last = loc[2] + len(section)
 		}
-		word := s[i:j]
-		if renamed, ok := renames[word]; ok {
-			word = renamed
-		}
-		b.WriteString(word)
-		i = j
 	}
+	b.WriteString(s[last:])
 	return b.String()
+}
+
+// ridRegexp matches a word that may be a resource id.
+var ridRegexp = regexp.MustCompile(`[\w#.*?!\[\]-]+`)
+
+// noteNamedRIDs notes the resources renamed whose former name is still a word of
+// the value of k, as the --rid of a command.
+func (m *Migration) noteNamedRIDs(k key.T, value string, renames map[string]string) {
+	if renamed, ok := renames[k.Section]; ok {
+		k.Section = renamed
+	}
+	var noted []string
+	for _, word := range ridRegexp.FindAllString(value, -1) {
+		if _, ok := renames[word]; ok && !slices.Contains(noted, word) {
+			noted = append(noted, word)
+			m.Notes = append(m.Notes, fmt.Sprintf("%s still names %s: change it to %s if it is the one of this object", k, word, renames[word]))
+		}
+	}
 }
