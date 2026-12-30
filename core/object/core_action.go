@@ -1060,10 +1060,10 @@ func (t *actor) daemonMayStartOnItsOwn() bool {
 // replicating to the nodes the stop names, as a switch asks of its source:
 // the destination starts on its copy of the data, which holds the writes
 // since the last sync only if they are sent now. The replication of a zfs
-// dataset is sent, a snapshot freezing it mounted or not. A sync reading files
-// through a mount point is sent when the resource mounting its source is
-// standby, mounted still once the instance is stopped, and said not sent
-// otherwise, with the standby that would let it be.
+// dataset, a btrfs subvolume or a thin volume is sent, a snapshot freezing it
+// mounted or not. A sync reading files through a mount point is sent when the
+// resource mounting its source is standby, mounted still once the instance is
+// stopped, and said not sent otherwise, with the standby that would let it be.
 //
 // It runs before the status of the stopped instance is read and published,
 // the destination starting as soon as the object is down.

@@ -319,6 +319,12 @@ says the actions an upgrade needs under **Upgrade**.
   neither written nor changed once the context of the status or of the
   action has ended.
 
+* **A switch sends the last writes of a `sync.btrfs`.** It never did, and the
+  destination started without the writes made since the last update: the log
+  asked for a standby resource, which changed nothing. The subvolume is now sent
+  once the source is stopped, as `sync.zfs` does. When the send fails, as to a
+  peer waiting for a full copy, the switch fails and the source is started back.
+
 * **`sync.btrfs` keeps the run a peer received but could not install.** The
   source did not record it, as when the destination was mounted, and deleted
   it at the next sync if the peer was then unreachable. The two had no run in
