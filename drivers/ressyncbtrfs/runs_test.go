@@ -44,6 +44,9 @@ type fakeCluster struct {
 	// mounted are the nodes the destination subvolume is mounted on.
 	mounted map[string]bool
 
+	// failTake has takeRun fail once the snapshots are made.
+	failTake bool
+
 	// down are the nodes the operations fail on.
 	down map[string]bool
 
@@ -142,6 +145,9 @@ func (c *fakeCluster) takeRun(label, head string, rels []string, dir string) (ru
 			return run{}, fmt.Errorf("no subvolume %s", filepath.Join(head, rel))
 		}
 		m[filepath.Join(dir, snapName(rel))] = c.newSubvol(src.content, true, "")
+	}
+	if c.failTake {
+		return run{Name: filepath.Base(dir)}, errors.New("snapshots not listed")
 	}
 	runs, err := c.listRuns("", label, filepath.Dir(dir))
 	if err != nil {
@@ -590,4 +596,64 @@ func TestMountDirName(t *testing.T) {
 	assert.Equal(t, "dev_btrfs", mountDirName("dev.btrfs"))
 	assert.Equal(t, "______etc", mountDirName("../../etc"))
 	assert.Equal(t, "a_b", mountDirName("a/b"))
+}
+
+// TestAFailedInstallKeepsTheRunReceivedAsTheBase pins that the run a peer
+// received, but could not install, stays on the source: a sync failing before the
+// peer is back would delete the only run the two hold in common.
+func TestAFailedInstallKeepsTheRunReceivedAsTheBase(t *testing.T) {
+	o := newTestT(t)
+	maxLag := time.Hour
+	o.MaxLagAge = &maxLag
+	c := newFakeCluster(o)
+	now := time.Date(2026, 10, 9, 10, 0, 0, 0, time.UTC)
+
+	c.write("", "v1")
+	c.mounted["b"] = true
+	require.Error(t, c.sync(modeIncr, now, "b"))
+	st := c.state.Peers["b"]
+	assert.NotEmpty(t, st.BaseID)
+	assert.Equal(t, now, st.FailedAt, "the peer is lagging")
+
+	c.down["b"] = true
+	c.write("", "v2")
+	require.Error(t, c.sync(modeIncr, now.Add(time.Minute), "b"))
+	assert.Contains(t, c.runNames(""), newRunName(now), "the base of b is kept")
+	assert.Equal(t, now, c.state.Peers["b"].FailedAt, "lagging since the first failure")
+
+	c.down["b"], c.mounted["b"] = false, false
+	require.NoError(t, c.sync(modeIncr, now.Add(2*time.Minute), "b"))
+	assert.Equal(t, "v2", c.head("b"))
+	assert.False(t, strings.HasSuffix(c.sends[len(c.sends)-1], "parent="), "incremental")
+	assert.Zero(t, c.state.Peers["b"].FailedAt)
+
+	c.mounted["b"] = true
+	require.Error(t, c.sync(modeIncr, now.Add(3*time.Minute), "b"))
+	require.ErrorIs(t, c.sync(modeIncr, now.Add(2*time.Hour), "b"), errStranded, "max_lag_age counts the failed installs")
+}
+
+// TestAFullCopyNotInstalledUnstrandsThePeer pins that a peer stranded, which
+// received the full copy asked for it but could not install it, is sent the next
+// run from it.
+func TestAFullCopyNotInstalledUnstrandsThePeer(t *testing.T) {
+	o := newTestT(t)
+	maxLag := time.Hour
+	o.MaxLagAge = &maxLag
+	c := newFakeCluster(o)
+	now := time.Date(2026, 10, 9, 10, 0, 0, 0, time.UTC)
+
+	c.write("", "v1")
+	require.NoError(t, c.sync(modeIncr, now, "b"))
+	c.down["b"] = true
+	require.Error(t, c.sync(modeIncr, now.Add(time.Minute), "b"))
+	c.down["b"] = false
+	require.ErrorIs(t, c.sync(modeIncr, now.Add(2*time.Hour), "b"), errStranded)
+
+	c.mounted["b"] = true
+	require.Error(t, c.sync(modeFull, now.Add(3*time.Hour), "b"))
+	c.mounted["b"] = false
+	c.write("", "v2")
+	require.NoError(t, c.sync(modeIncr, now.Add(4*time.Hour), "b"))
+	assert.Equal(t, "v2", c.head("b"))
+	assert.False(t, strings.HasSuffix(c.sends[len(c.sends)-1], "parent="), "incremental")
 }

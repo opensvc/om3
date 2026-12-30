@@ -83,6 +83,10 @@ const (
 	LVAttrStateThinPoolCheckNeeded                  LVAttr = 'c'
 	LVAttrStateSuspendedThinPoolCheckNeeded         LVAttr = 'C'
 	LVAttrStateUnknown                              LVAttr = 'X'
+
+	// LVAttrSkipActivation flags a volume an activation skips, unless told
+	// to ignore the flag.
+	LVAttrSkipActivation LVAttr = 'k'
 )
 
 func DMDevPath(vg, lv string) string {

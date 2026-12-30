@@ -68,6 +68,7 @@ var (
 		},
 		{
 			Attr:         "ZoneID",
+			Example:      "2f8b0c9e-6d1a-4d0e-9d0b-0a7c1c9a4f10",
 			Option:       "zone_id",
 			Group:        GroupDNS.ID,
 			Required:     true,

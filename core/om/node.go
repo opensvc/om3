@@ -178,6 +178,7 @@ func init() {
 		newCmdNodeChecks(),
 		newCmdNodeClear(),
 		newCmdNodeDequeue(),
+		newCmdNodeDiscard(),
 		newCmdNodeDrain(),
 		newCmdNodeDrivers(),
 		newCmdNodeLogs(),

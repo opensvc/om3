@@ -1,0 +1,8 @@
+Source logical volume of the sync, as `<vg>/<lv>`.
+
+It is a thin volume, whose changes since the last sync its thin pool tells.
+Another logical volume is refused, and so is a thin volume with an external
+origin, whose data is not all in the pool.
+
+Reference the `disk.lv` resource activating it rather than repeating its
+values, as `{disk#1.vg}/{disk#1.name}`, so the two can not drift apart.

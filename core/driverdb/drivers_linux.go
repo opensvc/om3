@@ -26,6 +26,7 @@ import (
 	_ "github.com/opensvc/om3/v3/drivers/resdiskzvol"
 	_ "github.com/opensvc/om3/v3/drivers/resipcni"
 	_ "github.com/opensvc/om3/v3/drivers/resipnetns"
+	_ "github.com/opensvc/om3/v3/drivers/ressynclv"
 	_ "github.com/opensvc/om3/v3/drivers/restaskdocker"
 	_ "github.com/opensvc/om3/v3/drivers/restaskoci"
 	_ "github.com/opensvc/om3/v3/drivers/restaskpodman"

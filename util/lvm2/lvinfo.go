@@ -5,5 +5,8 @@ type (
 	LVSummary struct {
 		Activated int
 		Total     int
+
+		// Inactive are the names of the volumes not activated.
+		Inactive []string
 	}
 )

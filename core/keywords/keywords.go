@@ -603,9 +603,17 @@ func driverDoc(w io.Writer, m map[string]*Keyword, index Index, kind naming.Kind
 	cfgL := make([]string, 0)
 	cmdL := make([]string, 0)
 
+	cfgSection := section
+	if driver.NewGroup(section) != driver.GroupUnknown {
+		cfgSection += "#1"
+	}
+	addKeyword := func(option, value string) {
+		cfgL = append(cfgL, fmt.Sprintf("\t%s = %s\n", option, value))
+		cmdL = append(cmdL, fmt.Sprintf("--set=\"%s.%s=%s\"", cfgSection, option, value))
+	}
+
 	if typ != "" {
-		cfgL = append(cfgL, fmt.Sprintf("\t%s = %s\n", "type", typ))
-		cmdL = append(cmdL, fmt.Sprintf("--kw=\"%s=%s\"", "type", typ))
+		addKeyword("type", typ)
 	}
 
 	for _, name := range optL {
@@ -616,17 +624,12 @@ func driverDoc(w io.Writer, m map[string]*Keyword, index Index, kind naming.Kind
 		if !kw.Required && !kw.Minimal {
 			continue
 		}
-		cfgL = append(cfgL, fmt.Sprintf("\t%s = %s\n", kw.Option, kw.Example))
-		cmdL = append(cmdL, fmt.Sprintf("--kw=\"%s=%s\"", kw.Option, kw.Example))
+		addKeyword(kw.Option, kw.Example)
 	}
 
 	if len(cfgL) > 0 {
 		fmt.Fprint(w, "**Minimal configlet:**\n\n")
-		if driver.NewGroup(section) == driver.GroupUnknown {
-			fmt.Fprintf(w, "\t[%s]\n", section)
-		} else {
-			fmt.Fprintf(w, "\t[%s#1]\n", section)
-		}
+		fmt.Fprintf(w, "\t[%s]\n", cfgSection)
 		fmt.Fprintln(w, strings.Join(cfgL, ""))
 	}
 
@@ -641,9 +644,9 @@ func driverDoc(w io.Writer, m map[string]*Keyword, index Index, kind naming.Kind
 			selector = path.String()
 		}
 		if len(cmdL) > 1 {
-			fmt.Fprintf(w, "\tom %s set \\\n\t\t%s\n\n", selector, strings.Join(cmdL, " \\\n\t\t"))
+			fmt.Fprintf(w, "\tom %s config update \\\n\t\t%s\n\n", selector, strings.Join(cmdL, " \\\n\t\t"))
 		} else {
-			fmt.Fprintf(w, "\tom %s set %s\n\n", selector, cmdL[0])
+			fmt.Fprintf(w, "\tom %s config update %s\n\n", selector, cmdL[0])
 		}
 	}
 

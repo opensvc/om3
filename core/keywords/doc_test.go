@@ -91,3 +91,16 @@ func TestDocHeadingsSayTheTypeOfTheDefaultKeywordsOfSeveralTypes(t *testing.T) {
 		"## Keyword `fs_type` of section `DEFAULT` of type `loop`",
 	}, docHeadings(t, store, "", "fs_type"))
 }
+
+// The configlet and the command setting it name the same section.
+func TestDocMinimalSetup(t *testing.T) {
+	store := Store{
+		{Section: "sync", Option: "src", Types: []string{"lv"}, Required: true, Example: "vg1/data"},
+		{Section: "sync", Option: "dst", Types: []string{"lv"}},
+	}
+	var b bytes.Buffer
+	require.NoError(t, store.Doc(&b, naming.KindSvc, "sync.lv", "", 0, nil))
+	assert.Contains(t, b.String(), "\t[sync#1]\n\ttype = lv\n\tsrc = vg1/data\n")
+	assert.Contains(t, b.String(), "\tom test/svc/foo config update \\\n\t\t--set=\"sync#1.type=lv\" \\\n\t\t--set=\"sync#1.src=vg1/data\"\n")
+	assert.NotContains(t, b.String(), "dst =")
+}

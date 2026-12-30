@@ -37,6 +37,23 @@ says the actions an upgrade needs under **Upgrade**.
   this name in 3.0.3 is renamed `post_action_status_timeout`: see
   Changed. What the status says at the deadline: see Fixed.
 
+* **`sync.lv` replicates a thin logical volume.** It takes a thin snapshot of
+  the volume and sends the peers the blocks changed since the last one they
+  received, as `sync.zfs` and `sync.btrfs` do of a dataset and a subvolume. A
+  peer receives a copy apart, and its volume is replaced once the copy is
+  complete: a sync cut before leaves the former copy usable. A failover and a
+  failback stay incremental, and a switch sends the last writes before the
+  destination starts. A volume group shared by the nodes needs no copy, and is
+  refused. The nodes need the `thin_delta` and `thin_dump`
+  commands of the thin provisioning tools, and the volume exists on the peers, as
+  a `disk.lv` with a `thin_pool` makes it. The `sync.dds` of v2, for the thick
+  volumes, has no replacement.
+
+      [sync#1]
+      type = lv
+      src = {disk#1.vg}/{disk#1.name}
+      target = nodes
+
 ### Changed
 
 * **A drbd is standby by default.** Without `standby = true`, a stop took the
@@ -301,6 +318,33 @@ says the actions an upgrade needs under **Upgrade**.
   context could also set the flag true. A provisioned flag is now
   neither written nor changed once the context of the status or of the
   action has ended.
+
+* **`sync.btrfs` keeps the run a peer received but could not install.** The
+  source did not record it, as when the destination was mounted, and deleted
+  it at the next sync if the peer was then unreachable. The two had no run in
+  common any more, and the peer needed a full copy asked by an administrator.
+  A failed install now also counts for `max_lag_age`, and a full copy received
+  but not installed lets the next update send the changes only.
+
+* **`sync.btrfs` forgets nothing of its peers on a failed snapshot.** Snapshots
+  taken but not confirmed stayed, and the next sync took them for ones received
+  from another node. They are deleted. A node also no longer says a peer waits
+  for a full copy when another node was the source since.
+
+* **A standby `disk.vg` leaves the logical volumes of the service to their own
+  `disk.lv`.** Its start activated them all, on every node, so the instance of a
+  passive node was `warn` after a boot. It activates the ones no `disk.lv` of the
+  service names, and the rollback of a failed start deactivates these only. Its
+  status no longer warns of the others, nor of the volumes flagged to be skipped at
+  activation, as the snapshots `sync.lv` keeps.
+
+* **The stop of an `ip.route` no longer fails when its container is stopped.** After
+  a crash of the container, or of its node, the stop, the unprovision and the purge
+  of the service failed with `failed to Statfs "": no such file or directory`.
+
+* **The minimal setup of a driver in `config doc` can be used as printed.** The
+  command did not name the section of the keywords, and used a deprecated
+  action. Some required keywords had no value.
 
 ## 3.0.3
 

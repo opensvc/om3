@@ -1,0 +1,10 @@
+Destination logical volume of the sync, as `<vg>/<lv>`. It defaults to `src`.
+
+On a peer, it is a thin volume that exists before the first sync, as the one
+the provision of a `disk.lv` resource makes there. Every sync replaces it by a
+thin snapshot of the last copy received. A peer with its destination volume in
+use, which is a peer running the service, is refused: its data would be
+replaced.
+
+A copy is received apart, so a sync cut before its end leaves the destination
+as the last complete one made it.

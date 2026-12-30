@@ -109,6 +109,24 @@ func allKeywordStores(t *testing.T) map[string]keywords.Store {
 	return m
 }
 
+// TestRequiredKeywordHasAnExample verifies the keywords the minimal configlet
+// of the driver documentation shows have a value to show there: the example of
+// a keyword is all the configlet prints, and "target =" tells the user nothing
+// of what is expected.
+func TestRequiredKeywordHasAnExample(t *testing.T) {
+	for name, store := range allKeywordStores(t) {
+		t.Run(name, func(t *testing.T) {
+			for _, kw := range store {
+				// The configlet of a driver says its own type.
+				if kw.Option == "type" || (!kw.Required && !kw.Minimal) {
+					continue
+				}
+				assert.NotEmptyf(t, kw.Example, "%s: no example", kwID(kw))
+			}
+		})
+	}
+}
+
 func kwID(kw *keywords.Keyword) string {
 	s := kw.Section + "." + kw.Option
 	if len(kw.Types) > 0 {

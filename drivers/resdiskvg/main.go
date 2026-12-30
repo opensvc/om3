@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/opensvc/om3/v3/core/actionrollback"
+	"github.com/opensvc/om3/v3/core/driver"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/provisioned"
 	"github.com/opensvc/om3/v3/core/resource"
@@ -44,8 +45,15 @@ type (
 		DelTag(context.Context, string) error
 		HasTag(context.Context, string) (bool, error)
 		Tags(context.Context) ([]string, error)
-		GetLVSummary(context.Context) (lvm2.LVSummary, error)
+		ActivateLVs(ctx context.Context, names []string) error
+		DeactivateLVs(ctx context.Context, names []string) error
+		GetLVSummary(ctx context.Context, except ...string) (lvm2.LVSummary, error)
 		NeedActivate(lvm2.LVSummary) bool
+	}
+	// LogicalVolumer is implemented by a resource activating a logical
+	// volume.
+	LogicalVolumer interface {
+		LogicalVolume() (vg, name string)
 	}
 	VGDriverResizer interface {
 		Size(context.Context) (int64, error)
@@ -118,10 +126,11 @@ func (t *T) Start(ctx context.Context) error {
 	if err := t.startTag(ctx); err != nil {
 		return err
 	}
+	others := t.volumesOfOthers()
 	if v, err := t.hasTag(ctx); err != nil {
 		return err
 	} else if v {
-		if r, err := vg.GetLVSummary(ctx); err != nil {
+		if r, err := vg.GetLVSummary(ctx, others...); err != nil {
 			// log the unexpected error, but we can continue (Activate will be called)
 			t.Log().Warnf("can't detect if volume group has activable volumes: %s", err)
 		} else if vg.NeedActivate(r) {
@@ -131,13 +140,48 @@ func (t *T) Start(ctx context.Context) error {
 			return nil
 		}
 	}
-	if err := t.vg().Activate(ctx); err != nil {
+	rollback, err := activate(ctx, vg, others)
+	if err != nil {
 		return err
 	}
-	actionrollback.Register(ctx, func(ctx context.Context) error {
-		return t.vg().Deactivate(ctx)
-	})
+	actionrollback.Register(ctx, rollback)
 	return nil
+}
+
+// volumesOfOthers returns the names of the volumes of the group another resource
+// of the object activates, on the nodes it is started on. Activated with a
+// standby group, they would be up on the nodes the service does not run on.
+func (t *T) volumesOfOthers() []string {
+	l := make([]string, 0)
+	for _, r := range t.GetObjectDriver().ResourcesByDrivergroups([]driver.Group{driver.GroupDisk}) {
+		if r.IsDisabled() || r.IsEncap() {
+			continue
+		}
+		if i, ok := r.(LogicalVolumer); ok {
+			if vg, name := i.LogicalVolume(); vg == t.VGName && name != "" {
+				l = append(l, name)
+			}
+		}
+	}
+	return l
+}
+
+// activate activates the volumes of the group but the ones in except, and
+// returns what deactivates them. The ones in except may be active already, and
+// lvm refuses to deactivate a group having a volume in use, which would end the
+// rollback of the action there.
+func activate(ctx context.Context, vg VGDriver, except []string) (func(context.Context) error, error) {
+	if len(except) == 0 {
+		return vg.Deactivate, vg.Activate(ctx)
+	}
+	r, err := vg.GetLVSummary(ctx, except...)
+	if err != nil {
+		return nil, err
+	}
+	rollback := func(ctx context.Context) error {
+		return vg.DeactivateLVs(ctx, r.Inactive)
+	}
+	return rollback, vg.ActivateLVs(ctx, r.Inactive)
 }
 
 // resizer returns the volume group driver when it can report and change a
@@ -356,7 +400,7 @@ func (t *T) Status(ctx context.Context) status.T {
 		t.StatusLog().Error("%s", err)
 		return status.Undef
 	} else if v {
-		r, err := t.vg().GetLVSummary(ctx)
+		r, err := t.vg().GetLVSummary(ctx, t.volumesOfOthers()...)
 		if err != nil {
 			t.StatusLog().Error("%s", err)
 			return status.Undef

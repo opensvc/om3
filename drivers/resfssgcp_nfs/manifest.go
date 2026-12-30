@@ -21,6 +21,7 @@ var (
 	kws = []*keywords.Keyword{
 		{
 			Attr:         "UUID",
+			Example:      "7c1d6f0a-52a4-4c0b-8f3e-3b1f0a9f6c21",
 			Option:       "uuid",
 			Group:        GroupAccess.ID,
 			Required:     true,
@@ -30,6 +31,7 @@ var (
 		},
 		{
 			Attr:         "Host",
+			Example:      "10.0.0.10",
 			Option:       "host",
 			Group:        GroupAccess.ID,
 			Required:     true,

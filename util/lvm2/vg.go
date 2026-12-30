@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/rs/zerolog"
@@ -72,6 +73,41 @@ func (t *VG) FQN() string {
 
 func (t *VG) Activate(ctx context.Context) error {
 	return t.change(ctx, []string{"-ay"})
+}
+
+// ActivateLVs activates the volumes of the group named, and no other.
+func (t *VG) ActivateLVs(ctx context.Context, names []string) error {
+	return t.changeLVs(ctx, "-ay", names)
+}
+
+// DeactivateLVs deactivates the volumes of the group named, and no other.
+func (t *VG) DeactivateLVs(ctx context.Context, names []string) error {
+	return t.changeLVs(ctx, "-an", names)
+}
+
+func (t *VG) changeLVs(ctx context.Context, option string, names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+	args := []string{option}
+	for _, name := range names {
+		args = append(args, t.VGName+"/"+name)
+	}
+	cmd := command.New(
+		command.WithContext(ctx),
+		command.WithName("lvchange"),
+		command.WithArgs(args),
+		command.WithLogger(t.Log()),
+		command.WithCommandLogLevel(zerolog.InfoLevel),
+		command.WithStdoutLogLevel(zerolog.InfoLevel),
+		command.WithStderrLogLevel(zerolog.ErrorLevel),
+	)
+	cmd.Run()
+	clearCache()
+	if cmd.ExitCode() != 0 {
+		return fmt.Errorf("%s error %d", cmd, cmd.ExitCode())
+	}
+	return nil
 }
 
 func (t *VG) Deactivate(ctx context.Context) error {
@@ -665,19 +701,32 @@ func (t *VG) LVInfos(ctx context.Context) ([]LVInfo, error) {
 	return nil, nil
 }
 
-func (t *VG) GetLVSummary(ctx context.Context) (LVSummary, error) {
-	var result LVSummary
+// GetLVSummary counts the volumes of the group an activation of the group
+// activates: not the ones flagged to be skipped, as the snapshots the syncs keep,
+// nor the ones named in except.
+func (t *VG) GetLVSummary(ctx context.Context, except ...string) (LVSummary, error) {
 	lvInfos, err := t.LVInfos(ctx)
 	if err != nil {
-		return result, err
+		return LVSummary{}, err
 	}
-	result.Total = len(lvInfos)
+	return summaryOf(lvInfos, except), nil
+}
+
+func summaryOf(lvInfos []LVInfo, except []string) LVSummary {
+	var result LVSummary
 	for _, lvInfo := range lvInfos {
-		if LVAttrs(lvInfo.LVAttr).Attr(LVAttrIndexState) == LVAttrStateActive {
+		attrs := LVAttrs(lvInfo.LVAttr)
+		if attrs.Attr(LVAttrIndexSkipActivation) == LVAttrSkipActivation || slices.Contains(except, lvInfo.LVName) {
+			continue
+		}
+		result.Total++
+		if attrs.Attr(LVAttrIndexState) == LVAttrStateActive {
 			result.Activated++
+		} else {
+			result.Inactive = append(result.Inactive, lvInfo.LVName)
 		}
 	}
-	return result, nil
+	return result
 }
 
 func (t *VG) NeedActivate(s LVSummary) bool {
