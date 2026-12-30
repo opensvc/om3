@@ -9,7 +9,8 @@ import (
 )
 
 var (
-	reElement *regexp.Regexp = regexp.MustCompile(`([\w#.-]+)(\([\w\s,/]+\)|)`)
+	// The first group holds what resourceid.CheckName accepts in a resource id.
+	reElement *regexp.Regexp = regexp.MustCompile(`([\w#.*?!\[\]-]+)(\([\w\s,/]+\)|)`)
 )
 
 type (

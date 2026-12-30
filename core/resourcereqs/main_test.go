@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/opensvc/om3/v3/core/resourceid"
 	"github.com/opensvc/om3/v3/core/status"
 )
 
@@ -23,6 +24,17 @@ func TestARequirementNamesAResourceWithAHyphen(t *testing.T) {
 	assert.Equal(t, 2, len(o.Requirements()))
 	assert.Equal(t, status.List(status.Up), o.Requirements()["fs#data-1"])
 	assert.Equal(t, []string{"fs#data-1", "fs#a.b_c-2"}, RIDs("fs#data-1(up) fs#a.b_c-2"))
+}
+
+func TestARequirementNamesWhateverAResourceIsNamed(t *testing.T) {
+	for c := rune(1); c < 128; c++ {
+		rid := "fs#a" + string(c) + "b"
+		if resourceid.CheckName(rid) == nil {
+			assert.Equal(t, []string{rid}, RIDs(rid+"(up)"))
+		} else {
+			assert.NotContains(t, RIDs(rid+"(up)"), rid)
+		}
+	}
 }
 
 func TestRIDs(t *testing.T) {
