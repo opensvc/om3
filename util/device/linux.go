@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -482,7 +483,10 @@ func (t T) WaitReady(ctx context.Context) error {
 	delay := time.Second
 	retries := 5
 	for i := 0; i < retries; i++ {
-		if v, err := t.IsReady(ctx); err != nil {
+		if v, err := t.IsReady(ctx); errors.Is(err, exec.ErrNotFound) {
+			t.log.Warnf("the device %s is not checked ready: %s", t.path, err)
+			return nil
+		} else if err != nil {
 			return err
 		} else if !v {
 			if i == 0 {
@@ -545,12 +549,15 @@ func (t T) PromoteRW(ctx context.Context) error {
 			return err
 		}
 	}
-	if count > 0 {
-		if err := t.RefreshMultipath(ctx); err != nil {
-			return err
-		}
+	if count == 0 {
+		return nil
 	}
-	return nil
+	if isMultipath, err := t.IsMultipath(); err != nil {
+		return err
+	} else if !isMultipath {
+		return nil
+	}
+	return t.RefreshMultipath(ctx)
 }
 
 // sysfsSize is the bytes a block device holds, read from sysfs.

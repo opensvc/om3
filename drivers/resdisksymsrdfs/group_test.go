@@ -193,3 +193,25 @@ func setVarDir(t *testing.T, drv *T) {
 	drv.SetObject(objectWithVarDir{varDir: t.TempDir()})
 	require.NoError(t, os.MkdirAll(drv.VarDir(), 0755))
 }
+
+// A path syminq lists was skipped, so the start left its disk read-only, and the
+// filesystem on it was mounted read-only with no error.
+func TestTheDevicesSetReadWriteAreTheOnesOverThePaths(t *testing.T) {
+	prev := multipathParent
+	t.Cleanup(func() { multipathParent = prev })
+	multipathParent = func(path string) (string, error) {
+		switch path {
+		case "/dev/sda", "/dev/sdb":
+			return "/dev/dm-9", nil
+		case "/dev/sdz":
+			return "", os.ErrNotExist
+		}
+		return "", nil
+	}
+	l, err := promotedDevs([]string{"/dev/sda", "/dev/sdb", "/dev/sdc", "/dev/mapper/a", "/dev/dm-9", "/dev/emcpowera"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/dev/dm-9", "/dev/sdc", "/dev/mapper/a"}, l)
+
+	_, err = promotedDevs([]string{"/dev/sdz"})
+	assert.ErrorIs(t, err, os.ErrNotExist)
+}

@@ -394,15 +394,53 @@ func (t *T) promoteRW(ctx context.Context, symID string) error {
 	if err != nil {
 		return err
 	}
+	devs, err = promotedDevs(devs)
+	if err != nil {
+		return err
+	}
 	for _, dev := range devs {
-		if !strings.HasPrefix(dev, "/dev/mapper/") && !strings.HasPrefix(dev, "/dev/dm-") && !strings.HasPrefix(dev, "/dev/rdsk/") {
-			continue
-		}
 		if err := t.promoteRWDev(ctx, dev); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// promotedDevs returns the devices to set read-write for the paths syminq
+// lists: the multipath device in place of its paths, which are set with it, and
+// a disk with no multipath itself. The other paths, as the ones of PowerPath, are
+// left to their own driver.
+func promotedDevs(paths []string) ([]string, error) {
+	l := make([]string, 0, len(paths))
+	for _, path := range paths {
+		switch {
+		case strings.HasPrefix(path, "/dev/mapper/"), strings.HasPrefix(path, "/dev/dm-"), strings.HasPrefix(path, "/dev/rdsk/"):
+		case strings.HasPrefix(path, "/dev/sd"):
+			parent, err := multipathParent(path)
+			if err != nil {
+				return nil, err
+			}
+			if parent != "" {
+				path = parent
+			}
+		default:
+			continue
+		}
+		if !slices.Contains(l, path) {
+			l = append(l, path)
+		}
+	}
+	return l, nil
+}
+
+// multipathParent returns the multipath device of a path, empty when it has
+// none. It is replaced by the tests.
+var multipathParent = func(path string) (string, error) {
+	parent, err := device.New(path).MultipathParent()
+	if err != nil || parent == nil {
+		return "", err
+	}
+	return parent.Path(), nil
 }
 
 func (t *T) promoteRWDev(ctx context.Context, dev string) error {

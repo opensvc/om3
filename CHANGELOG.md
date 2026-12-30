@@ -179,9 +179,12 @@ says the actions an upgrade needs under **Upgrade**.
   did, and was ignored. A peer replaces the group it has, and imports it back
   when the new one is refused, and logs a warning when `symid` is not written as
   symcli does, which imports nothing.
-* **The start of a SRDF resource sets its multipath devices read-write.** It
-  looked for them by the identifier of the devices in place of their path, and
-  found none.
+* **The start of a SRDF resource sets its disks read-write.** It looked for the
+  multipath devices by the identifier of the devices in place of their path, and
+  found none, and skipped the disks listed by their paths, as `/dev/sdb`. A
+  filesystem was then mounted read-only, with a warning only. This start, and the
+  one of `disk.xp8`, no longer need the `multipath` command for a disk with no
+  multipath, nor `sg_turs`.
 * **A `disk.symsrdfs`, `disk.hp3par` or `disk.xp8` set `standby` no longer fails
   over at the start of the standby resources**, as at the boot of a passive node,
   which took the disks from the active one.
