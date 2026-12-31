@@ -49,7 +49,7 @@ type (
 // after what they just ran wants.
 const sessionListSort = "-started_at,session_id"
 
-const sessionListColumns = "tab=SESSION_ID:session_id,STATE:state,EXECS:execs,FAILED:failed,NODES:nodes,OBJECTS:objects,ORIGIN:origin,STARTED_AT:started_at,DURATION:duration,COMMAND:command"
+const sessionListColumns = "tab=SESSION_ID:session_id,STATE:state|status,EXECS:execs,FAILED:failed|error,NODES:nodes,OBJECTS:objects,ORIGIN:origin,STARTED_AT:started_at,DURATION:duration,COMMAND:command"
 
 func (t *CmdDaemonSessionList) Run() error {
 	items, err := t.Gather()

@@ -5,8 +5,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fatih/color"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/opensvc/om3/v3/util/render/palette"
 )
 
 type (
@@ -212,4 +215,35 @@ func TestRenderTabRefFormat(t *testing.T) {
 			t.Errorf("want %q in\n%s", want, s)
 		}
 	}
+}
+
+// The status and error formats color the cells saying a state or an issue. The
+// columns stay aligned, and nothing is colored with the colors off, as in a
+// pipe.
+func TestRenderTabColorFormats(t *testing.T) {
+	prev := color.NoColor
+	t.Cleanup(func() { color.NoColor = prev })
+	data := []map[string]any{
+		{"name": "a", "state": "up", "failed": 0, "error": ""},
+		{"name": "b", "state": "start failed", "failed": 2, "error": "no space"},
+		{"name": "c", "state": "idle", "error": []string{}},
+		{"name": "d", "state": "warn"},
+	}
+	render := func(mode string) string {
+		s, err := Renderer{Output: "tab=NAME:name,STATE:state|status,FAILED:failed|error,ERROR:error|error", Color: mode, Data: data}.Sprint()
+		require.NoError(t, err)
+		return s
+	}
+	plain := render("no")
+	assert.NotContains(t, plain, "\x1b")
+	assert.Contains(t, plain, "b     start failed  2       no space")
+
+	colored := render("yes")
+	assert.Equal(t, plain, regexpANSI.ReplaceAllString(colored, ""), "aligned the same")
+	c := palette.DefaultFuncPalette()
+	for _, want := range []string{c.Optimal("up"), c.Error("start failed"), c.Error("2"), c.Error("no space"), c.Warning("warn")} {
+		assert.Contains(t, colored, want)
+	}
+	assert.Contains(t, colored, " idle ", "neither good nor bad")
+	assert.Contains(t, colored, " 0 ", "no failure")
 }

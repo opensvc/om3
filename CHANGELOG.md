@@ -82,6 +82,11 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Changed
 
+* **The listings color the states and the errors.** As `om mon` does: the good
+  states in green, the warnings in yellow, the failures and the errors in red.
+  The new `|status` and `|error` column formats do it in any `-o tab=`, as
+  `-o tab=OBJECT:meta.object,AVAIL:data.avail|status`. There is no color in a
+  pipe, nor with `--color no`.
 * **The first object of a namespace needs the `squatter` grant, or `root`.** An
   administrator, of all the namespaces included, could create objects in a
   namespace nobody had set the limits of. The creation is now refused with a

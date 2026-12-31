@@ -67,7 +67,7 @@ const (
 	// without this the rows are ordered by nothing at all.
 	execListSort = "-started_at,session_id,node,path"
 
-	execListColumns = "tab=NODE:node,STATE:state,EXEC_ID:exec_id,SESSION_ID:session_id,PATH:path,ORIGIN:origin,STARTED_AT:started_at,DURATION:duration,COMMAND:command"
+	execListColumns = "tab=NODE:node,STATE:state|status,EXEC_ID:exec_id,SESSION_ID:session_id,PATH:path,ORIGIN:origin,STARTED_AT:started_at,DURATION:duration,COMMAND:command"
 	execPsColumns   = "tab=PID:pid,NODE:node,EXEC_ID:exec_id,PATH:path,RID:rid,ORIGIN:origin,DURATION:duration,COMMAND:command"
 )
 
