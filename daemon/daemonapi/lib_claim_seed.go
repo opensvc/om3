@@ -57,13 +57,9 @@ func (a *DaemonAPI) seedClaimGrants(ctx echo.Context, speaker string) {
 	now := time.Now()
 	pools, networks, computes := 0, 0, 0
 	asked := 0
-	local := make(map[string]int64)
-	localCharges := make(map[string]map[string]int64)
+	local := make(map[string]map[string]int64)
 	for _, item := range getPoolVolumes(nil) {
-		local[item.Path] = item.Size
-		if item.Charges != nil {
-			localCharges[item.Path] = *item.Charges
-		}
+		local[item.Path] = takenOfPools(item)
 	}
 	localIP := make(map[string]bool)
 	for _, ip := range GetClusterIPs() {
@@ -85,7 +81,7 @@ func (a *DaemonAPI) seedClaimGrants(ctx echo.Context, speaker string) {
 			log.Tracef("claims: ask %s what it holds: %s", nodename, err)
 			continue
 		}
-		poolCount, err := a.seedPoolGrants(ctx, c, local, localCharges, now)
+		poolCount, err := a.seedPoolGrants(ctx, c, local, now)
 		if err != nil {
 			log.Tracef("claims: ask %s what volumes it holds: %s", nodename, err)
 			continue
@@ -119,9 +115,31 @@ func (a *DaemonAPI) seedClaimGrants(ctx echo.Context, speaker string) {
 	log.Infof("claims: %d volume, %d address and %d compute grants rebuilt from the peers", pools, networks, computes)
 }
 
+// takenOfPools is what a volume takes of each pool, by pool name: its size, of
+// the pool it is served by, and its charges. A pool may be both, when the nodes
+// name different pools for the volume: see instance.VolConfig.Most.
+func takenOfPools(item api.PoolVolume) map[string]int64 {
+	taken := make(map[string]int64)
+	if item.Pool != "" {
+		taken[item.Pool] = item.Size
+	}
+	if item.Charges != nil {
+		for poolName, size := range *item.Charges {
+			taken[poolName] += size
+		}
+	}
+	return taken
+}
+
 // seedPoolGrants records what a peer holds of a pool that this node has not
-// seen yet, and answers how many.
-func (a *DaemonAPI) seedPoolGrants(ctx echo.Context, c *client.T, local map[string]int64, localCharges map[string]map[string]int64, now time.Time) (int, error) {
+// seen yet, and answers how many. local is what this node knows each volume
+// takes of each pool.
+//
+// A grant is all a volume is to hold of a pool, so what it takes of one is
+// recorded at once, and compared with what this node knows it takes of the
+// same one: a volume moved to another pool takes nothing of it here yet,
+// whatever its size.
+func (a *DaemonAPI) seedPoolGrants(ctx echo.Context, c *client.T, local map[string]map[string]int64, now time.Time) (int, error) {
 	resp, err := c.GetPoolVolumesWithResponse(ctx.Request().Context(), &api.GetPoolVolumesParams{})
 	if err != nil {
 		return 0, err
@@ -135,21 +153,11 @@ func (a *DaemonAPI) seedPoolGrants(ctx echo.Context, c *client.T, local map[stri
 		if err != nil {
 			continue
 		}
-		if item.Size > local[item.Path] {
-			poolClaimGrants.Seed(p.Namespace, item.Pool, item.Path, item.Size, now)
-			n++
-		}
-		if item.Charges == nil {
-			continue
-		}
-		// What a volume takes of a pool that did not serve it moves with its
-		// configuration, so it is behind here for the same reason, and not
-		// always together with the size.
-		for chargedPool, chargedSize := range *item.Charges {
-			if chargedSize <= localCharges[item.Path][chargedPool] {
-				continue
+		for poolName, size := range takenOfPools(item) {
+			if size > local[item.Path][poolName] {
+				poolClaimGrants.Seed(p.Namespace, poolName, item.Path, size, now)
+				n++
 			}
-			poolClaimGrants.Seed(p.Namespace, chargedPool, item.Path, chargedSize, now)
 		}
 	}
 	return n, nil
