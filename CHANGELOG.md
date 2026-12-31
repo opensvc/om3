@@ -54,8 +54,26 @@ says the actions an upgrade needs under **Upgrade**.
       src = {disk#1.vg}/{disk#1.name}
       target = nodes
 
+* **A namespace has a configuration from its first object on.** The creation of
+  the first object of a namespace creates it, empty, before the object, so
+  `om <namespace>/ config update` and `om <namespace>/ cap` work with no prior
+  `om <namespace>/ create`. A creation with `--wait` holds until the nodes have
+  both. The configuration stays when the last object
+  goes: `om <namespace>/ delete` removes it.
+
 ### Changed
 
+* **The first object of a namespace needs the `squatter` grant, or `root`.** An
+  administrator, of all the namespaces included, could create objects in a
+  namespace nobody had set the limits of. The creation is now refused with a
+  403, by a `--dry-run` and a validation too, when the namespace has no
+  configuration and no object. The `squatter` grant is needed with the `admin`
+  one of the namespace. An administrator still creates objects in the
+  namespaces that exist.
+
+  **Upgrade:** create the namespaces ahead for the users and the tools that
+  deploy in new ones with an `admin` grant alone, with `om <namespace>/ create`,
+  or give them the `squatter` grant too.
 * **A drbd is standby by default.** Without `standby = true`, a stop took the
   replica down and the node missed the writes made since. Set
   `standby = false`, on a node with `standby@<nodename>`, to keep one down.

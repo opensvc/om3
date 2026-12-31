@@ -165,6 +165,11 @@ func (t Path) FQN() string {
 	return s + t.Name
 }
 
+// NamespaceConfigPath returns the path of the configuration of a namespace.
+func NamespaceConfigPath(namespace string) Path {
+	return Path{Namespace: namespace, Kind: KindNscfg, Name: "namespace"}
+}
+
 func (t Path) String() string {
 	var s string
 	if t.Kind == KindInvalid {

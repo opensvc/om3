@@ -42,6 +42,10 @@ type configCheck struct {
 	// a configuration name the objects of other namespaces, which a
 	// keyword the caller may not write is not a way to ask about.
 	denied bool
+
+	// newNamespace is set when the object written creates its namespace,
+	// which has no configuration and no object.
+	newNamespace bool
 }
 
 // configRefusal is a problem a write is refused for: the answer the write

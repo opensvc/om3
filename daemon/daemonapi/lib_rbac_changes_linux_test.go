@@ -33,10 +33,14 @@ var admin = rbac.Grants{rbac.NewGrant(rbac.RoleAdmin, "test")}
 // A keyword nothing can evaluate is judged by what it is written as, so
 // without them these tests would answer for the machine they run on rather
 // than for the policy.
+//
+// The namespace test exists, so its administrators create objects there.
 func knownNodes(t *testing.T) {
 	t.Helper()
 	env := testhelper.Setup(t)
 	env.InstallFile("../../testdata/nodes_info.json", "var/nodes_info.json")
+	_, err := object.CreateNamespaceConfig("test")
+	require.NoError(t, err)
 	t.Cleanup(func() { rawconfig.Load(map[string]string{}) })
 }
 

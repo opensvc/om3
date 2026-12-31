@@ -139,6 +139,13 @@ func (c *Data[T]) GetNodesByPath(p naming.Path) []string {
 	return result
 }
 
+// HasPath says whether a node holds instance data of the path.
+func (c *Data[T]) HasPath(p naming.Path) bool {
+	c.RLock()
+	defer c.RUnlock()
+	return len(c.pathToNode[p]) > 0
+}
+
 // GetAll returns all instance data as a list of DataElements
 func (c *Data[T]) GetAll() []DataElement[T] {
 	c.RLock()
