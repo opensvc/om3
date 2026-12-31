@@ -39,7 +39,7 @@ func (t *CmdObjectEnable) Run(kind string) error {
 	}
 	for _, p := range paths {
 		if p.Kind != naming.KindSvc {
-			return nil
+			continue
 		}
 		params := api.PostSvcEnableParams{}
 		params.Rid = &t.RID
