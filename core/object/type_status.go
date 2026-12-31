@@ -46,6 +46,18 @@ type (
 		DataStore *instance.DataStoreConfig `json:"datastore,omitempty"`
 		Registry  *instance.RegistryConfig  `json:"registry,omitempty"`
 		Store     *instance.StoreConfig     `json:"store,omitempty"`
+
+		// Namespace is the state of the namespace a namespace
+		// configuration is of.
+		Namespace *NamespaceStatus `json:"namespace,omitempty"`
+	}
+
+	// NamespaceStatus is what is wrong with what a namespace holds of the
+	// cluster: Overall is warn with an issue, and n/a with none, a namespace
+	// being neither up nor down.
+	NamespaceStatus struct {
+		Overall status.T `json:"overall"`
+		Issues  []string `json:"issues,omitempty"`
 	}
 
 	ActorStatus struct {
@@ -252,6 +264,11 @@ func (s *Status) DeepCopy() *Status {
 	if s.Store != nil {
 		store := *s.Store
 		newStatus.Store = &store
+	}
+	if s.Namespace != nil {
+		namespace := *s.Namespace
+		namespace.Issues = deepcopy.Slice(s.Namespace.Issues)
+		newStatus.Namespace = &namespace
 	}
 	return &newStatus
 }

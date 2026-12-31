@@ -10,6 +10,7 @@ import (
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/daemon/api"
+	"github.com/opensvc/om3/v3/daemon/nsusage"
 	"github.com/opensvc/om3/v3/daemon/rbac"
 )
 
@@ -105,7 +106,7 @@ func (a *DaemonAPI) getObjects(ctx echo.Context, pathSelector *string) (api.Obje
 
 	// What the namespaces hold is read in one pass over the instances of the
 	// cluster, for a selection with a namespace configuration only.
-	var usages namespaceUsages
+	var usages nsusage.T
 
 	l := make(api.ObjectItems, 0)
 	for _, p := range meta.Paths() {
@@ -144,9 +145,9 @@ func (a *DaemonAPI) getObjects(ctx echo.Context, pathSelector *string) (api.Obje
 		switch p.Kind {
 		case naming.KindNscfg:
 			if usages == nil {
-				usages = getNamespaceUsages()
+				usages = nsusage.Load("")
 			}
-			usage := usages.get(p.Namespace)
+			usage := usages.Get(p.Namespace)
 			_ = d.Data.MergeObjectNamespace(api.ObjectNamespace{Namespace: &usage})
 			d.Data.MergeObjectCore(getCore(p, ostat))
 		case naming.KindCcfg:

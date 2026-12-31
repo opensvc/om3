@@ -27,6 +27,9 @@ claims of the namespace count: the size its volumes are configured with, the
 addresses its objects hold, and the caps its objects run with. The limit is the
 one the namespace claims, and - when it claims none.
 
+The issues make the overall status of the namespace warn, in "om nscfg ls" and
+in "om nscfg mon": a use over its limit, and uncapped objects where a limit is claimed.
+
 The uncapped objects run a process no cap limits, which USED does not count.
 A cap missing is in red when the namespace claims a limit on it: the daemon
 then refuses the writes growing what its objects claim, until they are capped.
@@ -98,6 +101,12 @@ func renderNamespace(name string, u api.NamespaceUsage) string {
 		fmt.Fprintf(kinds, "    %s:\t%d\n", kind, u.ObjectsByKind[kind])
 	}
 	_ = kinds.Flush()
+	if len(u.Issues) > 0 {
+		b.WriteString("\n  Issues:\n")
+		for _, s := range u.Issues {
+			fmt.Fprintf(&b, "    %s\n", rawconfig.Colorize.Warning(s))
+		}
+	}
 	b.WriteString("\n  Usage:\n")
 	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	fmt.Fprintf(w, "    TYPE\tNAME\tUSED\tLIMIT\tFREE\n")

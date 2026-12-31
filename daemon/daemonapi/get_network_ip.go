@@ -1,40 +1,19 @@
 package daemonapi
 
 import (
-	"net"
 	"net/http"
 
 	"github.com/labstack/echo/v4"
 
 	"github.com/opensvc/om3/v3/core/clusterip"
-	"github.com/opensvc/om3/v3/core/instance"
-	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/network"
 	"github.com/opensvc/om3/v3/core/object"
 	"github.com/opensvc/om3/v3/daemon/api"
+	"github.com/opensvc/om3/v3/daemon/nsusage"
 )
 
 func GetClusterIPs() clusterip.L {
-	clusterIPs := make(clusterip.L, 0)
-	// The addresses are read from the statuses held, rather than from a
-	// copy of every status of the cluster.
-	instance.StatusData.Range(func(p naming.Path, nodename string, st *instance.Status) bool {
-		if st == nil {
-			return true
-		}
-		for rid, resStatus := range st.Resources {
-			for _, ipaddr := range resStatus.IPAddrs() {
-				clusterIPs = append(clusterIPs, clusterip.T{
-					Path: p,
-					Node: nodename,
-					RID:  rid,
-					IP:   net.ParseIP(ipaddr),
-				})
-			}
-		}
-		return true
-	})
-	return clusterIPs
+	return nsusage.ClusterIPs("")
 }
 
 // GetNetworkIP returns network status list: the root and inspector grants

@@ -39,8 +39,12 @@ func sObjectPlacement(d object.Status) string {
 
 // sObjectWarning is the "!" of an object with issues: red when more instances
 // are up than its topology allows, which may have several nodes write its
-// shared resources at once, yellow when its overall status is warn.
+// shared resources at once, yellow when its overall status is warn, or the one
+// of the namespace a namespace configuration is of.
 func sObjectWarning(d object.Status) string {
+	if d.Namespace != nil && d.Namespace.Overall == status.Warn {
+		return iconWarning
+	}
 	if d.ActorStatus == nil {
 		return ""
 	}

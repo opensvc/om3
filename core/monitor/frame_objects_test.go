@@ -44,3 +44,10 @@ func TestObjectRunningIsRedOnExcessInstances(t *testing.T) {
 	}
 	assert.Equal(t, hired("2/1"), f.StrObjectRunning("s1"))
 }
+
+// A namespace configuration has no actor status, and is said in warning by the
+// one of its namespace.
+func TestObjectWarningOfANamespace(t *testing.T) {
+	assert.Equal(t, iconWarning, sObjectWarning(object.Status{Namespace: &object.NamespaceStatus{Overall: status.Warn}}))
+	assert.Equal(t, "", sObjectWarning(object.Status{Namespace: &object.NamespaceStatus{Overall: status.NotApplicable}}))
+}

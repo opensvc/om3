@@ -2690,6 +2690,11 @@ type NamespaceUsage struct {
 	// Cpu The cpus the objects of a namespace are capped to.
 	Cpu NamespaceCPUUsage `json:"cpu"`
 
+	// Issues what makes the overall status warn, which is n/a with none: a use
+	// over its limit, and objects running a process no cap limits where
+	// the namespace claims a limit
+	Issues []string `json:"issues"`
+
 	// Memory The bytes of memory the objects of a namespace are capped to.
 	Memory NamespaceMemoryUsage `json:"memory"`
 
@@ -2707,6 +2712,9 @@ type NamespaceUsage struct {
 	// memory, one missing both counted once: the cpu and the memory
 	// name them
 	ObjectsUncapped int `json:"objects_uncapped"`
+
+	// Overall Represents a resource, instance or object status, e.g., 'up', 'down', 'warn', ....  A resource is 'standby' in a passive role, as a secondary drbd, and an instance with its standby resources up and the others down.
+	Overall Status `json:"overall"`
 
 	// Pool What a namespace holds of the pools, in bytes, the size its volumes
 	// are configured with, or of the networks, in addresses.

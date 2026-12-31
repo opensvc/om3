@@ -74,6 +74,11 @@ says the actions an upgrade needs under **Upgrade**.
   processes with no cpu or memory cap, which the use does not count. The api
   answers it in the `namespace` block of the object data, to whoever reads the
   namespace.
+* **A namespace configuration is in warning when its limits are not held.** Its
+  overall status, `n/a` otherwise, is `warn` when the namespace holds more than a
+  limit it claims, or runs objects with no cap on a cpu or memory it claims a
+  limit of. `om nscfg ls` and `om nscfg mon` show it, and `om <namespace>/ status`
+  says why.
 
 ### Changed
 

@@ -11,6 +11,7 @@ import (
 func TestRenderNamespace(t *testing.T) {
 	poolLimit, cpuLimit := int64(10<<30), 1.0
 	s := renderNamespace("test/", api.NamespaceUsage{
+		Issues:        []string{"cpu: 1 object has no cap, and escapes the limit of 1"},
 		Objects:       3,
 		ObjectsByKind: map[string]int{"vol": 1, "svc": 2},
 		Pool:          api.NamespaceClaims{Items: []api.NamespaceClaimUsage{{Name: "p1", Used: 1 << 30, Limit: &poolLimit}}},
@@ -22,6 +23,9 @@ func TestRenderNamespace(t *testing.T) {
   Objects: 3
     svc:  2
     vol:  1
+
+  Issues:
+    cpu: 1 object has no cap, and escapes the limit of 1
 
   Usage:
     TYPE     NAME  USED  LIMIT  FREE

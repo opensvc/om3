@@ -12827,6 +12827,8 @@ components:
         counted as the claims of the namespace count it, and the limits the
         namespace claims.
       required:
+        - overall
+        - issues
         - objects
         - objects_by_kind
         - objects_uncapped
@@ -12835,6 +12837,17 @@ components:
         - cpu
         - memory
       properties:
+        overall:
+          $ref: '#/components/schemas/Status'
+        issues:
+          type: array
+          description: |
+            what makes the overall status warn, which is n/a with none: a use
+            over its limit, and objects running a process no cap limits where
+            the namespace claims a limit
+          items:
+            type: string
+          example: ["cpu: 1.6 used, over the limit of 1"]
         objects:
           type: integer
           description: the objects of the namespace, its configuration aside

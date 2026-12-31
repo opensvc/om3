@@ -25,7 +25,7 @@ func ObjectListOutput(kind string) string {
 		// What the namespace holds, and what it may, and how many objects
 		// run with no cap, which the cpu and the memory do not count: the
 		// status of the namespace names them.
-		return "tab=NAMESPACE:meta.object,OBJECTS:data.namespace.objects," +
+		return "tab=NAMESPACE:meta.object,OVERALL:data.namespace.overall,OBJECTS:data.namespace.objects," +
 			"POOL_USED:data.namespace.pool.used|size,POOL_LIMIT:data.namespace.pool.limit|size," +
 			"IP_USED:data.namespace.network.used,IP_LIMIT:data.namespace.network.limit," +
 			"CPU:data.namespace.cpu.used,CPU_LIMIT:data.namespace.cpu.limit," +

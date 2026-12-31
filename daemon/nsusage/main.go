@@ -1,22 +1,31 @@
-package daemonapi
+// Package nsusage says what the objects of the namespaces hold of the resources
+// of the cluster, counted as the claims of the namespaces count it, with the
+// limits claimed and what is wrong with them.
+//
+// It reads the data the daemon holds: the api answers it, and omon makes the
+// overall status of the namespace configurations of it.
+package nsusage
 
 import (
+	"fmt"
+	"net"
 	"sort"
 	"strconv"
 
 	"github.com/opensvc/om3/v3/core/claim"
+	"github.com/opensvc/om3/v3/core/clusterip"
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/network"
 	"github.com/opensvc/om3/v3/core/object"
+	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/util/sizeconv"
 )
 
 type (
-	// namespaceUsage is what the objects of a namespace hold of the cluster,
-	// counted as the claims count it.
-	namespaceUsage struct {
+	// usage is what the objects of a namespace hold of the cluster.
+	usage struct {
 		objects   map[naming.Path]bool
 		pools     map[string]int64
 		addresses map[string]map[string]bool
@@ -26,13 +35,14 @@ type (
 		compute map[string]map[naming.Path]int64
 	}
 
-	namespaceUsages map[string]*namespaceUsage
+	// T is the usage of the namespaces, by name.
+	T map[string]*usage
 )
 
-func (t namespaceUsages) of(namespace string) *namespaceUsage {
+func (t T) of(namespace string) *usage {
 	u, ok := t[namespace]
 	if !ok {
-		u = &namespaceUsage{
+		u = &usage{
 			objects:   make(map[naming.Path]bool),
 			pools:     make(map[string]int64),
 			addresses: make(map[string]map[string]bool),
@@ -46,17 +56,55 @@ func (t namespaceUsages) of(namespace string) *namespaceUsage {
 	return u
 }
 
-// getNamespaceUsages returns what the objects of each namespace hold of the
-// pools, the networks, the cpu and the memory.
-func getNamespaceUsages() namespaceUsages {
-	t := make(namespaceUsages)
+// ClusterIPs returns the addresses the instances hold, of the namespace given,
+// and of all of them when it is empty.
+func ClusterIPs(namespace string) clusterip.L {
+	clusterIPs := make(clusterip.L, 0)
+	// The addresses are read from the statuses held, rather than from a
+	// copy of every status of the cluster.
+	instance.StatusData.Range(func(p naming.Path, nodename string, st *instance.Status) bool {
+		if st == nil || (namespace != "" && p.Namespace != namespace) {
+			return true
+		}
+		for rid, resStatus := range st.Resources {
+			for _, ipaddr := range resStatus.IPAddrs() {
+				clusterIPs = append(clusterIPs, clusterip.T{
+					Path: p,
+					Node: nodename,
+					RID:  rid,
+					IP:   net.ParseIP(ipaddr),
+				})
+			}
+		}
+		return true
+	})
+	return clusterIPs
+}
+
+// Load returns what the objects hold of the pools, the networks, the cpu and
+// the memory, in one pass over the instances of the cluster: the ones of the
+// namespace given, and of all of them when it is empty.
+func Load(namespace string) T {
+	t := make(T)
 	instance.ConfigData.Range(func(p naming.Path, _ string, cfg *instance.Config) bool {
-		if p.Kind == naming.KindNscfg {
+		if p.Kind == naming.KindNscfg || (namespace != "" && p.Namespace != namespace) {
 			return true
 		}
 		u := t.of(p.Namespace)
+		known := u.objects[p]
 		u.objects[p] = true
-		if cfg == nil || cfg.ActorConfig == nil {
+		if cfg == nil {
+			return true
+		}
+		if !known && cfg.VolConfig != nil {
+			if cfg.VolConfig.Pool != "" {
+				u.pools[cfg.VolConfig.Pool] += cfg.VolConfig.Size
+			}
+			for poolName, size := range cfg.VolConfig.Charges {
+				u.pools[poolName] += size
+			}
+		}
+		if cfg.ActorConfig == nil {
 			return true
 		}
 		for claimType, held := range u.compute {
@@ -71,22 +119,7 @@ func getNamespaceUsages() namespaceUsages {
 		}
 		return true
 	})
-	for _, item := range getPoolVolumes(nil) {
-		p, err := naming.ParsePath(item.Path)
-		if err != nil {
-			continue
-		}
-		u := t.of(p.Namespace)
-		if item.Pool != "" {
-			u.pools[item.Pool] += item.Size
-		}
-		if item.Charges != nil {
-			for poolName, size := range *item.Charges {
-				u.pools[poolName] += size
-			}
-		}
-	}
-	if ips := GetClusterIPs(); len(ips) > 0 {
+	if ips := ClusterIPs(namespace); len(ips) > 0 {
 		if n, err := object.NewNode(object.WithVolatile(true)); err == nil {
 			for _, networkStatus := range network.ShowNetworks(n, ips) {
 				for _, ip := range networkStatus.IPs {
@@ -104,9 +137,9 @@ func getNamespaceUsages() namespaceUsages {
 	return t
 }
 
-// get returns what the namespace holds with the limits it claims, a claim
+// Get returns what the namespace holds with the limits it claims, a claim
 // that does not parse limiting nothing here.
-func (t namespaceUsages) get(namespace string) api.NamespaceUsage {
+func (t T) Get(namespace string) api.NamespaceUsage {
 	u := t.of(namespace)
 	poolLimits := make(map[string]int64)
 	networkLimits := make(map[string]int64)
@@ -145,39 +178,82 @@ func (t namespaceUsages) get(namespace string) api.NamespaceUsage {
 			setLimit(computeLimits, c.Type, v, err)
 		}
 	}
-	usage := api.NamespaceUsage{
+	data := api.NamespaceUsage{
 		Objects:       len(u.objects),
 		ObjectsByKind: make(map[string]int),
 		Pool:          namespaceClaims(u.pools, poolLimits),
 		Network:       namespaceClaims(addresses, networkLimits),
 	}
 	for p := range u.objects {
-		usage.ObjectsByKind[p.Kind.String()]++
+		data.ObjectsByKind[p.Kind.String()]++
 	}
 	cpu, uncapped := u.computeUsed(claim.TypeCPU)
-	usage.Cpu = api.NamespaceCPUUsage{Used: float64(cpu) / 1000, Uncapped: uncapped}
+	data.Cpu = api.NamespaceCPUUsage{Used: float64(cpu) / 1000, Uncapped: uncapped}
 	if limit, ok := computeLimits[claim.TypeCPU]; ok {
 		v := float64(limit) / 1000
-		usage.Cpu.Limit = &v
+		data.Cpu.Limit = &v
 	}
 	memory, uncapped := u.computeUsed(claim.TypeMemory)
-	usage.Memory = api.NamespaceMemoryUsage{Used: memory, Uncapped: uncapped}
+	data.Memory = api.NamespaceMemoryUsage{Used: memory, Uncapped: uncapped}
 	if limit, ok := computeLimits[claim.TypeMemory]; ok {
-		usage.Memory.Limit = &limit
+		data.Memory.Limit = &limit
 	}
 	uncappedObjects := make(map[string]bool)
-	for _, l := range [][]string{usage.Cpu.Uncapped, usage.Memory.Uncapped} {
+	for _, l := range [][]string{data.Cpu.Uncapped, data.Memory.Uncapped} {
 		for _, p := range l {
 			uncappedObjects[p] = true
 		}
 	}
-	usage.ObjectsUncapped = len(uncappedObjects)
-	return usage
+	data.ObjectsUncapped = len(uncappedObjects)
+	data.Issues = issues(data)
+	data.Overall = api.Status(status.NotApplicable.String())
+	if len(data.Issues) > 0 {
+		data.Overall = api.Status(status.Warn.String())
+	}
+	return data
+}
+
+// issues says what the namespace holds over its limits, and the limits the
+// objects with no cap leave without effect: the daemon refuses then the writes
+// growing what the namespace claims, which nothing says until one is tried. An
+// object with no cap where no limit is claimed is none.
+func issues(u api.NamespaceUsage) []string {
+	l := make([]string, 0)
+	size := func(v int64) string { return sizeconv.BSizeCompact(float64(v)) }
+	cpus := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
+	for _, e := range u.Pool.Items {
+		if e.Limit != nil && e.Used > *e.Limit {
+			l = append(l, fmt.Sprintf("pool %s: %s used, over the limit of %s", e.Name, size(e.Used), size(*e.Limit)))
+		}
+	}
+	for _, e := range u.Network.Items {
+		if e.Limit != nil && e.Used > *e.Limit {
+			l = append(l, fmt.Sprintf("network %s: %d addresses used, over the limit of %d", e.Name, e.Used, *e.Limit))
+		}
+	}
+	compute := func(name, used, limit string, over bool, uncapped int) {
+		if over {
+			l = append(l, fmt.Sprintf("%s: %s used, over the limit of %s", name, used, limit))
+		}
+		switch {
+		case uncapped == 1:
+			l = append(l, fmt.Sprintf("%s: 1 object has no cap, and escapes the limit of %s", name, limit))
+		case uncapped > 1:
+			l = append(l, fmt.Sprintf("%s: %d objects have no cap, and escape the limit of %s", name, uncapped, limit))
+		}
+	}
+	if v := u.Cpu.Limit; v != nil {
+		compute("cpu", cpus(u.Cpu.Used), cpus(*v), u.Cpu.Used > *v, len(u.Cpu.Uncapped))
+	}
+	if v := u.Memory.Limit; v != nil {
+		compute("memory", size(u.Memory.Used), size(*v), u.Memory.Used > *v, len(u.Memory.Uncapped))
+	}
+	return l
 }
 
 // computeUsed returns what the objects of the namespace are capped to, and
 // the paths of the ones running a process no cap limits.
-func (u *namespaceUsage) computeUsed(claimType string) (used int64, uncapped []string) {
+func (u *usage) computeUsed(claimType string) (used int64, uncapped []string) {
 	uncapped = make([]string, 0)
 	for p, v := range u.compute[claimType] {
 		if v == claim.Unbounded {
