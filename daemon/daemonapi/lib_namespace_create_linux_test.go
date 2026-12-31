@@ -158,6 +158,18 @@ func TestTheFirstObjectOfANamespaceCreatesIt(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), "has not reached dev1n1 before")
 	})
 
+	t.Run("a deletion of the namespace in progress refuses it, forced or not", func(t *testing.T) {
+		a := newNamespaceAPI(t)
+		instance.MonitorData.Set(nscfg, "dev1n2", &instance.Monitor{State: instance.MonitorStateDeleteSuccess, GlobalExpect: instance.MonitorGlobalExpectDeleted})
+		for _, force := range []bool{false, true} {
+			rec := create(t, a, foo, rbac.Grants{rbac.GrantRoot}, api.PostObjectConfigFileParams{Force: &force})
+			assert.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+			assert.Contains(t, rec.Body.String(), "test/ is being deleted")
+			assert.False(t, foo.Exists())
+			assert.False(t, file.Exists(nscfg.ConfigFile()))
+		}
+	})
+
 	t.Run("a node away that may hold the namespace deleted refuses it", func(t *testing.T) {
 		a := newNamespaceAPI(t)
 		tombstone.Data.Set("dev1n1", tombstone.Record{OrchestrationID: "a", Path: nscfg.String(), Kind: tombstone.KindPurged, ObjectID: "o1", Nodes: []string{"dev1n2"}}, true)

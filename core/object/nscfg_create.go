@@ -14,7 +14,10 @@ import (
 //
 // An empty configuration limits nothing. It is the object the limits, the
 // caps and the policies of the namespace are set on.
-func CreateNamespaceConfig(namespace string) (bool, error) {
+//
+// refuse, if any, is run as the write lands, under the lock of the file the
+// delete takes to remove it: its error refuses the write, and is returned.
+func CreateNamespaceConfig(namespace string, refuse func(p naming.Path) error) (bool, error) {
 	p := naming.NamespaceConfigPath(namespace)
 	base, err := xconfig.ReadBase(p.ConfigFile())
 	if err != nil {
@@ -31,9 +34,19 @@ func CreateNamespaceConfig(namespace string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("%s: %w", p, err)
 	}
+	var refusal error
+	if refuse != nil {
+		base = base.Landing(func() (func(bool), error) {
+			refusal = refuse(p)
+			return nil, refusal
+		})
+	}
 	cfg := oc.Config()
 	cfg.SetBase(base)
-	if err := cfg.RecommitInvalid(); errors.Is(err, xconfig.ErrConfigChanged) {
+	if err := cfg.RecommitInvalid(); refusal != nil {
+		// Before the test of the changed file, which a refusal may be too.
+		return false, refusal
+	} else if errors.Is(err, xconfig.ErrConfigChanged) {
 		return false, nil
 	} else if err != nil {
 		return false, fmt.Errorf("%s: %w", p, err)

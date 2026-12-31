@@ -39,7 +39,7 @@ func knownNodes(t *testing.T) {
 	t.Helper()
 	env := testhelper.Setup(t)
 	env.InstallFile("../../testdata/nodes_info.json", "var/nodes_info.json")
-	_, err := object.CreateNamespaceConfig("test")
+	_, err := object.CreateNamespaceConfig("test", nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { rawconfig.Load(map[string]string{}) })
 }

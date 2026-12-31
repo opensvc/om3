@@ -133,8 +133,10 @@ func (a *DaemonAPI) writeObjectConfigFile(ctx echo.Context, check *configCheck, 
 			return done, nil
 		})
 	}
-	created, err := a.createNamespace(ctx, check, waitKnown, waiting)
-	if err != nil {
+	created, err := a.createNamespace(ctx, check, waitKnown, waiting, force)
+	if errors.Is(err, ErrConfigChanged) {
+		return JSONProblemf(ctx, http.StatusConflict, "Create namespace", "%s", err)
+	} else if err != nil {
 		return JSONProblemf(ctx, http.StatusInternalServerError, "Create namespace", "%s", err)
 	}
 	defer created.stop()

@@ -1,6 +1,7 @@
 package discover
 
 import (
+	"errors"
 	"slices"
 	"time"
 
@@ -35,6 +36,8 @@ var (
 	// namespaceConfigRetryDelay is how often the namespaces whose
 	// configuration can not be created yet are looked at.
 	namespaceConfigRetryDelay = time.Minute
+
+	errNamespaceConfigDeleted = errors.New("the configuration of the namespace is being deleted")
 )
 
 // checkNamespaceConfig has the namespace of the object p looked at if its
@@ -134,12 +137,16 @@ func (t *Manager) onMissingNamespaceConfigs() {
 func (t *Manager) createNamespaceConfig(namespace string) {
 	p := naming.NamespaceConfigPath(namespace)
 	log := t.objectLogger(p)
-	if isBeingDeleted(p) || tombstone.Data.Kills(p.String(), time.Now()) {
+	created, err := object.CreateNamespaceConfig(namespace, func(p naming.Path) error {
+		if isBeingDeleted(p) || tombstone.Data.Kills(p.String(), time.Now()) {
+			return errNamespaceConfigDeleted
+		}
+		return nil
+	})
+	if errors.Is(err, errNamespaceConfigDeleted) {
 		log.Tracef("cfg: the configuration of namespace %s is being deleted, not created yet", namespace)
 		return
-	}
-	created, err := object.CreateNamespaceConfig(namespace)
-	if err != nil {
+	} else if err != nil {
 		log.Warnf("cfg: create the configuration of namespace %s, which has objects and none: %s", namespace, err)
 		return
 	}

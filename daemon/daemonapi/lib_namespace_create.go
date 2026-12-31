@@ -85,7 +85,11 @@ type namespaceCreation struct {
 //
 // The subscriptions the waits need are made before the write, as the ones of
 // the object are.
-func (a *DaemonAPI) createNamespace(ctx echo.Context, check *configCheck, waitKnown, waiting bool) (*namespaceCreation, error) {
+//
+// A delete of the former configuration in progress on a node refuses it, and
+// so does one a node away may hold still, but with force: they are looked at
+// again as the file lands, as the checks before may have run for long.
+func (a *DaemonAPI) createNamespace(ctx echo.Context, check *configCheck, waitKnown, waiting, force bool) (*namespaceCreation, error) {
 	if !check.newNamespace {
 		return nil, nil
 	}
@@ -96,7 +100,18 @@ func (a *DaemonAPI) createNamespace(ctx echo.Context, check *configCheck, waitKn
 	if waiting {
 		t.propagationSub = a.subscribeConfigPropagation(fmt.Sprintf("api.create_namespace %s %s", t.p, ctx.Get("uuid")), t.p)
 	}
-	created, err := object.CreateNamespaceConfig(t.p.Namespace)
+	created, err := object.CreateNamespaceConfig(t.p.Namespace, func(p naming.Path) error {
+		if err := objectBeingDeleted(p); err != nil {
+			return err
+		}
+		if force {
+			return nil
+		}
+		if reason := tombstoneCreateRefusal(p, ""); reason != "" {
+			return fmt.Errorf("%w: %s", ErrConfigChanged, reason)
+		}
+		return nil
+	})
 	if err != nil {
 		t.stop()
 		return nil, err

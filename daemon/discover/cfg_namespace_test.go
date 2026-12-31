@@ -155,6 +155,18 @@ func TestNamespaceConfigIsCreatedForTheObjectsOfANamespaceWithNone(t *testing.T)
 		assert.True(t, created(), "a deletion that failed leaves the object")
 	})
 
+	t.Run("not while the one it had is being deleted", func(t *testing.T) {
+		m := newNamespaceTestManager(t, "n1")
+		see(m)
+		instance.MonitorData.Set(nscfg, "n2", &instance.Monitor{GlobalExpect: instance.MonitorGlobalExpectDeleted})
+		m.onMissingNamespaceConfigs()
+		assert.False(t, created())
+
+		instance.MonitorData.Unset(nscfg, "n2")
+		m.onMissingNamespaceConfigs()
+		assert.True(t, created())
+	})
+
 	t.Run("once the last node holding one deletes it, or is dropped", func(t *testing.T) {
 		m := newNamespaceTestManager(t, "n1")
 		instance.ConfigData.Set(nscfg, "n2", &instance.Config{Path: nscfg})
