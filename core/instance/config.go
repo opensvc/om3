@@ -268,6 +268,35 @@ func (cfg *VolConfig) DeepCopy() *VolConfig {
 	return &newCfg
 }
 
+// TakesMoreThan says whether the volume takes more of the pools as cfg says it
+// than as other does, a nil one taking nothing.
+//
+// The nodes may say different sizes of a volume, as while its resize reaches
+// them. The volume is then counted as the most one says, whatever the order
+// they are read in, as the caps of an object are: a claim is never granted the
+// space of a volume still growing. The most recent would be the choice of a
+// clock.
+func (cfg *VolConfig) TakesMoreThan(other *VolConfig) bool {
+	switch {
+	case cfg == nil:
+		return false
+	case other == nil:
+		return true
+	case cfg.Size != other.Size:
+		return cfg.Size > other.Size
+	}
+	charged := func(c *VolConfig) (n int64) {
+		for _, v := range c.Charges {
+			n += v
+		}
+		return n
+	}
+	if a, b := charged(cfg), charged(other); a != b {
+		return a > b
+	}
+	return cfg.Pool < other.Pool
+}
+
 func (cfg *ActorConfig) DeepCopy() *ActorConfig {
 	if cfg == nil {
 		return nil

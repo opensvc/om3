@@ -131,3 +131,22 @@ network = 10.99.0.0/24
 	assert.Equal(t, "n1", u.Network.Items[0].Name)
 	assert.Equal(t, int64(2), u.Network.Items[0].Used)
 }
+
+// A volume the nodes say different sizes of is counted as the largest, at each
+// read, as the claims count it.
+func TestAVolumeIsTheLargestTheNodesSay(t *testing.T) {
+	testhelper.Setup(t).InstallFile("../../testdata/nodes_info.json", "var/nodes_info.json")
+	instance.InitData()
+	t.Cleanup(instance.InitData)
+	p := naming.Path{Namespace: "test", Kind: naming.KindVol, Name: "v"}
+	for node, size := range map[string]int64{"dev1n1": 1, "dev1n2": 2, "dev1n3": 1} {
+		instance.ConfigData.Set(p, node, &instance.Config{
+			Path:        p,
+			ActorConfig: &instance.ActorConfig{},
+			VolConfig:   &instance.VolConfig{Pool: "p1", Size: size},
+		})
+	}
+	for range 100 {
+		require.Equal(t, int64(2), Load("test").Get("test").Pool.Used)
+	}
+}

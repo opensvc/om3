@@ -78,3 +78,28 @@ func TestPoolVolumeItemsNameTheNodesHoldingTheVolume(t *testing.T) {
 	(*l[0].Charges)["a"] = 0
 	assert.Equal(t, int64(1024), instance.ConfigData.GetByPathAndNode(p, "node1").VolConfig.Charges["a"], "the listing hands out a copy of the charges")
 }
+
+// A volume the nodes say different sizes of, as while a resize reaches them, is
+// the largest at each listing, not the one of the node read first.
+func TestPoolVolumeIsTheLargestTheNodesSay(t *testing.T) {
+	instance.InitData()
+	pool.InitData()
+	t.Cleanup(func() {
+		instance.InitData()
+		pool.InitData()
+	})
+	p := naming.Path{Namespace: "ns1", Kind: naming.KindVol, Name: "v1"}
+	for nodename, size := range map[string]int64{"node1": 1, "node2": 2, "node3": 1} {
+		instance.ConfigData.Set(p, nodename, &instance.Config{
+			Path:        p,
+			ActorConfig: &instance.ActorConfig{},
+			VolConfig:   &instance.VolConfig{Pool: "a", Size: size, Charges: map[string]int64{"b": size}},
+		})
+	}
+	for range 100 {
+		l := getPoolVolumes(nil)
+		require.Len(t, l, 1)
+		require.Equal(t, int64(2), l[0].Size)
+		require.Equal(t, map[string]int64{"b": 2}, *l[0].Charges)
+	}
+}

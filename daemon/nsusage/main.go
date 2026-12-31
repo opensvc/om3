@@ -86,23 +86,18 @@ func ClusterIPs(namespace string) clusterip.L {
 // namespace given, and of all of them when it is empty.
 func Load(namespace string) T {
 	t := make(T)
+	volumes := make(map[naming.Path]*instance.VolConfig)
 	instance.ConfigData.Range(func(p naming.Path, _ string, cfg *instance.Config) bool {
 		if p.Kind == naming.KindNscfg || (namespace != "" && p.Namespace != namespace) {
 			return true
 		}
 		u := t.of(p.Namespace)
-		known := u.objects[p]
 		u.objects[p] = true
 		if cfg == nil {
 			return true
 		}
-		if !known && cfg.VolConfig != nil {
-			if cfg.VolConfig.Pool != "" {
-				u.pools[cfg.VolConfig.Pool] += cfg.VolConfig.Size
-			}
-			for poolName, size := range cfg.VolConfig.Charges {
-				u.pools[poolName] += size
-			}
+		if cfg.VolConfig.TakesMoreThan(volumes[p]) {
+			volumes[p] = cfg.VolConfig.DeepCopy()
 		}
 		if cfg.ActorConfig == nil {
 			return true
@@ -119,6 +114,15 @@ func Load(namespace string) T {
 		}
 		return true
 	})
+	for p, v := range volumes {
+		u := t.of(p.Namespace)
+		if v.Pool != "" {
+			u.pools[v.Pool] += v.Size
+		}
+		for poolName, size := range v.Charges {
+			u.pools[poolName] += size
+		}
+	}
 	if ips := ClusterIPs(namespace); len(ips) > 0 {
 		if n, err := object.NewNode(object.WithVolatile(true)); err == nil {
 			for _, networkStatus := range network.ShowNetworks(n, ips) {

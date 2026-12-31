@@ -33,47 +33,45 @@ func getPoolVolumes(name *string) api.PoolVolumeItems {
 		poolNames[e.Name] = nil
 	}
 
-	l := make(api.PoolVolumeItems, 0)
-	index := make(map[naming.Path]int)
+	// A volume the nodes say different sizes of is the largest they say.
+	type volume struct {
+		config   *instance.VolConfig
+		children []string
+	}
+	volumes := make(map[naming.Path]volume)
 	instance.ConfigData.Range(func(p naming.Path, _ string, instConfig *instance.Config) bool {
 		if p.Kind != naming.KindVol || instConfig == nil {
 			return true
 		}
-		if _, ok := index[p]; ok {
-			return true
+		if v, ok := volumes[p]; !ok || instConfig.VolConfig.TakesMoreThan(v.config) {
+			volumes[p] = volume{config: instConfig.VolConfig.DeepCopy(), children: instConfig.Children.Strings()}
 		}
-		var (
-			poolOk   bool
-			poolName string
-			size     int64
-		)
-		if instConfig.VolConfig != nil {
-			poolName = instConfig.VolConfig.Pool
-			_, poolOk = poolNames[poolName]
-			size = instConfig.VolConfig.Size
+		return true
+	})
+	l := make(api.PoolVolumeItems, 0, len(volumes))
+	index := make(map[naming.Path]int)
+	for p, v := range volumes {
+		if v.config == nil {
+			v.config = &instance.VolConfig{}
 		}
-		if name != nil && *name != poolName {
-			return true
+		if name != nil && *name != v.config.Pool {
+			continue
 		}
+		_, poolOk := poolNames[v.config.Pool]
 		item := api.PoolVolume{
 			Path:     p.String(),
-			Children: instConfig.Children.Strings(),
+			Children: v.children,
 			Nodes:    make([]string, 0),
 			IsOrphan: !poolOk,
-			Pool:     poolName,
-			Size:     size,
+			Pool:     v.config.Pool,
+			Size:     v.config.Size,
 		}
-		if instConfig.VolConfig != nil && len(instConfig.VolConfig.Charges) > 0 {
-			charges := make(map[string]int64, len(instConfig.VolConfig.Charges))
-			for chargedPool, chargedSize := range instConfig.VolConfig.Charges {
-				charges[chargedPool] = chargedSize
-			}
-			item.Charges = &charges
+		if len(v.config.Charges) > 0 {
+			item.Charges = &v.config.Charges
 		}
 		index[p] = len(l)
 		l = append(l, item)
-		return true
-	})
+	}
 	// The nodes holding a volume: those where its instance is provisioned,
 	// or partly so, which a provision that failed halfway leaves.
 	instance.StatusData.Range(func(p naming.Path, nodename string, st *instance.Status) bool {

@@ -194,6 +194,10 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **The size of a volume being resized does not depend on the node read first.**
+  While the nodes say different sizes of a volume, the pool listings showed the
+  size of any, and the limits a namespace claims on its pools were checked with
+  it. The largest is now used.
 * **The resync of a `disk.md` mirror copies the writes a lost leg missed.** In an
   array with no write-intent bitmap, `om <path> instance resync` took a faulty
   leg back in sync at once, without the writes made since it failed. The array
