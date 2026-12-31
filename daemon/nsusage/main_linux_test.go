@@ -149,6 +149,19 @@ func TestAVolumeIsTheLargestTheNodesSay(t *testing.T) {
 	for range 100 {
 		require.Equal(t, int64(2), Load("test").Get("test").Pool.Used)
 	}
+
+	instance.ConfigData.Set(p, "dev1n3", &instance.Config{
+		Path:        p,
+		ActorConfig: &instance.ActorConfig{},
+		VolConfig:   &instance.VolConfig{Pool: "p1", Size: 1, Charges: map[string]int64{"p2": 5}},
+	})
+	for range 100 {
+		used := make(map[string]int64)
+		for _, item := range Load("test").Get("test").Pool.Items {
+			used[item.Name] = item.Used
+		}
+		require.Equal(t, map[string]int64{"p1": 2, "p2": 5}, used, "the most of each pool")
+	}
 }
 
 // The limits said are the ones enforced: the first claim of a resource, one with

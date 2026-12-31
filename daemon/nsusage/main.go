@@ -96,8 +96,8 @@ func Load(namespace string) T {
 		if cfg == nil {
 			return true
 		}
-		if cfg.VolConfig.TakesMoreThan(volumes[p]) {
-			volumes[p] = cfg.VolConfig.DeepCopy()
+		if cfg.VolConfig != nil {
+			volumes[p] = cfg.VolConfig.Most(volumes[p])
 		}
 		if cfg.ActorConfig == nil {
 			return true

@@ -33,7 +33,7 @@ func getPoolVolumes(name *string) api.PoolVolumeItems {
 		poolNames[e.Name] = nil
 	}
 
-	// A volume the nodes say different sizes of is the largest they say.
+	// A volume the nodes say differently is the most they say of each pool.
 	type volume struct {
 		config   *instance.VolConfig
 		children []string
@@ -43,9 +43,17 @@ func getPoolVolumes(name *string) api.PoolVolumeItems {
 		if p.Kind != naming.KindVol || instConfig == nil {
 			return true
 		}
-		if v, ok := volumes[p]; !ok || instConfig.VolConfig.TakesMoreThan(v.config) {
-			volumes[p] = volume{config: instConfig.VolConfig.DeepCopy(), children: instConfig.Children.Strings()}
+		v, ok := volumes[p]
+		most := instConfig.VolConfig.Most(v.config)
+		if ok && most == v.config {
+			return true
 		}
+		if !ok || v.config == nil || most.Pool != v.config.Pool || most.Size != v.config.Size {
+			// The children come with the pool and the size.
+			v.children = instConfig.Children.Strings()
+		}
+		v.config = most
+		volumes[p] = v
 		return true
 	})
 	l := make(api.PoolVolumeItems, 0, len(volumes))

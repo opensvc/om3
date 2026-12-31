@@ -202,7 +202,7 @@ says the actions an upgrade needs under **Upgrade**.
 * **The size of a volume being resized does not depend on the node read first.**
   While the nodes say different sizes of a volume, the pool listings showed the
   size of any, and the limits a namespace claims on its pools were checked with
-  it. The largest is now used.
+  it. The largest said of each pool the volume takes storage of is now used.
 * **`om mon`, `om cluster status` and `om daemon status` honor `--selector`.**
   They showed all the objects whatever it was, with `--watch` too. A script
   setting it now gets the objects it names only.
