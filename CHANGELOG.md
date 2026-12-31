@@ -98,6 +98,9 @@ says the actions an upgrade needs under **Upgrade**.
   **Upgrade:** create the namespaces ahead for the users and the tools that
   deploy in new ones with an `admin` grant alone, with `om <namespace>/ create`,
   or give them the `squatter` grant too.
+  A script creating the configuration of a namespace after its first object now
+  fails, as it exists: create it before, or set it with
+  `om <namespace>/ config update`.
 * **A drbd is standby by default.** Without `standby = true`, a stop took the
   replica down and the node missed the writes made since. Set
   `standby = false`, on a node with `standby@<nodename>`, to keep one down.
