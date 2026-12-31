@@ -48,6 +48,10 @@ func TestSeedPoolGrants(t *testing.T) {
 			peer:     volume("p", 10, map[string]int64{"p": 5}),
 			expected: map[string]int64{"p": 15},
 		},
+		"a volume charged on its own pool for more than its size": {
+			peer:     volume("p", 2, map[string]int64{"p": 3, "q": 1}),
+			expected: map[string]int64{"p": 5, "q": 1},
+		},
 		"a volume known in another pool, larger": {
 			local:    volume("q", 10, nil),
 			peer:     volume("p", 8, nil),
