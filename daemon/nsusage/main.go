@@ -151,9 +151,8 @@ func (t T) Get(namespace string) api.NamespaceUsage {
 	networkLimits := make(map[string]int64)
 	computeLimits := make(map[string]int64)
 	claims, _ := claim.List(namespace)
-	// The first claim of a resource is the one that counts.
 	setLimit := func(limits map[string]int64, name string, limit int64, err error) {
-		if _, ok := limits[name]; !ok && err == nil {
+		if err == nil {
 			limits[name] = limit
 		}
 	}
@@ -166,7 +165,16 @@ func (t T) Get(namespace string) api.NamespaceUsage {
 	for name, held := range u.addresses {
 		addresses[name] = int64(len(held))
 	}
+	type resource struct{ claimType, name string }
+	seen := make(map[resource]bool)
 	for _, c := range claims {
+		// The first claim of a resource is the one enforced, one with no
+		// limit, or one that does not parse, included: see claim.Limit.
+		if r := (resource{c.Type, c.Name}); seen[r] {
+			continue
+		} else {
+			seen[r] = true
+		}
 		if c.Limit == "" {
 			continue
 		}
@@ -180,6 +188,11 @@ func (t T) Get(namespace string) api.NamespaceUsage {
 			setLimit(networkLimits, c.Name, v, err)
 			claimed(addresses, c.Name)
 		case claim.TypeCPU, claim.TypeMemory:
+			if c.Name != "" {
+				// There is one compute of the cluster: a claim
+				// naming one is not enforced.
+				continue
+			}
 			v, err := claim.Parse(c.Type, c.Limit, 0)
 			setLimit(computeLimits, c.Type, v, err)
 		}

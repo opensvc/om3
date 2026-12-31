@@ -150,3 +150,56 @@ func TestAVolumeIsTheLargestTheNodesSay(t *testing.T) {
 		require.Equal(t, int64(2), Load("test").Get("test").Pool.Used)
 	}
 }
+
+// The limits said are the ones enforced: the first claim of a resource, one with
+// no limit included, and the compute claims naming nothing.
+func TestTheLimitsAreTheOnesEnforced(t *testing.T) {
+	testhelper.Setup(t).InstallFile("../../testdata/nodes_info.json", "var/nodes_info.json")
+	instance.InitData()
+	t.Cleanup(instance.InitData)
+	nscfg := naming.NamespaceConfigPath("test")
+	require.NoError(t, os.MkdirAll(filepath.Dir(nscfg.ConfigFile()), 0o755))
+	require.NoError(t, os.WriteFile(nscfg.ConfigFile(), []byte(`[claim#1]
+type = pool
+name = p1
+[claim#2]
+type = pool
+name = p1
+limit = 1g
+[claim#3]
+type = pool
+name = p2
+limit = 2g
+[claim#4]
+type = pool
+name = p2
+limit = 1g
+[claim#5]
+type = cpu
+name = foo
+limit = 100%
+[claim#6]
+type = memory
+limit = 1g
+`), 0o600))
+	u := Load("test").Get("test")
+	said := make(map[string]int64)
+	for _, item := range u.Pool.Items {
+		if item.Limit != nil {
+			said[item.Name] = *item.Limit
+		}
+	}
+	assert.Equal(t, map[string]int64{"p2": 2 << 30}, said)
+	for _, name := range []string{"p1", "p2"} {
+		_, enforced, err := claim.Limit("test", "pool", name)
+		require.NoError(t, err)
+		_, ok := said[name]
+		assert.Equal(t, enforced, ok, name)
+	}
+	_, enforced, err := claim.ComputeLimit("test", claim.TypeCPU)
+	require.NoError(t, err)
+	assert.False(t, enforced)
+	assert.Nil(t, u.Cpu.Limit)
+	require.NotNil(t, u.Memory.Limit)
+	assert.Equal(t, int64(1<<30), *u.Memory.Limit)
+}
