@@ -59,6 +59,10 @@ func (t *Manager) startSubscriptions() *pubsub.Subscription {
 	sub.AddFilter(&msgbus.InstanceConfigManagerDone{}, t.labelLocalhost)
 	sub.AddFilter(&msgbus.InstanceConfigUpdated{})
 
+	// A node leaving the cluster while a namespace is missing its
+	// configuration: see cfg_namespace.go.
+	sub.AddFilter(&msgbus.NodeMonitorDeleted{})
+
 	sub.AddFilter(&msgbus.ObjectStatusUpdated{})
 	sub.AddFilter(&msgbus.ObjectStatusDeleted{})
 
@@ -135,6 +139,9 @@ func (t *Manager) cfg(started chan<- bool) {
 				t.onInstanceConfigManagerDone(c)
 			case *msgbus.InstanceConfigUpdated:
 				t.onInstanceConfigUpdated(c)
+
+			case *msgbus.NodeMonitorDeleted:
+				t.onNodeMonitorDeleted()
 
 			case *msgbus.ObjectStatusDeleted:
 				t.onObjectStatusDeleted(c)

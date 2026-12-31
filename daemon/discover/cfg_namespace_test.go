@@ -107,19 +107,53 @@ func TestNamespaceConfigIsCreatedForTheObjectsOfANamespaceWithNone(t *testing.T)
 		}
 	})
 
+	// The looks are a retry delay apart, longer than the grace: a node back
+	// just before one has had no time to publish the configuration it holds.
 	t.Run("not before the grace, which the return of a node starts again", func(t *testing.T) {
-		m := newNamespaceTestManager(t, "n1")
-		namespaceConfigGrace = time.Hour
-		see(m)
-		m.onMissingNamespaceConfigs()
-		assert.False(t, created())
+		const grace = 100 * time.Millisecond
+		down := func() { node.MonitorData.Unset("n2") }
+		back := func() { node.MonitorData.Set("n2", &node.Monitor{State: node.MonitorStateIdle}) }
+		requireGrace := func(t *testing.T, m *Manager) {
+			t.Helper()
+			m.onMissingNamespaceConfigs()
+			require.False(t, created(), "the first look since the return starts the grace")
+			assert.WithinDuration(t, time.Now().Add(grace), m.missingNamespaceConfigsAt, grace/2, "looked at as it ends")
+			time.Sleep(grace)
+			m.onMissingNamespaceConfigs()
+			assert.True(t, created())
+		}
 
-		node.MonitorData.Unset("n2")
-		m.missingNamespaceConfigs["test"] = time.Now().Add(-2 * time.Hour)
-		m.onMissingNamespaceConfigs()
-		node.MonitorData.Set("n2", &node.Monitor{State: node.MonitorStateIdle})
-		m.onMissingNamespaceConfigs()
-		assert.False(t, created())
+		t.Run("away for some looks", func(t *testing.T) {
+			m := newNamespaceTestManager(t, "n1")
+			namespaceConfigGrace = grace
+			see(m)
+			down()
+			m.onMissingNamespaceConfigs()
+			time.Sleep(2 * grace)
+			back()
+			requireGrace(t, m)
+		})
+
+		t.Run("away since before the namespace is seen", func(t *testing.T) {
+			m := newNamespaceTestManager(t, "n1")
+			namespaceConfigGrace = grace
+			down()
+			see(m)
+			time.Sleep(2 * grace)
+			back()
+			requireGrace(t, m)
+		})
+
+		t.Run("away between two looks", func(t *testing.T) {
+			m := newNamespaceTestManager(t, "n1")
+			namespaceConfigGrace = grace
+			see(m)
+			down()
+			m.onNodeMonitorDeleted()
+			time.Sleep(2 * grace)
+			back()
+			requireGrace(t, m)
+		})
 	})
 
 	t.Run("without waiting for the retry of another", func(t *testing.T) {

@@ -69,8 +69,22 @@ func (t *Manager) addMissingNamespaceConfig(namespace string) {
 	if t.missingNamespaceConfigs == nil {
 		t.missingNamespaceConfigs = make(map[string]time.Time)
 	}
-	t.missingNamespaceConfigs[namespace] = time.Now()
+	// The grace runs from now, or from the first look finding every node here.
+	var since time.Time
+	if allNodesHere(clusternode.Get()) {
+		since = time.Now()
+	}
+	t.missingNamespaceConfigs[namespace] = since
 	t.armMissingNamespaceConfigs(namespaceConfigGrace)
+}
+
+// onNodeMonitorDeleted has the grace of the namespaces start again: the node
+// that left may come back, between two looks, with a configuration no look
+// waited for.
+func (t *Manager) onNodeMonitorDeleted() {
+	for namespace := range t.missingNamespaceConfigs {
+		t.missingNamespaceConfigs[namespace] = time.Time{}
+	}
 }
 
 // armMissingNamespaceConfigs has the namespaces looked at after delay, or
@@ -113,10 +127,16 @@ func (t *Manager) onMissingNamespaceConfigs() {
 			continue
 		}
 		if !allHere || !kept {
-			// The grace runs from the return of the last node, and from the
-			// end of the deletions: one that fails leaves its object.
-			t.missingNamespaceConfigs[namespace] = now
+			// The grace is to run from the return of the last node, and
+			// from the end of the deletions, one that fails leaving its
+			// object. Neither is dated here: the time of this look is one
+			// before it, by as much as the retry delay.
+			t.missingNamespaceConfigs[namespace] = time.Time{}
 			continue
+		}
+		if since.IsZero() {
+			since = now
+			t.missingNamespaceConfigs[namespace] = since
 		}
 		if left := namespaceConfigGrace - now.Sub(since); left > 0 {
 			delay = min(delay, left)
