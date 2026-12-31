@@ -209,6 +209,9 @@ says the actions an upgrade needs under **Upgrade**.
 * **`om <selector> enable` enables every service of the selection.** It stopped
   at the first object that is not a service, as a namespace, and left the
   services after it disabled with no error.
+* **`ox <selector> enable` and `disable` change the services of the selection
+  only.** They took a `cfg`, a `sec` or a volume selected for the service of the
+  same name in the namespace, and changed it.
 * **`om mon`, `om cluster status` and `om daemon status` honor `--selector`.**
   They showed all the objects whatever it was, with `--watch` too. A script
   setting it now gets the objects it names only.
