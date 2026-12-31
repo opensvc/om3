@@ -1,0 +1,187 @@
+package discover
+
+import (
+	"slices"
+	"time"
+
+	"github.com/opensvc/om3/v3/core/clusternode"
+	"github.com/opensvc/om3/v3/core/instance"
+	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/core/node"
+	"github.com/opensvc/om3/v3/core/object"
+	"github.com/opensvc/om3/v3/core/tombstone"
+	"github.com/opensvc/om3/v3/daemon/configannounce"
+	"github.com/opensvc/om3/v3/daemon/msgbus"
+)
+
+// A namespace has a configuration from its first object on: the api creates
+// it before the object. A namespace may have objects and none still: one made
+// by a former release, an object created without the daemon, or a file
+// installed by hand, and one whose configuration was deleted with objects
+// left in it, which resets its limits.
+//
+// The configuration is then created here, by one node only, the first of the
+// cluster, so no two nodes make one each. A node away may hold the
+// configuration, with the limits set in it, which the one created would
+// replace as the most recent: it is created only once every node is here, and
+// has been for namespaceConfigGrace with none of them publishing one.
+var (
+	// namespaceConfigGrace is how long a namespace is seen with no
+	// configuration and every node here before one is created: a
+	// configuration created with its first object, or fetched from a peer,
+	// may be known a moment after the object.
+	namespaceConfigGrace = 10 * time.Second
+
+	// namespaceConfigRetryDelay is how often the namespaces whose
+	// configuration can not be created yet are looked at.
+	namespaceConfigRetryDelay = time.Minute
+)
+
+// checkNamespaceConfig has the namespace of the object p looked at if its
+// configuration is not known.
+func (t *Manager) checkNamespaceConfig(p naming.Path) {
+	if p.Kind == naming.KindNscfg {
+		return
+	}
+	if instance.ConfigData.HasPath(naming.NamespaceConfigPath(p.Namespace)) {
+		return
+	}
+	t.addMissingNamespaceConfig(p.Namespace)
+}
+
+func (t *Manager) onInstanceConfigDeleted(c *msgbus.InstanceConfigDeleted) {
+	if c.Path.Kind == naming.KindNscfg {
+		t.addMissingNamespaceConfig(c.Path.Namespace)
+	}
+}
+
+func (t *Manager) addMissingNamespaceConfig(namespace string) {
+	if _, ok := t.missingNamespaceConfigs[namespace]; ok {
+		return
+	}
+	if t.missingNamespaceConfigs == nil {
+		t.missingNamespaceConfigs = make(map[string]time.Time)
+	}
+	t.missingNamespaceConfigs[namespace] = time.Now()
+	t.armMissingNamespaceConfigs(namespaceConfigGrace)
+}
+
+// armMissingNamespaceConfigs has the namespaces looked at after delay, or
+// sooner if they already are to be: a namespace found missing its
+// configuration does not wait for the retry of another.
+func (t *Manager) armMissingNamespaceConfigs(delay time.Duration) {
+	at := time.Now().Add(delay)
+	if t.missingNamespaceConfigsC != nil && !at.Before(t.missingNamespaceConfigsAt) {
+		return
+	}
+	t.missingNamespaceConfigsAt = at
+	t.missingNamespaceConfigsC = time.After(delay)
+}
+
+// onMissingNamespaceConfigs creates the configurations missing, and drops the
+// namespaces whose configuration came, or that have no object left.
+//
+// Every node looks at them, so the one creating them may leave the cluster,
+// and the next one takes over.
+func (t *Manager) onMissingNamespaceConfigs() {
+	t.missingNamespaceConfigsC = nil
+	for namespace := range t.missingNamespaceConfigs {
+		if instance.ConfigData.HasPath(naming.NamespaceConfigPath(namespace)) {
+			delete(t.missingNamespaceConfigs, namespace)
+		}
+	}
+	if len(t.missingNamespaceConfigs) == 0 {
+		return
+	}
+	used := t.namespacesWithObjects()
+	nodes := clusternode.Get()
+	allHere := allNodesHere(nodes)
+	isCreator := len(nodes) > 0 && slices.Min(nodes) == t.localhost
+	now := time.Now()
+	delay := namespaceConfigRetryDelay
+	for namespace, since := range t.missingNamespaceConfigs {
+		if !used[namespace] {
+			delete(t.missingNamespaceConfigs, namespace)
+			continue
+		}
+		if !allHere {
+			// The grace runs from the return of the last node.
+			t.missingNamespaceConfigs[namespace] = now
+			continue
+		}
+		if left := namespaceConfigGrace - now.Sub(since); left > 0 {
+			delay = min(delay, left)
+			continue
+		}
+		if isCreator {
+			t.createNamespaceConfig(namespace)
+		}
+	}
+	if len(t.missingNamespaceConfigs) > 0 {
+		t.armMissingNamespaceConfigs(delay)
+	}
+}
+
+// createNamespaceConfig creates the configuration of a namespace, but when
+// the one it had is being deleted, or was with a deletion more recent than
+// this node's clock says now, which would delete the one created.
+func (t *Manager) createNamespaceConfig(namespace string) {
+	p := naming.NamespaceConfigPath(namespace)
+	log := t.objectLogger(p)
+	if isBeingDeleted(p) || tombstone.Data.Kills(p.String(), time.Now()) {
+		log.Tracef("cfg: the configuration of namespace %s is being deleted, not created yet", namespace)
+		return
+	}
+	created, err := object.CreateNamespaceConfig(namespace)
+	if err != nil {
+		log.Warnf("cfg: create the configuration of namespace %s, which has objects and none: %s", namespace, err)
+		return
+	}
+	if created {
+		log.Infof("cfg: created the configuration of namespace %s, which had objects and none", namespace)
+		configannounce.Written(t.publisher, p)
+	}
+}
+
+// namespacesWithObjects returns the namespaces missing their configuration
+// that have objects, the ones being deleted aside: a namespace emptied with
+// its configuration is not given a new one.
+func (t *Manager) namespacesWithObjects() map[string]bool {
+	seen := make(map[naming.Path]bool)
+	instance.ConfigData.Range(func(p naming.Path, _ string, _ *instance.Config) bool {
+		if _, ok := t.missingNamespaceConfigs[p.Namespace]; ok && p.Kind != naming.KindNscfg {
+			seen[p] = true
+		}
+		return true
+	})
+	used := make(map[string]bool)
+	for p := range seen {
+		if !used[p.Namespace] && !isBeingDeleted(p) {
+			used[p.Namespace] = true
+		}
+	}
+	return used
+}
+
+// isBeingDeleted says whether a delete or a purge of the object is in
+// progress on a node.
+func isBeingDeleted(p naming.Path) bool {
+	for _, mon := range instance.MonitorData.GetByPath(p) {
+		switch mon.GlobalExpect {
+		case instance.MonitorGlobalExpectDeleted, instance.MonitorGlobalExpectPurged:
+			return true
+		}
+	}
+	return false
+}
+
+// allNodesHere says whether every node given is in the cluster and publishes
+// the configurations of its objects.
+func allNodesHere(nodes []string) bool {
+	for _, nodename := range nodes {
+		if mon := node.MonitorData.GetByNode(nodename); mon == nil || mon.State.IsAwayFromObjects() {
+			return false
+		}
+	}
+	return true
+}

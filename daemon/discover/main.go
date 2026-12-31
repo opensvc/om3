@@ -69,6 +69,16 @@ type (
 		// for a while, with the attempt of the next check.
 		foreignPending map[naming.Path]int
 
+		// missingNamespaceConfigs are the namespaces seen with objects and
+		// no configuration, and since when with every cluster node here:
+		// see cfg_namespace.go.
+		missingNamespaceConfigs map[string]time.Time
+
+		// missingNamespaceConfigsC fires when they are to look at again, at
+		// missingNamespaceConfigsAt, and is nil with none missing.
+		missingNamespaceConfigsC  <-chan time.Time
+		missingNamespaceConfigsAt time.Time
+
 		clusterConfig       cluster.Config
 		objectMonitorCancel map[string]context.CancelFunc
 

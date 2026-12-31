@@ -58,7 +58,10 @@ says the actions an upgrade needs under **Upgrade**.
   the first object of a namespace creates it, empty, before the object, so
   `om <namespace>/ config update` and `om <namespace>/ cap` work with no prior
   `om <namespace>/ create`. A creation with `--wait` holds until the nodes have
-  both. The configuration stays when the last object
+  both. The namespaces that have objects and no configuration, as the ones of a
+  former release or of files installed by hand, are given one once every node
+  of the cluster is up. So is one whose configuration is deleted with objects
+  left, which resets its limits. The configuration stays when the last object
   goes: `om <namespace>/ delete` removes it.
 
 ### Changed

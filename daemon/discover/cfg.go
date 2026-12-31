@@ -51,6 +51,7 @@ func (t *Manager) startSubscriptions() *pubsub.Subscription {
 	sub.AddFilter(&msgbus.DaemonListenerUpdated{})
 	sub.AddFilter(&msgbus.NodeAlive{}, t.labelLocalhost)
 
+	sub.AddFilter(&msgbus.InstanceConfigDeleted{}, t.labelLocalhost)
 	sub.AddFilter(&msgbus.InstanceConfigDeleting{}, t.labelLocalhost)
 	sub.AddFilter(&msgbus.InstanceConfigFor{})
 	sub.AddFilter(&msgbus.InstanceConfigManagerDone{}, t.labelLocalhost)
@@ -103,6 +104,8 @@ func (t *Manager) cfg(started chan<- bool) {
 			return
 		case <-settleTimer.C:
 			t.onScanSettleTimeout()
+		case <-t.missingNamespaceConfigsC:
+			t.onMissingNamespaceConfigs()
 		case i := <-sub.C:
 			switch c := i.(type) {
 			case *msgbus.ClusterConfigUpdated:
@@ -120,6 +123,8 @@ func (t *Manager) cfg(started chan<- bool) {
 			case *msgbus.NodeAlive:
 				t.probeNow(c.Node)
 
+			case *msgbus.InstanceConfigDeleted:
+				t.onInstanceConfigDeleted(c)
 			case *msgbus.InstanceConfigDeleting:
 				t.onInstanceConfigDeleting(c)
 			case *msgbus.InstanceConfigFor:
@@ -469,6 +474,7 @@ func (t *Manager) mostRecentPeerConfig(p naming.Path) (peer string, cfg *instanc
 }
 
 func (t *Manager) onInstanceConfigUpdated(c *msgbus.InstanceConfigUpdated) {
+	t.checkNamespaceConfig(c.Path)
 	if c.Node == t.localhost {
 		if c.Path == naming.SecCa || c.Path == naming.SecCert {
 			// The certificates the node presents and verifies the
