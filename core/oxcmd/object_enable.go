@@ -6,6 +6,7 @@ import (
 
 	"github.com/opensvc/om3/v3/core/client"
 	"github.com/opensvc/om3/v3/core/commoncmd"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/objectselector"
 	"github.com/opensvc/om3/v3/daemon/api"
 )
@@ -30,6 +31,9 @@ func (t *CmdObjectEnable) Run(kind string) error {
 		return err
 	}
 	for _, p := range paths {
+		if p.Kind != naming.KindSvc {
+			continue
+		}
 		params := api.PostSvcEnableParams{}
 		params.Rid = &t.RID
 		params.Subset = &t.Subset

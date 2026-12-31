@@ -268,6 +268,60 @@ func (cfg *VolConfig) DeepCopy() *VolConfig {
 	return &newCfg
 }
 
+// Most returns what the volume takes of the pools as cfg and other say it: of
+// each pool, the most one of them says. other is returned as it is when cfg
+// says nothing more, and neither is changed. The order they are given in does
+// not matter.
+//
+// The nodes may say different sizes and charges of a volume, as while its
+// resize reaches them. The most is then counted, as it is of the caps of an
+// object: a claim is never granted the space of a volume still growing, or
+// moving from a pool to another. The most recent would be the choice of a
+// clock.
+//
+// The pool and the size are the ones of the largest. What the volume takes of
+// the pool the other says it is served by, if another one, is a charge.
+func (cfg *VolConfig) Most(other *VolConfig) *VolConfig {
+	switch {
+	case cfg == nil:
+		return other
+	case other == nil:
+		return cfg.DeepCopy()
+	case cfg.Pool == other.Pool && cfg.Size == other.Size && maps.Equal(cfg.Charges, other.Charges):
+		return other
+	}
+	taken := make(map[string]int64)
+	for _, c := range []*VolConfig{cfg, other} {
+		for poolName := range c.Charges {
+			taken[poolName] = max(taken[poolName], c.takes(poolName))
+		}
+		taken[c.Pool] = max(taken[c.Pool], c.takes(c.Pool))
+	}
+	largest := other
+	if cfg.Size > other.Size || (cfg.Size == other.Size && cfg.Pool != "" && (other.Pool == "" || cfg.Pool < other.Pool)) {
+		largest = cfg
+	}
+	most := &VolConfig{Pool: largest.Pool, Size: largest.Size}
+	taken[most.Pool] -= most.Size
+	// A size of no pool is taken of none.
+	delete(taken, "")
+	maps.DeleteFunc(taken, func(_ string, size int64) bool { return size <= 0 })
+	if len(taken) > 0 {
+		most.Charges = taken
+	}
+	return most
+}
+
+// takes is what the volume takes of a pool, as the one it is served by and as
+// one its resources are charged to.
+func (cfg *VolConfig) takes(poolName string) int64 {
+	size := cfg.Charges[poolName]
+	if poolName == cfg.Pool {
+		size += cfg.Size
+	}
+	return size
+}
+
 func (cfg *ActorConfig) DeepCopy() *ActorConfig {
 	if cfg == nil {
 		return nil

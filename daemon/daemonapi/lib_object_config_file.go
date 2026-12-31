@@ -45,6 +45,10 @@ import (
 // alone, under the lock of the file: a write refused, by a check or by
 // another write landing first, leaves the flag as it found it.
 //
+// The first object of a namespace that does not exist, as check found, creates
+// the namespace: its configuration is written before the object's, and the
+// waits hold for both.
+//
 // The checks are the ones of check, which the caller ran the first of, the
 // keyword policy and the resources up: with check collecting, as a dry run
 // and the validation of a draft ask, every check runs, nothing is written,
@@ -129,6 +133,13 @@ func (a *DaemonAPI) writeObjectConfigFile(ctx echo.Context, check *configCheck, 
 			return done, nil
 		})
 	}
+	created, err := a.createNamespace(ctx, check, waitKnown, waiting, force)
+	if errors.Is(err, ErrConfigChanged) {
+		return JSONProblemf(ctx, http.StatusConflict, "Create namespace", "%s", err)
+	} else if err != nil {
+		return JSONProblemf(ctx, http.StatusInternalServerError, "Create namespace", "%s", err)
+	}
+	defer created.stop()
 	// Use the non-validating commit func as we already validate to emit an explicit error
 	if err := base.commit(configurer.Config(), configurer.Config().RecommitInvalid); errors.Is(err, ErrConfigChanged) {
 		return JSONProblemf(ctx, http.StatusConflict, "Commit", "%s", err)
@@ -139,7 +150,7 @@ func (a *DaemonAPI) writeObjectConfigFile(ctx echo.Context, check *configCheck, 
 	if waitKnown {
 		knownCtx, knownCancel, bound := objectKnownContext(ctx.Request().Context(), waitCtx, waiting)
 		defer knownCancel()
-		if !a.waitObjectKnown(knownCtx, knownSub, p) {
+		if !created.waitKnown(knownCtx) || !a.waitObjectKnown(knownCtx, knownSub, p) {
 			return JSONProblemf(ctx, http.StatusRequestTimeout, "Object not known yet",
 				"%s is created, and not known to this daemon after %s", p, bound)
 		}
@@ -158,6 +169,11 @@ func (a *DaemonAPI) writeObjectConfigFile(ctx echo.Context, check *configCheck, 
 	// every live node of its scope. The write is done either way: a wait that
 	// expires says where the configuration has not landed yet, and is not a
 	// failure of the write.
+	if waiting {
+		if lagging := created.waitPropagated(waitCtx); len(lagging) > 0 {
+			return JSONProblemf(ctx, http.StatusRequestTimeout, "Configuration still propagating", "%s", created.laggingDetail(lagging))
+		}
+	}
 	if waiting && !mtime.IsZero() {
 		scope := configScope(p, configurer)
 		lagging := a.waitConfigPropagatedTo(waitCtx, sub, func() []string {

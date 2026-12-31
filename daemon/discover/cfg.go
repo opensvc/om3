@@ -51,10 +51,18 @@ func (t *Manager) startSubscriptions() *pubsub.Subscription {
 	sub.AddFilter(&msgbus.DaemonListenerUpdated{})
 	sub.AddFilter(&msgbus.NodeAlive{}, t.labelLocalhost)
 
+	// Of every node: the last one holding the configuration of a namespace
+	// may be a peer, see cfg_namespace.go.
+	sub.AddFilter(&msgbus.InstanceConfigDeleted{})
 	sub.AddFilter(&msgbus.InstanceConfigDeleting{}, t.labelLocalhost)
 	sub.AddFilter(&msgbus.InstanceConfigFor{})
 	sub.AddFilter(&msgbus.InstanceConfigManagerDone{}, t.labelLocalhost)
 	sub.AddFilter(&msgbus.InstanceConfigUpdated{})
+
+	// A node leaving the cluster, or going away in it, while a namespace is
+	// missing its configuration: see cfg_namespace.go.
+	sub.AddFilter(&msgbus.NodeMonitorDeleted{})
+	sub.AddFilter(&msgbus.NodeMonitorUpdated{})
 
 	sub.AddFilter(&msgbus.ObjectStatusUpdated{})
 	sub.AddFilter(&msgbus.ObjectStatusDeleted{})
@@ -103,6 +111,8 @@ func (t *Manager) cfg(started chan<- bool) {
 			return
 		case <-settleTimer.C:
 			t.onScanSettleTimeout()
+		case <-t.missingNamespaceConfigsC:
+			t.onMissingNamespaceConfigs()
 		case i := <-sub.C:
 			switch c := i.(type) {
 			case *msgbus.ClusterConfigUpdated:
@@ -120,6 +130,8 @@ func (t *Manager) cfg(started chan<- bool) {
 			case *msgbus.NodeAlive:
 				t.probeNow(c.Node)
 
+			case *msgbus.InstanceConfigDeleted:
+				t.onInstanceConfigDeleted(c)
 			case *msgbus.InstanceConfigDeleting:
 				t.onInstanceConfigDeleting(c)
 			case *msgbus.InstanceConfigFor:
@@ -128,6 +140,11 @@ func (t *Manager) cfg(started chan<- bool) {
 				t.onInstanceConfigManagerDone(c)
 			case *msgbus.InstanceConfigUpdated:
 				t.onInstanceConfigUpdated(c)
+
+			case *msgbus.NodeMonitorDeleted:
+				t.restartNamespaceConfigGrace()
+			case *msgbus.NodeMonitorUpdated:
+				t.onNodeMonitorUpdated(c)
 
 			case *msgbus.ObjectStatusDeleted:
 				t.onObjectStatusDeleted(c)
@@ -469,6 +486,7 @@ func (t *Manager) mostRecentPeerConfig(p naming.Path) (peer string, cfg *instanc
 }
 
 func (t *Manager) onInstanceConfigUpdated(c *msgbus.InstanceConfigUpdated) {
+	t.checkNamespaceConfig(c.Path)
 	if c.Node == t.localhost {
 		if c.Path == naming.SecCa || c.Path == naming.SecCert {
 			// The certificates the node presents and verifies the

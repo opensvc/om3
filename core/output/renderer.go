@@ -478,7 +478,7 @@ func (t Renderer) renderTab(options string) (string, error) {
 				row[i] = "-"
 				continue
 			}
-			row[i] = strings.Join(valueStrings, ",")
+			row[i] = colorCell(formats[i], strings.Join(valueStrings, ","), t.Colorize)
 		}
 		rows = append(rows, row)
 	}
@@ -543,8 +543,43 @@ func emptyNotNull(data any) any {
 // cellFormats are the formats a column of a tab render may name after its
 // path, as SIZE:data.size|size.
 var cellFormats = map[string]bool{
-	"ref":  true,
-	"size": true,
+	"error":  true,
+	"ref":    true,
+	"size":   true,
+	"status": true,
+}
+
+// colorCell returns the text of a cell in the color its column's format gives
+// it, for the issues to stand out in a listing: "status" colors a state word as
+// the other outputs do, and "error" says in red what went wrong, a text or a
+// count, 0 being none. A word with no color is one that is neither good nor bad.
+//
+// The color is given to the text only, once the value is formatted, so neither
+// the sort nor the json see it.
+func colorCell(format, s string, colorize *palette.ColorPaletteFunc) string {
+	switch format {
+	case "error":
+		// "[]" is how an empty list of errors prints.
+		if s != "" && s != "0" && s != "[]" {
+			return colorize.Error(s)
+		}
+	case "status":
+		switch s {
+		case "up", "standby":
+			return colorize.Optimal(s)
+		case "warn", "aborted":
+			return colorize.Warning(s)
+		case "down", "failed", "refused":
+			return colorize.Error(s)
+		case "n/a", "undef":
+			return colorize.Secondary(s)
+		}
+		// The states of the monitors: "start failed", "drain failed".
+		if strings.HasSuffix(s, " failed") {
+			return colorize.Error(s)
+		}
+	}
+	return s
 }
 
 // formatCell returns the value of a cell in the format its column names,
@@ -565,6 +600,7 @@ func formatCell(format string, v reflect.Value) (string, bool) {
 		return naming.KindRefOf(v.String())
 	case "size":
 	default:
+		// "status" and "error" give a color, not a form: see colorCell.
 		return "", false
 	}
 	switch v.Kind() {

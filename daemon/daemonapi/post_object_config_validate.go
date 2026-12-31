@@ -54,6 +54,9 @@ func (a *DaemonAPI) PostObjectConfigValidate(ctx echo.Context, namespace string,
 		}
 	}
 	check := a.newConfigCheck(ctx, p, true)
+	if !exists {
+		check.namespace()
+	}
 	check.rbac(body)
 	if exists {
 		check.stopToChange(body, false)

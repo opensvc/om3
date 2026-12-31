@@ -2,6 +2,7 @@ package imon
 
 import (
 	"github.com/opensvc/om3/v3/core/instance"
+	"github.com/opensvc/om3/v3/core/naming"
 	"github.com/opensvc/om3/v3/core/status"
 	"github.com/opensvc/om3/v3/daemon/runner"
 	"github.com/opensvc/om3/v3/util/file"
@@ -70,8 +71,13 @@ func (t *Manager) cappedEnd(msg string, succeed bool) {
 }
 
 // hasCapTarget says whether the local instance runs processes to apply the
-// caps to: it is up, or runs its standby resources.
+// caps to: it is up, or runs its standby resources. The caps of a namespace
+// are the ones of its slice, which holds the processes of its objects, and
+// has no state of its own.
 func (t *Manager) hasCapTarget() bool {
+	if t.path.Kind == naming.KindNscfg {
+		return true
+	}
 	return t.instStatus[t.localhost].Avail.Is(status.Up, status.Warn, status.Standby)
 }
 

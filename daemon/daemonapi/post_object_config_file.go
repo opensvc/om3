@@ -97,6 +97,21 @@ func (a *DaemonAPI) PostObjectConfigFile(ctx echo.Context, namespace string, kin
 	dryRun := params.DryRun != nil && *params.DryRun
 	check := a.newConfigCheck(ctx, p, dryRun)
 
+	// The first object of a namespace creates it. Its configuration is
+	// another one than the one deleted with the namespace, if any, which a
+	// node away may hold still, as for the object above.
+	if !exists {
+		if !check.namespace() {
+			log.Warnf("%s: %s", p, check.refusal.err)
+			return check.answer()
+		}
+		if check.newNamespace && !check.denied && !force {
+			if reason := tombstoneCreateRefusal(naming.NamespaceConfigPath(namespace), ""); reason != "" {
+				return JSONProblemf(ctx, http.StatusConflict, "Conflict", "%s", reason)
+			}
+		}
+	}
+
 	// Validate RBAC rules for config keys
 	if !check.rbac(body) {
 		log.Warnf("%s: rbac: %s", p, check.refusal.err)

@@ -26,7 +26,10 @@ func NewCmdMonitor() *cobra.Command {
 	return NewCmdObjectMonitor("*", "")
 }
 
-func NewCmdObjectMonitor(selector, kind string) *cobra.Command {
+// NewCmdObjectMonitor returns the "monitor" command of the objects of a kind,
+// or of any with an empty one. defaultSelector is what it shows with no
+// selector asked for, all the objects of the kind when it is empty.
+func NewCmdObjectMonitor(defaultSelector, kind string) *cobra.Command {
 	var options CmdObjectMonitor
 	cmd := &cobra.Command{
 		GroupID: GroupIDQuery,
@@ -35,7 +38,7 @@ func NewCmdObjectMonitor(selector, kind string) *cobra.Command {
 		Short:   "show the cluster status",
 		Long:    monitor.CmdLong,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return options.Run(selector, kind)
+			return options.Run(defaultSelector, kind)
 		},
 	}
 	flags := cmd.Flags()
@@ -47,12 +50,17 @@ func NewCmdObjectMonitor(selector, kind string) *cobra.Command {
 	return cmd
 }
 
-func (t *CmdObjectMonitor) Run(selector, kind string) error {
-	defaultSelector := ""
-	if kind != "" {
+// mergedSelector is the selector asked for, or the default one: it is no
+// selector of the user, which would win over the option.
+func (t *CmdObjectMonitor) mergedSelector(defaultSelector, kind string) string {
+	if defaultSelector == "" && kind != "" {
 		defaultSelector = fmt.Sprintf("*/%s/*", kind)
 	}
-	mergedSelector := MergeSelector(selector, t.ObjectSelector, kind, defaultSelector)
+	return MergeSelector("", t.ObjectSelector, kind, defaultSelector)
+}
+
+func (t *CmdObjectMonitor) Run(defaultSelector, kind string) error {
+	mergedSelector := t.mergedSelector(defaultSelector, kind)
 
 	cli, err := client.New(client.WithTimeout(0))
 	if err != nil {

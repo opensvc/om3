@@ -290,7 +290,7 @@ func (t *CmdDaemonOrchestrationList) render(items []api.OrchestrationItem) error
 	return output.Renderer{
 		DefaultSort:   orchestrationListSort,
 		Sort:          t.Sort,
-		DefaultOutput: "tab=STATE:state,ORCHESTRATION_ID:orchestration_id,PATH:path,EXPECT:expect,ACCEPTED_BY:node,STARTED_AT:started_at,DURATION:duration",
+		DefaultOutput: "tab=STATE:state|status,ORCHESTRATION_ID:orchestration_id,PATH:path,EXPECT:expect,ACCEPTED_BY:node,STARTED_AT:started_at,DURATION:duration",
 		Output:        t.Output,
 		Color:         t.Color,
 		Data: commoncmd.ListingData(t.Output, api.OrchestrationList{Kind: api.OrchestrationListKindOrchestrationList, Items: items}, func() any {

@@ -83,6 +83,11 @@ type (
 		// It is used to publish any pending ObjectOrchestrationEnd events that
 		// have been lost during purge/delete orchestration.
 		orchestrationEnd *msgbus.ObjectOrchestrationEnd
+
+		// nsWatch follows what the namespace holds, for a namespace
+		// configuration claiming limits, and is nil otherwise.
+		nsWatch *namespaceWatch
+		subQS   pubsub.QueueSizer
 	}
 
 	IMonStarter interface {
@@ -136,6 +141,7 @@ func Start(ctx context.Context, subQS pubsub.QueueSizer, p naming.Path, cfg inst
 			{"node", localhost},
 		},
 		localhost:   localhost,
+		subQS:       subQS,
 		imonStarter: imonStarter,
 		log: naming.LogWithPath(plog.NewDefaultLogger(), p).
 			Attr("pkg", "daemon/omon").
@@ -202,6 +208,8 @@ func (t *Manager) worker() {
 		t.srcEvent = &msgbus.InstanceStatusUpdated{Path: t.path, Node: t.localhost, Value: t.instStatus[t.localhost]}
 	}
 
+	t.watchNamespace()
+	defer t.unwatchNamespace()
 	t.updateStatus()
 
 	if localCfg, ok := t.instConfig[t.localhost]; ok && len(localCfg.Scope) > 0 {
@@ -238,6 +246,10 @@ func (t *Manager) worker() {
 		select {
 		case <-t.ctx.Done():
 			return
+		case ev := <-t.nsWatch.events():
+			t.nsWatch.onEvent(ev)
+		case <-t.nsWatch.due():
+			t.onNamespaceDue()
 		case i := <-t.sub.C:
 			switch c := i.(type) {
 			case *msgbus.AuditStart:
@@ -345,6 +357,9 @@ func (t *Manager) worker() {
 					} else {
 						t.imonCancel = cancel
 					}
+				}
+				if c.Node == t.localhost {
+					t.watchNamespace()
 				}
 				t.updateStatus()
 

@@ -73,15 +73,40 @@ func (t *CmdObjectCap) Run(kind string) error {
 // for a command of any kind.
 func pgKeywordsOf(kind string) []*keywords.Keyword {
 	k := naming.ParseKind(kind)
-	if k != naming.KindSvc && k != naming.KindVol {
+	switch k {
+	case naming.KindSvc, naming.KindVol, naming.KindNscfg:
+	default:
 		k = naming.KindSvc
 	}
 	return object.PGKeywords(k)
 }
 
-func capLong(kind string) string {
-	var b strings.Builder
-	b.WriteString(`Set the process group caps of the object, of its subsets or of its resources,
+// capLongNamespace is the head of the help of the cap command of a namespace
+// configuration, whose caps are the ones of the slice of the namespace.
+const capLongNamespace = `Set the process group caps of a namespace, and apply them on every node
+without a restart.
+
+The caps are written as the pg_* keywords of the namespace configuration, which
+needs the squatter grant. They limit what the objects of the namespace take
+together on each node, whatever the caps of each object.
+
+A cap is set as pg_<name>[@<node>]=<value>. A value of "default" lifts the cap:
+removing the keyword would leave the cap in place. The pg_mem_swappiness and
+pg_mem_oom_control settings are not caps, and take a value: "pg reset" puts
+them back where the kernel leaves them.
+
+Without --set, the caps the configuration holds are applied again, which puts
+back caps changed or lifted by hand.
+
+  om test/ cap --set pg_mem_limit=16g --set pg_cpu_quota=400%
+  om test/ cap --set pg_mem_limit=default --wait
+  om test/ cap
+
+The caps:
+
+`
+
+const capLongObject = `Set the process group caps of the object, of its subsets or of its resources,
 and apply them to every running instance without a restart.
 
 The caps are written as the pg_* keywords of the configuration, weighed by the
@@ -104,7 +129,15 @@ back caps changed or lifted by hand.
 
 The caps:
 
-`)
+`
+
+func capLong(kind string) string {
+	var b strings.Builder
+	if naming.ParseKind(kind) == naming.KindNscfg {
+		b.WriteString(capLongNamespace)
+	} else {
+		b.WriteString(capLongObject)
+	}
 	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	for _, kw := range pgKeywordsOf(kind) {
 		fmt.Fprintf(w, "  %s\t%s\t%s\n", kw.Option, kw.Example, capSummary(kw.Text))

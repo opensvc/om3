@@ -54,8 +54,53 @@ says the actions an upgrade needs under **Upgrade**.
       src = {disk#1.vg}/{disk#1.name}
       target = nodes
 
+* **A namespace has a configuration from its first object on.** The creation of
+  the first object of a namespace creates it, empty, before the object, so
+  `om <namespace>/ config update` and `om <namespace>/ cap` work with no prior
+  `om <namespace>/ create`. A creation with `--wait` holds until the nodes have
+  both. The namespaces that have objects and no configuration, as the ones of a
+  former release or of files installed by hand, are given one once every node
+  of the cluster is up. So is one whose configuration is deleted with objects
+  left, which resets its limits. The configuration stays when the last object
+  goes: `om <namespace>/ delete` removes it.
+* **`om <namespace>/ cap` sets the process group caps of a namespace**, and
+  applies them on every node, as `cap` does of a service. It needs the
+  `squatter` grant.
+* **`om nscfg ls` and `om <namespace>/ status` say what the namespaces hold.**
+  The list has the objects of each namespace, and what they hold of the pools,
+  the networks, the cpu and the memory, with the limits the namespace claims,
+  and the number of objects running processes with no cpu or memory cap.
+  The status details each pool and network, and lists the objects running
+  processes with no cpu or memory cap, which the use does not count. The api
+  answers it in the `namespace` block of the object data, to whoever reads the
+  namespace.
+* **A namespace configuration is in warning when its limits are not held.** Its
+  overall status, `n/a` otherwise, is `warn` when the namespace holds more than a
+  limit it claims, or runs objects with no cap on a cpu or memory it claims a
+  limit of. `om nscfg ls` and `om nscfg mon` show it, and `om <namespace>/ status`
+  says why.
+
 ### Changed
 
+* **The listings color the states and the errors.** As `om mon` does: the good
+  states in green, the warnings in yellow, the failures and the errors in red.
+  The new `|status` and `|error` column formats do it in any `-o tab=`, as
+  `-o tab=OBJECT:meta.object,AVAIL:data.avail|status`. There is no color in a
+  pipe, nor with `--color no`.
+* **The first object of a namespace needs the `squatter` grant, or `root`.** An
+  administrator, of all the namespaces included, could create objects in a
+  namespace nobody had set the limits of. The creation is now refused with a
+  403, by a `--dry-run` and a validation too, when the namespace has no
+  configuration and no object. The `squatter` grant is needed with the `admin`
+  one of the namespace. An administrator still creates objects in the
+  namespaces that exist.
+
+  **Upgrade:** create the namespaces ahead for the users and the tools that
+  deploy in new ones with an `admin` grant alone, with `om <namespace>/ create`,
+  or give them the `squatter` grant too.
+  A script creating the configuration of a namespace after its first object now
+  fails, as it exists: create it before, or set it with
+  `om <namespace>/ config update`.
 * **A drbd is standby by default.** Without `standby = true`, a stop took the
   replica down and the node missed the writes made since. Set
   `standby = false`, on a node with `standby@<nodename>`, to keep one down.
@@ -157,6 +202,19 @@ says the actions an upgrade needs under **Upgrade**.
 
 ### Fixed
 
+* **The size of a volume being resized does not depend on the node read first.**
+  While the nodes say different sizes of a volume, the pool listings showed the
+  size of any, and the limits a namespace claims on its pools were checked with
+  it. The largest said of each pool the volume takes storage of is now used.
+* **`om <selector> enable` enables every service of the selection.** It stopped
+  at the first object that is not a service, as a namespace, and left the
+  services after it disabled with no error.
+* **`ox <selector> enable` and `disable` change the services of the selection
+  only.** They took a `cfg`, a `sec` or a volume selected for the service of the
+  same name in the namespace, and changed it.
+* **`om mon`, `om cluster status` and `om daemon status` honor `--selector`.**
+  They showed all the objects whatever it was, with `--watch` too. A script
+  setting it now gets the objects it names only.
 * **The resync of a `disk.md` mirror copies the writes a lost leg missed.** In an
   array with no write-intent bitmap, `om <path> instance resync` took a faulty
   leg back in sync at once, without the writes made since it failed. The array

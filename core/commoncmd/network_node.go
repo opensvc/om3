@@ -145,7 +145,7 @@ func (t *CmdNetworkNodeList) Run() error {
 		return err
 	}
 	return output.Renderer{
-		DefaultOutput: "tab=NAME:name,NODE:node,TYPE:type,DEV:dev,SUBNET:subnet,PORTS:ports[*].dev,PEERS:peers[*].nodename,SKIPPED:skipped,ERROR:error,APPLIED_AT:applied_at",
+		DefaultOutput: "tab=NAME:name,NODE:node,TYPE:type,DEV:dev,SUBNET:subnet,PORTS:ports[*].dev,PEERS:peers[*].nodename,SKIPPED:skipped,ERROR:error|error,APPLIED_AT:applied_at",
 		Output:        t.Output,
 		Sort:          t.Sort,
 		Color:         t.Color,
@@ -217,7 +217,7 @@ func (t *CmdNetworkPeerList) Run() error {
 		}
 	}
 	return output.Renderer{
-		DefaultOutput: "tab=NAME:name,NODE:node,PEER:peer,VIA:via,TUNNEL:tunnel,MODE:mode,LOCAL:local,REMOTE:remote,SUBNET:subnet,ERROR:error",
+		DefaultOutput: "tab=NAME:name,NODE:node,PEER:peer,VIA:via,TUNNEL:tunnel,MODE:mode,LOCAL:local,REMOTE:remote,SUBNET:subnet,ERROR:error|error",
 		Output:        t.Output,
 		Sort:          t.Sort,
 		Color:         t.Color,

@@ -37,12 +37,20 @@ import (
 //
 // A request naming no cap applies the ones the configuration holds, which is
 // how caps lifted or changed by hand are put back.
+//
+// The caps of a namespace are the pg_* keywords of its configuration, applied
+// to its slice on every node. They ration the nodes between the namespaces,
+// so they are asked by who may write that configuration.
 func (a *DaemonAPI) PostObjectActionCap(eCtx echo.Context, namespace string, kind naming.Kind, name string, params api.PostObjectActionCapParams) error {
-	if v, err := assertAdmin(eCtx, namespace); !v {
+	if kind == naming.KindNscfg {
+		if v, err := assertNamespaceConfigWriter(eCtx); !v {
+			return err
+		}
+	} else if v, err := assertAdmin(eCtx, namespace); !v {
 		return err
 	}
 	switch kind {
-	case naming.KindSvc, naming.KindVol:
+	case naming.KindSvc, naming.KindVol, naming.KindNscfg:
 	default:
 		return JSONProblemf(eCtx, http.StatusBadRequest, "Cap", "a %s has no process group caps", kind)
 	}
@@ -190,7 +198,7 @@ func capOps(kind naming.Kind, sets []string) (keyop.L, error) {
 		if !caps[op.Key.BaseOption()] {
 			return nil, fmt.Errorf("%s: %s is not a cap of a %s (%s)", s, op.Key.BaseOption(), kind, strings.Join(names, ", "))
 		}
-		if err := validCapSection(op.Key.Section); err != nil {
+		if err := validCapSection(kind, op.Key.Section); err != nil {
 			return nil, fmt.Errorf("%s: %w", s, err)
 		}
 		if strings.ContainsAny(op.Value, "\n\r") {
@@ -202,11 +210,14 @@ func capOps(kind naming.Kind, sets []string) (keyop.L, error) {
 }
 
 // validCapSection refuses a section a cap cannot be written in: the object,
-// a subset and a resource hold caps, and nothing else does.
-func validCapSection(section string) error {
+// a subset and a resource hold caps, and nothing else does. A namespace has
+// neither subset nor resource.
+func validCapSection(kind naming.Kind, section string) error {
 	switch {
 	case section == "" || section == "DEFAULT":
 		return nil
+	case kind == naming.KindNscfg:
+		return fmt.Errorf("%s is not a section holding caps: the caps of a namespace are in DEFAULT", section)
 	case strings.HasPrefix(section, "subset#") && len(section) > len("subset#"):
 		return nil
 	}

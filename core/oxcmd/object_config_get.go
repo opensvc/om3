@@ -78,7 +78,7 @@ func (t *CmdObjectConfigGet) Run(kind string) error {
 	listed := len(l) > 1 || configkeywords.HasPattern(t.Keywords)
 	if t.Eval {
 		if hasEvalError(l) {
-			defaultOutput = "tab=OBJECT:object,KEYWORD:keyword,VALUE:value,EVALUATED:evaluated_text,EVALUATED_AS:evaluated_as,ERROR:error"
+			defaultOutput = "tab=OBJECT:object,KEYWORD:keyword,VALUE:value,EVALUATED:evaluated_text,EVALUATED_AS:evaluated_as,ERROR:error|error"
 		} else if listed {
 			defaultOutput = "tab=OBJECT:object,KEYWORD:keyword,VALUE:value,EVALUATED:evaluated_text,EVALUATED_AS:evaluated_as"
 		} else {
