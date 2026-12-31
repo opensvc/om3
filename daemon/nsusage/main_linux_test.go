@@ -13,8 +13,11 @@ import (
 	"github.com/opensvc/om3/v3/core/claim"
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/naming"
+	"github.com/opensvc/om3/v3/core/resource"
 	"github.com/opensvc/om3/v3/daemon/api"
 	"github.com/opensvc/om3/v3/testhelper"
+
+	_ "github.com/opensvc/om3/v3/drivers/networkbridge"
 )
 
 // What a namespace holds is counted as its claims count it: a failover object
@@ -101,4 +104,30 @@ limit = 200%
 	empty := Load("").Get("none")
 	assert.Zero(t, empty.Objects)
 	assert.NotNil(t, empty.Pool.Items, "an empty list, not null")
+}
+
+// An address is counted once whatever the nodes reporting it, on a network
+// local to the nodes too, as the claims are enforced: counted by node, a
+// namespace would be said over a limit its addresses were granted under.
+func TestAnAddressOfSeveralNodesIsOne(t *testing.T) {
+	env := testhelper.Setup(t)
+	env.InstallFile("../../testdata/nodes_info.json", "var/nodes_info.json")
+	instance.InitData()
+	t.Cleanup(instance.InitData)
+	require.NoError(t, os.WriteFile(filepath.Join(env.Root, "etc/cluster.conf"), []byte(`[cluster]
+nodes = dev1n1 dev1n2
+[network#n1]
+type = bridge
+network = 10.99.0.0/24
+`), 0o600))
+	p := naming.Path{Namespace: "test", Kind: naming.KindSvc, Name: "a"}
+	for node, addr := range map[string]string{"dev1n1": "10.99.0.5", "dev1n2": "10.99.0.5", "dev1n3": "10.99.0.6"} {
+		instance.StatusData.Set(p, node, &instance.Status{Resources: instance.ResourceStatuses{
+			"ip#1": resource.Status{Info: map[string]any{resource.IPAddrInfoKey: addr}},
+		}})
+	}
+	u := Load("test").Get("test")
+	require.Len(t, u.Network.Items, 1)
+	assert.Equal(t, "n1", u.Network.Items[0].Name)
+	assert.Equal(t, int64(2), u.Network.Items[0].Used)
 }

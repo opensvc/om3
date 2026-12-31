@@ -51,7 +51,9 @@ func (t *Manager) startSubscriptions() *pubsub.Subscription {
 	sub.AddFilter(&msgbus.DaemonListenerUpdated{})
 	sub.AddFilter(&msgbus.NodeAlive{}, t.labelLocalhost)
 
-	sub.AddFilter(&msgbus.InstanceConfigDeleted{}, t.labelLocalhost)
+	// Of every node: the last one holding the configuration of a namespace
+	// may be a peer, see cfg_namespace.go.
+	sub.AddFilter(&msgbus.InstanceConfigDeleted{})
 	sub.AddFilter(&msgbus.InstanceConfigDeleting{}, t.labelLocalhost)
 	sub.AddFilter(&msgbus.InstanceConfigFor{})
 	sub.AddFilter(&msgbus.InstanceConfigManagerDone{}, t.labelLocalhost)

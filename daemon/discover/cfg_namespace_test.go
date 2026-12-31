@@ -148,5 +148,28 @@ func TestNamespaceConfigIsCreatedForTheObjectsOfANamespaceWithNone(t *testing.T)
 		instance.MonitorData.Set(foo, "n2", &instance.Monitor{GlobalExpect: instance.MonitorGlobalExpectPurged})
 		m.onMissingNamespaceConfigs()
 		assert.False(t, created())
+		assert.Contains(t, m.missingNamespaceConfigs, "test")
+
+		instance.MonitorData.Set(foo, "n2", &instance.Monitor{State: instance.MonitorStateDeleteFailure})
+		m.onMissingNamespaceConfigs()
+		assert.True(t, created(), "a deletion that failed leaves the object")
+	})
+
+	t.Run("once the last node holding one deletes it, or is dropped", func(t *testing.T) {
+		m := newNamespaceTestManager(t, "n1")
+		instance.ConfigData.Set(nscfg, "n2", &instance.Config{Path: nscfg})
+		instance.ConfigData.Set(foo, "n1", &instance.Config{Path: foo})
+		m.onInstanceConfigDeleted(&msgbus.InstanceConfigDeleted{Path: nscfg, Node: "n1"})
+		assert.Empty(t, m.missingNamespaceConfigs, "n2 still holds it")
+
+		node.MonitorData.Unset("n2")
+		instance.ConfigData.Unset(nscfg, "n2")
+		m.onInstanceConfigDeleted(&msgbus.InstanceConfigDeleted{Path: nscfg, Node: "n2"})
+		m.onMissingNamespaceConfigs()
+		assert.False(t, created(), "n2 may come back with it")
+
+		node.MonitorData.Set("n2", &node.Monitor{State: node.MonitorStateIdle})
+		m.onMissingNamespaceConfigs()
+		assert.True(t, created())
 	})
 }

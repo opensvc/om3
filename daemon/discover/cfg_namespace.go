@@ -49,10 +49,14 @@ func (t *Manager) checkNamespaceConfig(p naming.Path) {
 	t.addMissingNamespaceConfig(p.Namespace)
 }
 
+// onInstanceConfigDeleted has the namespace looked at when no node holds its
+// configuration any more. The event is of any node, as a peer deleting it last,
+// or dropped with the only one known, leaves the namespace with none as well.
 func (t *Manager) onInstanceConfigDeleted(c *msgbus.InstanceConfigDeleted) {
-	if c.Path.Kind == naming.KindNscfg {
-		t.addMissingNamespaceConfig(c.Path.Namespace)
+	if c.Path.Kind != naming.KindNscfg || instance.ConfigData.HasPath(c.Path) {
+		return
 	}
+	t.addMissingNamespaceConfig(c.Path.Namespace)
 }
 
 func (t *Manager) addMissingNamespaceConfig(namespace string) {
@@ -100,12 +104,14 @@ func (t *Manager) onMissingNamespaceConfigs() {
 	now := time.Now()
 	delay := namespaceConfigRetryDelay
 	for namespace, since := range t.missingNamespaceConfigs {
-		if !used[namespace] {
+		kept, ok := used[namespace]
+		if !ok {
 			delete(t.missingNamespaceConfigs, namespace)
 			continue
 		}
-		if !allHere {
-			// The grace runs from the return of the last node.
+		if !allHere || !kept {
+			// The grace runs from the return of the last node, and from the
+			// end of the deletions: one that fails leaves its object.
 			t.missingNamespaceConfigs[namespace] = now
 			continue
 		}
@@ -144,8 +150,8 @@ func (t *Manager) createNamespaceConfig(namespace string) {
 }
 
 // namespacesWithObjects returns the namespaces missing their configuration
-// that have objects, the ones being deleted aside: a namespace emptied with
-// its configuration is not given a new one.
+// that have objects, and whether one of them is not being deleted: a namespace
+// emptied with its configuration is not given a new one.
 func (t *Manager) namespacesWithObjects() map[string]bool {
 	seen := make(map[naming.Path]bool)
 	instance.ConfigData.Range(func(p naming.Path, _ string, _ *instance.Config) bool {
@@ -156,9 +162,7 @@ func (t *Manager) namespacesWithObjects() map[string]bool {
 	})
 	used := make(map[string]bool)
 	for p := range seen {
-		if !used[p.Namespace] && !isBeingDeleted(p) {
-			used[p.Namespace] = true
-		}
+		used[p.Namespace] = used[p.Namespace] || !isBeingDeleted(p)
 	}
 	return used
 }

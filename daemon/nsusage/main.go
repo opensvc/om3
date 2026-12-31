@@ -127,8 +127,10 @@ func Load(namespace string) T {
 					if u.addresses[networkStatus.Name] == nil {
 						u.addresses[networkStatus.Name] = make(map[string]bool)
 					}
-					// An address a failover object holds on
-					// each of its nodes is one.
+					// By address alone, as the limit is enforced on:
+					// see network.ClaimHeldByKey. The one an object
+					// holds on each of its nodes is one, on a
+					// network local to the nodes too.
 					u.addresses[networkStatus.Name][ip.IP.String()] = true
 				}
 			}
