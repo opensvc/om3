@@ -59,9 +59,10 @@ func (t *Manager) startSubscriptions() *pubsub.Subscription {
 	sub.AddFilter(&msgbus.InstanceConfigManagerDone{}, t.labelLocalhost)
 	sub.AddFilter(&msgbus.InstanceConfigUpdated{})
 
-	// A node leaving the cluster while a namespace is missing its
-	// configuration: see cfg_namespace.go.
+	// A node leaving the cluster, or going away in it, while a namespace is
+	// missing its configuration: see cfg_namespace.go.
 	sub.AddFilter(&msgbus.NodeMonitorDeleted{})
+	sub.AddFilter(&msgbus.NodeMonitorUpdated{})
 
 	sub.AddFilter(&msgbus.ObjectStatusUpdated{})
 	sub.AddFilter(&msgbus.ObjectStatusDeleted{})
@@ -141,7 +142,9 @@ func (t *Manager) cfg(started chan<- bool) {
 				t.onInstanceConfigUpdated(c)
 
 			case *msgbus.NodeMonitorDeleted:
-				t.onNodeMonitorDeleted()
+				t.restartNamespaceConfigGrace()
+			case *msgbus.NodeMonitorUpdated:
+				t.onNodeMonitorUpdated(c)
 
 			case *msgbus.ObjectStatusDeleted:
 				t.onObjectStatusDeleted(c)

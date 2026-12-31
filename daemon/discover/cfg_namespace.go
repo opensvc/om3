@@ -78,10 +78,18 @@ func (t *Manager) addMissingNamespaceConfig(namespace string) {
 	t.armMissingNamespaceConfigs(namespaceConfigGrace)
 }
 
-// onNodeMonitorDeleted has the grace of the namespaces start again: the node
-// that left may come back, between two looks, with a configuration no look
-// waited for.
-func (t *Manager) onNodeMonitorDeleted() {
+// onNodeMonitorUpdated has the grace of the namespaces start again when a node
+// goes away without leaving the cluster, as one restarting its daemon does.
+func (t *Manager) onNodeMonitorUpdated(c *msgbus.NodeMonitorUpdated) {
+	if c.Value.State.IsAwayFromObjects() {
+		t.restartNamespaceConfigGrace()
+	}
+}
+
+// restartNamespaceConfigGrace has the grace of the namespaces start again, from
+// the first look finding every node here: a node gone may come back, between
+// two looks, with a configuration no look waited for.
+func (t *Manager) restartNamespaceConfigGrace() {
 	for namespace := range t.missingNamespaceConfigs {
 		t.missingNamespaceConfigs[namespace] = time.Time{}
 	}

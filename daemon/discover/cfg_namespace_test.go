@@ -1,12 +1,15 @@
 package discover
 
 import (
+	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/opensvc/om3/v3/core/cluster"
 	"github.com/opensvc/om3/v3/core/clusternode"
 	"github.com/opensvc/om3/v3/core/instance"
 	"github.com/opensvc/om3/v3/core/naming"
@@ -149,7 +152,7 @@ func TestNamespaceConfigIsCreatedForTheObjectsOfANamespaceWithNone(t *testing.T)
 			namespaceConfigGrace = grace
 			see(m)
 			down()
-			m.onNodeMonitorDeleted()
+			m.restartNamespaceConfigGrace()
 			time.Sleep(2 * grace)
 			back()
 			requireGrace(t, m)
@@ -218,4 +221,75 @@ func TestNamespaceConfigIsCreatedForTheObjectsOfANamespaceWithNone(t *testing.T)
 		m.onMissingNamespaceConfigs()
 		assert.True(t, created())
 	})
+}
+
+// A node may go away and come back between two looks, leaving the cluster or
+// not: the events say so, no look does.
+func TestNamespaceConfigGraceStartsAgainWithTheNodeEvents(t *testing.T) {
+	const grace = time.Second
+	foo, err := naming.ParsePath("test/svc/foo")
+	require.NoError(t, err)
+	cluster.ConfigData.Set(&cluster.Config{Nodes: cluster.Nodes{"n1", "n2"}})
+	configFile := func() string { return naming.NamespaceConfigPath("test").ConfigFile() }
+
+	set := func(bus *pubsub.Bus, state node.MonitorState) {
+		mon := node.Monitor{State: state}
+		node.MonitorData.Set("n2", &mon)
+		bus.Pub(&msgbus.NodeMonitorUpdated{Node: "n2", Value: mon}, pubsub.Label{"node", "n2"})
+	}
+	for name, c := range map[string]struct {
+		episode  func(bus *pubsub.Bus)
+		restarts bool
+	}{
+		"rejoining":   {func(bus *pubsub.Bus) { set(bus, node.MonitorStateRejoin) }, true},
+		"shutting":    {func(bus *pubsub.Bus) { set(bus, node.MonitorStateShutdownProgress) }, true},
+		"maintenance": {func(bus *pubsub.Bus) { set(bus, node.MonitorStateMaintenance) }, true},
+		"gone": {func(bus *pubsub.Bus) {
+			node.MonitorData.Unset("n2")
+			bus.Pub(&msgbus.NodeMonitorDeleted{Node: "n2"}, pubsub.Label{"node", "n2"})
+		}, true},
+		"here all along": {func(bus *pubsub.Bus) { set(bus, node.MonitorStateFreezeProgress) }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newNamespaceTestManager(t, "n1")
+			namespaceConfigGrace = grace
+			ctx, cancel := context.WithCancel(context.Background())
+			bus := pubsub.NewBus(t.Name())
+			bus.Start(ctx)
+			m.ctx = pubsub.ContextWithBus(ctx, bus)
+			m.subQS = pubsub.WithQueueSize(100)
+			m.drainDuration = time.Millisecond
+			m.scanSettleTimeout = time.Hour
+			m.objectList = newObjectList(m.ctx, filepath.Join(t.TempDir(), "list.objects"))
+			m.nodeList = newObjectList(m.ctx, filepath.Join(t.TempDir(), "list.nodes"))
+
+			instance.ConfigData.Set(foo, "n2", &instance.Config{Path: foo})
+			m.checkNamespaceConfig(foo)
+			seenAt := time.Now()
+
+			started, stopped := make(chan bool, 1), make(chan struct{})
+			go func() {
+				defer close(stopped)
+				m.cfg(started)
+			}()
+			defer func() {
+				cancel()
+				<-stopped
+			}()
+			<-started
+
+			time.Sleep(grace / 2)
+			c.episode(bus)
+			set(bus, node.MonitorStateIdle)
+			backAt := time.Now()
+
+			require.Eventually(t, func() bool { return file.Exists(configFile()) }, 10*grace, grace/50)
+			createdAt := time.Now()
+			if c.restarts {
+				assert.GreaterOrEqual(t, createdAt.Sub(backAt), grace, "a whole grace since the node is back")
+			} else {
+				assert.Less(t, createdAt.Sub(seenAt), grace+grace/2, "the grace runs on")
+			}
+		})
+	}
 }
