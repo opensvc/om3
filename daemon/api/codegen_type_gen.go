@@ -2642,6 +2642,77 @@ type LogControlBody = LogControl
 // LogList responseLogList is a list of sse
 type LogList = openapi_types.File
 
+// NamespaceCPUUsage The cpus the objects of a namespace are capped to.
+type NamespaceCPUUsage struct {
+	// Limit the limit the namespace claims, absent when it claims none
+	Limit *float64 `json:"limit,omitempty"`
+
+	// Uncapped the paths of the objects running a process no cap limits, which
+	// used does not count
+	Uncapped []string `json:"uncapped"`
+	Used     float64  `json:"used"`
+}
+
+// NamespaceClaimUsage What a namespace holds of one pool or network it uses or claims.
+type NamespaceClaimUsage struct {
+	// Limit the limit the namespace claims, absent when it claims none
+	Limit *int64 `json:"limit,omitempty"`
+	Name  string `json:"name"`
+	Used  int64  `json:"used"`
+}
+
+// NamespaceClaims What a namespace holds of the pools, in bytes, the size its volumes
+// are configured with, or of the networks, in addresses.
+type NamespaceClaims struct {
+	Items []NamespaceClaimUsage `json:"items"`
+
+	// Limit the sum of the limits, absent when one of the items has none, as
+	// nothing limits the sum then
+	Limit *int64 `json:"limit,omitempty"`
+	Used  int64  `json:"used"`
+}
+
+// NamespaceMemoryUsage The bytes of memory the objects of a namespace are capped to.
+type NamespaceMemoryUsage struct {
+	// Limit the limit the namespace claims, absent when it claims none
+	Limit *int64 `json:"limit,omitempty"`
+
+	// Uncapped the paths of the objects running a process no cap limits, which
+	// used does not count
+	Uncapped []string `json:"uncapped"`
+	Used     int64    `json:"used"`
+}
+
+// NamespaceUsage What the objects of a namespace hold of the resources of the cluster,
+// counted as the claims of the namespace count it, and the limits the
+// namespace claims.
+type NamespaceUsage struct {
+	// Cpu The cpus the objects of a namespace are capped to.
+	Cpu NamespaceCPUUsage `json:"cpu"`
+
+	// Memory The bytes of memory the objects of a namespace are capped to.
+	Memory NamespaceMemoryUsage `json:"memory"`
+
+	// Network What a namespace holds of the pools, in bytes, the size its volumes
+	// are configured with, or of the networks, in addresses.
+	Network NamespaceClaims `json:"network"`
+
+	// Objects the objects of the namespace, its configuration aside
+	Objects int `json:"objects"`
+
+	// ObjectsByKind the objects of each kind the namespace has some of
+	ObjectsByKind map[string]int `json:"objects_by_kind"`
+
+	// ObjectsUncapped the objects running a process no cap limits on the cpu or the
+	// memory, one missing both counted once: the cpu and the memory
+	// name them
+	ObjectsUncapped int `json:"objects_uncapped"`
+
+	// Pool What a namespace holds of the pools, in bytes, the size its volumes
+	// are configured with, or of the networks, in addresses.
+	Pool NamespaceClaims `json:"pool"`
+}
+
 // Network defines model for Network.
 type Network struct {
 	Errors  *[]string `json:"errors,omitempty"`
@@ -3120,6 +3191,15 @@ type ObjectListKind string
 // ObjectMeta defines model for ObjectMeta.
 type ObjectMeta struct {
 	Object string `json:"object"`
+}
+
+// ObjectNamespace What a namespace holds of the cluster, and what it may, as the object
+// of its configuration, of kind nscfg, says it.
+type ObjectNamespace struct {
+	// Namespace What the objects of a namespace hold of the resources of the cluster,
+	// counted as the claims of the namespace count it, and the limits the
+	// namespace claims.
+	Namespace *NamespaceUsage `json:"namespace,omitempty"`
 }
 
 // ObjectPathList defines model for ObjectPathList.
@@ -7228,6 +7308,32 @@ func (t *ObjectData) FromObjectStore(v ObjectStore) error {
 
 // MergeObjectStore performs a merge with any union data inside the ObjectData, using the provided ObjectStore
 func (t *ObjectData) MergeObjectStore(v ObjectStore) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsObjectNamespace returns the union data inside the ObjectData as a ObjectNamespace
+func (t ObjectData) AsObjectNamespace() (ObjectNamespace, error) {
+	var body ObjectNamespace
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromObjectNamespace overwrites any union data inside the ObjectData as the provided ObjectNamespace
+func (t *ObjectData) FromObjectNamespace(v ObjectNamespace) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeObjectNamespace performs a merge with any union data inside the ObjectData, using the provided ObjectNamespace
+func (t *ObjectData) MergeObjectNamespace(v ObjectNamespace) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err

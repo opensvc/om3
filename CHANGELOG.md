@@ -66,6 +66,14 @@ says the actions an upgrade needs under **Upgrade**.
 * **`om <namespace>/ cap` sets the process group caps of a namespace**, and
   applies them on every node, as `cap` does of a service. It needs the
   `squatter` grant.
+* **`om nscfg ls` and `om <namespace>/ status` say what the namespaces hold.**
+  The list has the objects of each namespace, and what they hold of the pools,
+  the networks, the cpu and the memory, with the limits the namespace claims,
+  and the number of objects running processes with no cpu or memory cap.
+  The status details each pool and network, and lists the objects running
+  processes with no cpu or memory cap, which the use does not count. The api
+  answers it in the `namespace` block of the object data, to whoever reads the
+  namespace.
 
 ### Changed
 

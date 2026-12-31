@@ -67,34 +67,58 @@ func Default(namespace, claimType string) (string, bool, error) {
 }
 
 func lookup(namespace, claimType, name, option string) (string, bool, error) {
-	p := naming.Path{Namespace: namespace, Kind: naming.KindNscfg, Name: "namespace"}
-	configFile := p.ConfigFile()
+	claims, err := List(namespace)
+	if err != nil {
+		return "", false, err
+	}
+	for _, c := range claims {
+		if c.Type != claimType || c.Name != name {
+			continue
+		}
+		value := c.Limit
+		if option == "default" {
+			value = c.Default
+		}
+		// A claim naming no limit says the namespace uses the resource,
+		// not that it is capped on it.
+		return value, value != "", nil
+	}
+	return "", false, nil
+}
+
+// Claim is a claim of a namespace, as its configuration writes it: the limit
+// in the unit of the resource, and empty when the claim names none.
+type Claim struct {
+	Type    string
+	Name    string
+	Limit   string
+	Default string
+}
+
+// List returns the claims of a namespace, in the order of its configuration,
+// and none when this node does not hold it: see Limit.
+func List(namespace string) ([]Claim, error) {
+	configFile := naming.NamespaceConfigPath(namespace).ConfigFile()
 	if !file.Exists(configFile) {
-		return "", false, nil
+		return nil, nil
 	}
 	// The configuration file path is both the write target and the source to
 	// read, so it is passed twice.
 	cfg, err := xconfig.NewObject(configFile, configFile)
 	if err != nil {
-		return "", false, err
+		return nil, err
 	}
+	var l []Claim
 	for _, section := range cfg.SectionStrings() {
 		if !strings.HasPrefix(section, "claim#") {
 			continue
 		}
-		if cfg.Get(key.New(section, "type")) != claimType {
-			continue
-		}
-		if cfg.Get(key.New(section, "name")) != name {
-			continue
-		}
-		value := cfg.Get(key.New(section, option))
-		if value == "" {
-			// A claim naming no limit says the namespace uses the resource,
-			// not that it is capped on it.
-			return "", false, nil
-		}
-		return value, true, nil
+		l = append(l, Claim{
+			Type:    cfg.Get(key.New(section, "type")),
+			Name:    cfg.Get(key.New(section, "name")),
+			Limit:   cfg.Get(key.New(section, "limit")),
+			Default: cfg.Get(key.New(section, "default")),
+		})
 	}
-	return "", false, nil
+	return l, nil
 }

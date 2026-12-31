@@ -12809,6 +12809,152 @@ components:
         - $ref: '#/components/schemas/ObjectDataStore'
         - $ref: '#/components/schemas/ObjectRegistry'
         - $ref: '#/components/schemas/ObjectStore'
+        - $ref: '#/components/schemas/ObjectNamespace'
+
+    ObjectNamespace:
+      type: object
+      description: |
+        What a namespace holds of the cluster, and what it may, as the object
+        of its configuration, of kind nscfg, says it.
+      properties:
+        namespace:
+          $ref: '#/components/schemas/NamespaceUsage'
+
+    NamespaceUsage:
+      type: object
+      description: |
+        What the objects of a namespace hold of the resources of the cluster,
+        counted as the claims of the namespace count it, and the limits the
+        namespace claims.
+      required:
+        - objects
+        - objects_by_kind
+        - objects_uncapped
+        - pool
+        - network
+        - cpu
+        - memory
+      properties:
+        objects:
+          type: integer
+          description: the objects of the namespace, its configuration aside
+          example: 12
+        objects_by_kind:
+          type: object
+          description: the objects of each kind the namespace has some of
+          additionalProperties:
+            type: integer
+          example: {"svc": 10, "vol": 2}
+        objects_uncapped:
+          type: integer
+          description: |
+            the objects running a process no cap limits on the cpu or the
+            memory, one missing both counted once: the cpu and the memory
+            name them
+          example: 0
+        pool:
+          $ref: '#/components/schemas/NamespaceClaims'
+        network:
+          $ref: '#/components/schemas/NamespaceClaims'
+        cpu:
+          $ref: '#/components/schemas/NamespaceCPUUsage'
+        memory:
+          $ref: '#/components/schemas/NamespaceMemoryUsage'
+
+    NamespaceClaims:
+      type: object
+      description: |
+        What a namespace holds of the pools, in bytes, the size its volumes
+        are configured with, or of the networks, in addresses.
+      required:
+        - used
+        - items
+      properties:
+        used:
+          type: integer
+          format: int64
+          example: 10737418240
+        limit:
+          type: integer
+          format: int64
+          description: |
+            the sum of the limits, absent when one of the items has none, as
+            nothing limits the sum then
+          example: 107374182400
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/NamespaceClaimUsage'
+
+    NamespaceClaimUsage:
+      type: object
+      description: What a namespace holds of one pool or network it uses or claims.
+      required:
+        - name
+        - used
+      properties:
+        name:
+          type: string
+          example: "default"
+        used:
+          type: integer
+          format: int64
+          example: 10737418240
+        limit:
+          type: integer
+          format: int64
+          description: the limit the namespace claims, absent when it claims none
+          example: 107374182400
+
+    NamespaceCPUUsage:
+      type: object
+      description: The cpus the objects of a namespace are capped to.
+      required:
+        - used
+        - uncapped
+      properties:
+        used:
+          type: number
+          format: double
+          example: 1.5
+        limit:
+          type: number
+          format: double
+          description: the limit the namespace claims, absent when it claims none
+          example: 4
+        uncapped:
+          type: array
+          description: |
+            the paths of the objects running a process no cap limits, which
+            used does not count
+          items:
+            type: string
+          example: ["test/svc/web"]
+
+    NamespaceMemoryUsage:
+      type: object
+      description: The bytes of memory the objects of a namespace are capped to.
+      required:
+        - used
+        - uncapped
+      properties:
+        used:
+          type: integer
+          format: int64
+          example: 1073741824
+        limit:
+          type: integer
+          format: int64
+          description: the limit the namespace claims, absent when it claims none
+          example: 4294967296
+        uncapped:
+          type: array
+          description: |
+            the paths of the objects running a process no cap limits, which
+            used does not count
+          items:
+            type: string
+          example: ["test/svc/web"]
 
     ObjectDataStore:
       type: object

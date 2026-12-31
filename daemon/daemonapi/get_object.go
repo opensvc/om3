@@ -103,6 +103,10 @@ func (a *DaemonAPI) getObjects(ctx echo.Context, pathSelector *string) (api.Obje
 		}
 	}
 
+	// What the namespaces hold is read in one pass over the instances of the
+	// cluster, for a selection with a namespace configuration only.
+	var usages namespaceUsages
+
 	l := make(api.ObjectItems, 0)
 	for _, p := range meta.Paths() {
 		if !hasRoot && !isGuestOn(p.Namespace) {
@@ -138,6 +142,13 @@ func (a *DaemonAPI) getObjects(ctx echo.Context, pathSelector *string) (api.Obje
 			}
 		}
 		switch p.Kind {
+		case naming.KindNscfg:
+			if usages == nil {
+				usages = getNamespaceUsages()
+			}
+			usage := usages.get(p.Namespace)
+			_ = d.Data.MergeObjectNamespace(api.ObjectNamespace{Namespace: &usage})
+			d.Data.MergeObjectCore(getCore(p, ostat))
 		case naming.KindCcfg:
 			d.Data.MergeObjectCore(getCore(p, ostat))
 		case naming.KindCfg:

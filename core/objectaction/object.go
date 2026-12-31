@@ -898,8 +898,9 @@ func selectedNodes(selector string, opts ...funcopt.O) (map[string]any, error) {
 // its daemon has the configuration, and skipping it did nothing and said
 // nothing.
 //
-// A namespace configuration is on every node of the cluster, and the daemon
-// lists no instance of it nor a scope: every node selected is asked, where
+// A namespace configuration is on every node of the cluster, and a daemon of a
+// former release, as during an upgrade, lists no instance of it nor a scope:
+// every node selected is asked, where
 // an action as "instance pg update --node <peer>" did nothing, said "no
 // instance", and exited 0, the cap of the namespace taken as applied there.
 func selectInstances(p naming.Path, core api.ObjectCore, nodenames map[string]any) api.InstanceMap {

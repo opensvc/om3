@@ -50,6 +50,9 @@ func (t *CmdObjectStatus) Run(kind string) error {
 	if err != nil {
 		return fmt.Errorf("expand object selection: %w", err)
 	}
+	if commoncmd.IsNamespaceStatus(paths) {
+		return commoncmd.PrintNamespaceStatus(c, paths, t.Output, t.Color)
+	}
 	pathMap := paths.StrMap()
 
 	// With --refresh, every node evaluates again the status of its
