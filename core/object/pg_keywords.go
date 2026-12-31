@@ -17,7 +17,9 @@ import (
 func PGKeywords(kind naming.Kind) []*keywords.Keyword {
 	l := make([]*keywords.Keyword, 0)
 	for _, kw := range keywordStore.WithKind(kind) {
-		if kw.Section != "" || !strings.HasPrefix(kw.Option, "pg_") {
+		// The caps of a namespace configuration are of its DEFAULT section
+		// alone, the ones of the other kinds of any section.
+		if (kw.Section != "" && kw.Section != "DEFAULT") || !strings.HasPrefix(kw.Option, "pg_") {
 			continue
 		}
 		l = append(l, kw)

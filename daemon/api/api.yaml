@@ -7109,9 +7109,14 @@ paths:
 
         A request with no set operation applies the caps the configuration
         already holds.
+
+        The caps of a namespace are the ones of its configuration, of kind
+        nscfg, applied to its slice on every node. Setting them needs the
+        squatter grant.
       tags:
         - object / svc
         - object / vol
+        - object / nscfg
       security:
         - basicAuth: []
         - bearerAuth: []

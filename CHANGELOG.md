@@ -63,6 +63,9 @@ says the actions an upgrade needs under **Upgrade**.
   of the cluster is up. So is one whose configuration is deleted with objects
   left, which resets its limits. The configuration stays when the last object
   goes: `om <namespace>/ delete` removes it.
+* **`om <namespace>/ cap` sets the process group caps of a namespace**, and
+  applies them on every node, as `cap` does of a service. It needs the
+  `squatter` grant.
 
 ### Changed
 

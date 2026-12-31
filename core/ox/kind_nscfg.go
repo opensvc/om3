@@ -32,6 +32,7 @@ func init() {
 		newCmdObjectCreate(kind),
 		newCmdObjectDelete(kind),
 		newCmdObjectAbort(kind),
+		commoncmd.NewCmdObjectCap(kind),
 		newCmdObjectList(kind),
 		commoncmd.NewCmdObjectMonitor("", kind),
 	)

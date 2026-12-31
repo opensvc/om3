@@ -55,3 +55,13 @@ func TestACapOfAKeywordTheKindDoesNotHaveIsRefused(t *testing.T) {
 	assert.ErrorContains(t, err, "pg_mem_limt is not a cap of a svc")
 	assert.ErrorContains(t, err, "pg_mem_limit")
 }
+
+// The caps of a namespace are in DEFAULT, a namespace having neither subset
+// nor resource.
+func TestCapOpsOfANamespace(t *testing.T) {
+	l, err := capOps(naming.KindNscfg, []string{"pg_mem_limit=4g"})
+	require.NoError(t, err)
+	assert.Len(t, l, 1)
+	_, err = capOps(naming.KindNscfg, []string{"container#1.pg_mem_limit=4g"})
+	assert.ErrorContains(t, err, "the caps of a namespace are in DEFAULT")
+}
